@@ -85,6 +85,7 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1120, height: 680)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window("Replay", id: "replay") {
             ReplayView()
                 .id(language + skin + look)
@@ -92,6 +93,7 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1200, height: 860)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window("Scopes", id: "scopes") {
             ScopesView()
                 .id(language + skin + look)
@@ -99,6 +101,7 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 960, height: 560)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         // extra Scopes windows (the "+" in a Scopes window), each with its own source — several cameras at once
         WindowGroup("Scopes", id: "scopes-extra") {
             ScopesView(extra: true)
@@ -107,6 +110,7 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 960, height: 560)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window("Audio Mixer", id: "audiomixer") {
             AudioMixerWindow()
                 .id(language + skin + look)
@@ -114,6 +118,7 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 520, height: 640)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window("Talent Cue", id: "talentcue") {
             TalentCueWindow()
                 .id(language + skin + look)
@@ -121,6 +126,7 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1100, height: 720)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window("Video Cue", id: "videocue") {
             VideoCueWindow()
                 .id(language + skin + look)
@@ -128,6 +134,7 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1100, height: 700)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window("MultiLayouts", id: "multilayouts") {
             MultiLayoutWindow()
                 .id(language + skin + look)
@@ -135,6 +142,7 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1400, height: 820)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window("Video Call", id: "videocall") {
             GuestCallWindow()
                 .id(language + skin + look)
@@ -142,6 +150,7 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1180, height: 720)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window("MultiView", id: "multiview") {
             MultiViewEditor()
                 .id(language + skin + look)
@@ -149,6 +158,7 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 980, height: 720)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window("PTZ Control", id: "ptz") {
             PTZControlWindow()
                 .id(language + skin + look)
@@ -156,12 +166,14 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 680, height: 520)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window(L("통계 및 모니터링"), id: "statistics") {
             StatisticsSheet(engine: engine)
                 .id(language + skin + look)
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1440, height: 900)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
 
         Settings {
             SettingsView()
@@ -434,6 +446,8 @@ enum WindowCloser {
 private struct ToolsMenuItems: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
+        Button("Rundown") { openWindow(id: "rundown") }
+        Button("Audio Mixer") { openWindow(id: "audiomixer") }
         Button("Replay") { openWindow(id: "replay") }
         Button("Scopes") { openWindow(id: "scopes") }
         Button("PTZ") { openWindow(id: "ptz") }
@@ -443,5 +457,7 @@ private struct ToolsMenuItems: View {
         Button("Talent Cue") { openWindow(id: "talentcue") }
         Button("Video Cue") { openWindow(id: "videocue") }
         Button("MultiLayouts") { openWindow(id: "multilayouts") }
+        Divider()
+        Button(L("통계 및 모니터링")) { openWindow(id: "statistics") }
     }
 }
