@@ -34,8 +34,9 @@ struct GuestRoom: Codable, Equatable {
 
     /// The director page HongMix keeps open (hidden) to admit, mute, hang up and chat.
     var directorURL: URL {
-        link([("director", room), ("codirector", moderatorKey), ("password", password), ("queue", nil),
-              ("label", "HongMix")])
+        // no &queue here: with the queue on the guest link only, waiting guests connect to the director and
+        // show an Activate button (others["remove-queue"]); with it on both, they'd only knock (stream ID only)
+        link([("director", room), ("codirector", moderatorKey), ("password", password), ("label", "HongMix")])
     }
 
     /// One guest, clean, as a switcher input: viewer only, no UI, full-quality audio.

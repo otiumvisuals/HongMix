@@ -22,7 +22,7 @@ check(m["director"] == "hmShow42" && m["codirector"] == "mod9" && m["password"] 
 
 let d = query(room.directorURL)
 check(d["director"] == "hmShow42" && d["codirector"] == "mod9" && d["password"] == "pw123", "HongMix director sets the co-director key (\(d))")
-check(d["queue"] != nil, "director handles the queue")
+check(d["queue"] == nil, "queue only on the guest link: then the director sees waiting guests with Activate (VDO.Ninja webrtc.js applyQueueStateChange)")
 
 let v = query(room.viewURL(streamID: "aB3xY9"))
 check(v["room"] == "hmShow42" && v["view"] == "aB3xY9" && v["password"] == "pw123", "view link: just that guest (\(v))")

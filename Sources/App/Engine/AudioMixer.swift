@@ -611,7 +611,7 @@ final class AudioMixer: ObservableObject {
     /// Files and replay are paced by the engine itself and keep the plain read path.
     private static func isLiveClocked(_ kind: InputKind) -> Bool {
         switch kind {
-        case .camera, .stream, .ndi, .decklink, .screen, .browser, .audio: return true
+        case .camera, .stream, .ndi, .decklink, .screen, .browser, .videoCall, .audio: return true
         case .media, .replay, .videoCue, .color, .image, .title, .photos, .pdfSlides, .virtualSet, .multiLayout: return false
         }
     }
