@@ -960,6 +960,7 @@
  "위로": "Move up",
  "커지기": "Grow",
  "MultiLayouts — 상자 8개 레이아웃 · 장면 · 애니메이션 (SuperSource)": "MultiLayouts — 8-box layouts · scenes · animation (SuperSource)",
+ "마지막 출력은 지울 수 없습니다": "The last output can't be removed",
  "표시 (초, 0 = 다음 GO)": "Show for (s, 0 = next GO)",
  "시작 (초)": "In (s)",
  "끝 (초, 0 = 끝)": "Out (s, 0 = end)",
