@@ -73,8 +73,7 @@ final class GuestCallEngine: ObservableObject {
         d.headless = true
         d.start()
         director = d
-        // only read through JS once a second: no need to paint it at program rate
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak d] in d?.setFrameRate(1) }
+        // (its paint rate stays: at 1 fps VDO.Ninja itself stalls — it was tried; headless already skips the copies)
         active = true
         startReturn()
     }
