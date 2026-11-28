@@ -552,7 +552,7 @@ enum APIProcessor {
             }
             let src = parts.count > 1 ? parts[1] : ""
             let low = src.lowercased().replacingOccurrences(of: " ", with: "")
-            if let b = busNumber(src) { o.config.bus = b; o.config.source = nil; return nil }
+            if low.hasPrefix("output"), let b = busNumber(src) { o.config.bus = b; o.config.source = nil; return nil }
             switch low {
             case "program": o.config.bus = 1; o.config.source = nil; return nil
             case "preview": o.config.source = .preview; return nil
@@ -669,7 +669,8 @@ enum APIProcessor {
                     guard let fps = Double(hp[1]) else { return "Value=[name,]Project|1080p|720p50 …" }
                     if abs(fps - e.format.fps) < 0.6 { div = 1 }
                     else if e.format.fps >= 47.9, abs(fps - e.format.fps / 2) < 0.6 { div = 2 }
-                    else { return String(format: "Frame rate: %.2f or %.2f", e.format.fps, e.format.fps / 2) }
+                    else if e.format.fps >= 47.9 { return String(format: "Frame rate: %.2f or %.2f", e.format.fps, e.format.fps / 2) }
+                    else { return String(format: "Frame rate: %.2f (half only from 50p projects)", e.format.fps) }
                 }
             }
             for o in targets { o.config.outHeight = height; o.config.fpsDivisor = div }
@@ -1565,8 +1566,15 @@ enum APIProcessor {
                             esc(o.config.name), st.mode, st.peer, st.rttMs, st.rateMbps, st.lossPercent, st.lost, st.retransmitted, st.dropped, st.bufferMs, st.latencyMs)
             }
         }
+        // every output (also stopped ones) and what it shows, for Companion / Stream Deck feedback (SetOutputSource)
+        x += "<hmOutputs>"
+        for (k, o) in e.outputs.enumerated() {
+            x += "<output number=\"\(k + 1)\" name=\"\(esc(o.config.name))\" kind=\"\(o.config.kind.rawValue)\" "
+            x += "running=\"\(tf(o.running))\" source=\"\(esc(outputSourceName(o.config, e)))\" />"
+        }
+        x += "</hmOutputs>"
         for o in e.outputs where o.running {
-            x += "<outputStats name=\"\(esc(o.config.name))\" kind=\"\(o.config.kind.rawValue)\" source=\"\(esc(outputSourceName(o.config, e)))\" state=\"\(o.state)\" message=\"\(esc(o.message))\" stats=\"\(esc(o.statsText))\" delayMs=\"\(o.delayBufferedMs)\" dumped=\"\(tf(o.delayDumped))\" file=\"\(esc(o.lastFile))\" backupFile=\"\(esc(o.backupFile))\" backupState=\"\(o.backupState)\" mainDiskFailed=\"\(tf(o.mainDiskFailed))\" spills=\"\(o.spillCount)\" remaining=\"\(o.remainingSeconds.map { String(Int($0)) } ?? "")\" backupRemaining=\"\(o.backupRemainingSeconds.map { String(Int($0)) } ?? "")\" diskWarning=\"\(tf(e.recordingSafety.diskWarning))\" uptime=\"\(Int(o.uptime ?? 0))\" reconnects=\"\(o.reconnectCount)\" kbpsHistory=\"\(o.kbpsHistoryText())\" />"
+            x += "<outputStats name=\"\(esc(o.config.name))\" kind=\"\(o.config.kind.rawValue)\" state=\"\(o.state)\" message=\"\(esc(o.message))\" stats=\"\(esc(o.statsText))\" delayMs=\"\(o.delayBufferedMs)\" dumped=\"\(tf(o.delayDumped))\" file=\"\(esc(o.lastFile))\" backupFile=\"\(esc(o.backupFile))\" backupState=\"\(o.backupState)\" mainDiskFailed=\"\(tf(o.mainDiskFailed))\" spills=\"\(o.spillCount)\" remaining=\"\(o.remainingSeconds.map { String(Int($0)) } ?? "")\" backupRemaining=\"\(o.backupRemainingSeconds.map { String(Int($0)) } ?? "")\" diskWarning=\"\(tf(e.recordingSafety.diskWarning))\" uptime=\"\(Int(o.uptime ?? 0))\" reconnects=\"\(o.reconnectCount)\" kbpsHistory=\"\(o.kbpsHistoryText())\" />"
         }
         for b in e.inputs.compactMap({ $0 as? BrowserInput }) {
             let st = b.video.stats
