@@ -58,6 +58,16 @@ final class VideoCueEngine: ObservableObject {
     // MARK: Actions (window, API)
 
     func go() { setPanicked(false); run(machine.go()) }
+
+    /// The switcher's Program changed: a Video Cue input went on air or left it (SwitcherEngine).
+    func programChanged(onAir: Bool) {
+        if onAir {
+            // the next cue starts by itself when it asks for that (and nothing plays yet)
+            if live == nil, list.cues.indices.contains(selected), list.cues[selected].goOnAir { go() }
+        } else if let d = live, let c = deckCue[d], list.cues.indices.contains(c), list.cues[c].nextOnLeave {
+            stop()      // the following cue is already next (GO moved the selection on)
+        }
+    }
     func stop() { run(machine.stop()) }
     /// Black and silent at once — the background too, until the next GO.
     func panic() { setPanicked(true); run(machine.panic()) }

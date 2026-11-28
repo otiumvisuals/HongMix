@@ -338,6 +338,8 @@ private struct CueInspector: View {
                     Picker(L("끝나면"), selection: $c.endAction) {
                         ForEach(VideoCue.EndAction.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
+                    Toggle(L("Video Cue 입력이 Program으로 가면 이 큐 시작"), isOn: $c.goOnAir)
+                    Toggle(L("Program에서 빠지면 멈추고 다음 큐 준비"), isOn: $c.nextOnLeave)
                     if playing {
                         Text(L("재생 중인 큐의 시작·끝·페이드 변경은 다음 GO부터, 화면 설정은 바로 적용됩니다.")).font(.caption).foregroundColor(.secondary)
                     }
@@ -716,25 +718,46 @@ private struct CueRemoteLink: View {
     }
 }
 
-/// A small number field with its label above it (compact inspectors).
+/// A small number field with its label above it (compact inspectors). Drag on it left / right to change the
+/// value in steps; dragging higher up makes the steps bigger, lower makes them finer. Typing still works.
 struct MiniNum: View {
     let title: String
     @Binding var value: Double
     var range: ClosedRange<Double>
     var digits = 0
     var width: CGFloat = 58
+    var step: Double
+    @ViewState private var dragStart: Double? = nil
 
-    init(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, digits: Int = 0, width: CGFloat = 58) {
+    init(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, digits: Int = 0, width: CGFloat = 58, step: Double? = nil) {
         self.title = title; self._value = value; self.range = range; self.digits = digits; self.width = width
+        self.step = step ?? (digits == 0 ? 1 : digits == 1 ? 0.1 : 0.01)
     }
+
+    private func clamp(_ v: Double) -> Double { min(max(v, range.lowerBound), range.upperBound) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1).fixedSize()
-            TextField("", value: Binding(get: { value }, set: { value = min(max($0, range.lowerBound), range.upperBound) }),
+            TextField("", value: Binding(get: { value }, set: { value = clamp($0) }),
                       format: .number.precision(.fractionLength(0...digits)))
                 .textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing)
                 .frame(width: width)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { g in
+                            if dragStart == nil { dragStart = value }
+                            // 1 step per 4 points sideways; each 60 points up = steps ×10, down = ÷10
+                            let scale = pow(10, max(-2, min(2, -Double(g.translation.height) / 60)))
+                            let steps = (Double(g.translation.width) / 4).rounded()
+                            let raw = (dragStart ?? value) + steps * step * scale
+                            let q = step * scale
+                            value = clamp((raw / q).rounded() * q)
+                        }
+                        .onEnded { _ in dragStart = nil }
+                )
+                .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                .help(L("좌우로 끌어 값 바꾸기 · 위로 끌면 큰 단위, 아래로 끌면 작은 단위"))
         }
     }
 }
