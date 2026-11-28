@@ -70,8 +70,11 @@ final class GuestCallEngine: ObservableObject {
         c.browserWidth = 1280
         c.browserHeight = 720
         let d = BrowserInput(config: c)
+        d.headless = true
         d.start()
         director = d
+        // only read through JS once a second: no need to paint it at program rate
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak d] in d?.setFrameRate(1) }
         active = true
         startReturn()
     }
@@ -152,6 +155,7 @@ final class GuestCallEngine: ObservableObject {
         c.browserWidth = 640
         c.browserHeight = 360
         let p = BrowserInput(config: c)
+        p.headless = true          // its picture goes out through WebRTC, not into HongMix
         p.start()
         returnPage = p
         returnState = "connecting"

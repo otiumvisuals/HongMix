@@ -56,7 +56,7 @@ enum ToolKind: String, CaseIterable, Identifiable {
         switch self {
         case .videoCue: VideoCueWindow()
         case .talentCue: TalentCueWindow()
-        case .audioMixer: AudioMixerWindow()
+        case .audioMixer: ToolAudioMixer()
         case .videoCall: GuestCallWindow()
         case .multiLayouts: MultiLayoutWindow()
         case .replay: ReplayView()
@@ -244,4 +244,16 @@ private struct WindowAccessor: NSViewRepresentable {
         return v
     }
     func updateNSView(_ v: NSView, context: Context) {}
+}
+
+/// The mixer inside the ToolViewer: the same panel as the Audio Mixer window, but it leaves the mixer docked in
+/// the main window (the separate window undocks it).
+private struct ToolAudioMixer: View {
+    @Environment(SwitcherEngine.self) var engine
+    @ViewState private var sheet: SheetRequest? = nil
+    @AppStorage("audioInputStripsCollapsed") private var collapsed = false
+    var body: some View {
+        AudioMixerPanel(sheet: $sheet, inputStripsCollapsed: $collapsed)
+            .sheet(item: $sheet) { req in SheetRequestView(req: req, sheet: $sheet).environment(engine) }
+    }
 }

@@ -77,6 +77,7 @@ final class GuestReturnServer {
     private var videoTimer: DispatchSourceTimer?                                     // queue
     private var encoding = false                                                     // queue
     private(set) var framesSent = 0
+    private var lastBuffer: CVPixelBuffer?                                           // encodeQueue
 
     private func streamVideo(_ c: NWConnection) {
         let head = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=hmret\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
@@ -107,7 +108,11 @@ final class GuestReturnServer {
         do {
             // straight from the slot / input (both lock-protected): no hop to the busy main thread
             self.encodeQueue.async {
-                let jpg = grab?().flatMap { self.jpeg($0, width: width) }
+                // the same buffer as last time (a still, a paused clip): nothing new to encode
+                let pb = grab?()
+                if let pb, pb === self.lastBuffer { self.queue.async { self.encoding = false }; return }
+                self.lastBuffer = pb
+                let jpg = pb.flatMap { self.jpeg($0, width: width) }
                 self.queue.async {
                     self.encoding = false
                     guard let jpg else { return }
@@ -173,7 +178,7 @@ final class GuestReturnServer {
     <!doctype html><html><head><meta charset="utf-8"><title>hm:loading</title>
     <style>html,body{margin:0;background:#000}</style>
     <script src="https://cdn.jsdelivr.net/npm/@vdoninja/sdk@1.6.2/vdoninja-sdk.min.js"></script></head>
-    <body><canvas id="c"></canvas><img id="v" style="display:none">
+    <body><canvas id="c" style="display:none"></canvas><img id="v" style="display:none">
     <script>
     const P = new URLSearchParams(location.search);
     const W = +P.get('w') || 1280, H = +P.get('h') || 720;

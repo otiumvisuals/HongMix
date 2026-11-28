@@ -238,8 +238,7 @@ final class TitleInput: InputSource {
         guard timer == nil else { return }
         pool = PixelBufferFactory.makePool(width: width, height: height, minimumCount: 3)
         let t = DispatchSource.makeTimerSource(queue: renderQueue)
-        // twice the program rate: a ticker step is drawn within half a frame of when Program wants it
-        t.schedule(deadline: .now(), repeating: .milliseconds(max(8, Int(500 / max(1, VideoSlot.programFPS)))))
+        t.schedule(deadline: .now(), repeating: .milliseconds(33))   // 30 Hz; tick() speeds up for an on-air ticker
         t.setEventHandler { [weak self] in self?.tick() }
         t.resume()
         timer = t
@@ -292,6 +291,13 @@ final class TitleInput: InputSource {
         let step = Int(((now - tickerOrigin) * max(1, VideoSlot.programFPS)).rounded(.down))
         let tickerDue = ticker && (throttled ? now - lastTickerDraw >= 1.0 / Double(InputTileRate.fps) - 0.005
                                              : step != lastTickerStep)
+        // twice the program rate only while a ticker is on air (each frame then gets its step); else 30 Hz
+        let fast = ticker && !throttled
+        if fast != fastTimer {
+            fastTimer = fast
+            let ms = fast ? max(8, Int(500 / max(1, VideoSlot.programFPS))) : 33
+            timer?.schedule(deadline: .now() + .milliseconds(ms), repeating: .milliseconds(ms))
+        }
         if needs || tickerDue || changed {
             render(doc, now: now)
             lastTickerDraw = now
@@ -300,6 +306,7 @@ final class TitleInput: InputSource {
     }
     private var lastLiveKey = ""
     private var lastTickerStep = -1
+    private var fastTimer = false
     /// Ticker time on the program frame grid (equal steps per frame).
     private func tickerClock(_ now: CFTimeInterval) -> Double {
         let fps = max(1, VideoSlot.programFPS)
