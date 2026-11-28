@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// Window "ToolViewer": a MultiView for tool windows, meant for the operator's second screen. Up to four tools
 /// side by side (1 = full, 2 = side by side, 3 = one large + two, 4 = 2×2), each fully operable. Double-click a
@@ -92,8 +93,23 @@ struct ToolViewer: View {
             }
         }
         .background(BrushedMetal(base: AppLook.hardware ? Theme.window : Color(white: 0.08)))
+        .background(WindowAccessor { w in
+            // full screen on a second display: its own space, also from the green button
+            w.collectionBehavior.insert(.fullScreenPrimary)
+            window = w
+        })
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { window?.toggleFullScreen(nil) } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right.rectangle")
+                }
+                .keyboardShortcut("f", modifiers: [.command, .control])
+                .help(L("전체 화면 (⌃⌘F)"))
+            }
+        }
         .frame(minWidth: 800, minHeight: 500)
     }
+    @ViewState private var window: NSWindow? = nil
 
     // MARK: Layouts
 
@@ -216,4 +232,16 @@ private struct ScaledTool: View {
                 .clipped()
         }
     }
+}
+
+/// Hands the hosting NSWindow to SwiftUI code (full screen for the ToolViewer).
+private struct WindowAccessor: NSViewRepresentable {
+    let found: (NSWindow) -> Void
+    init(_ found: @escaping (NSWindow) -> Void) { self.found = found }
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async { if let w = v.window { found(w) } }
+        return v
+    }
+    func updateNSView(_ v: NSView, context: Context) {}
 }
