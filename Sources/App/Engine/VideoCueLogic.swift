@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Video Cue (cue-list playback, VideoCue.swift): the parts without AppKit/engine, so tests/videocue can run them.
 
@@ -84,14 +85,28 @@ struct VideoCueList: Codable, Equatable {
     var cues: [VideoCue] = []
     /// What shows when no cue does (nil = black).
     var background: CueBackground? = nil
-    /// A frame (overlay picture, PNG with transparency) per output: Video Cue input id → file.
-    var frames: [String: String]? = nil
+    /// A frame (overlay picture, PNG with transparency) per output: Video Cue input id → frame.
+    var frames: [String: CueFrame]? = nil
 
-    func frame(for output: UUID) -> String? { frames?[output.uuidString] }
-    mutating func setFrame(_ path: String?, for output: UUID) {
+    func frame(for output: UUID) -> CueFrame? { frames?[output.uuidString] }
+    mutating func setFrame(_ frame: CueFrame?, for output: UUID) {
         var f = frames ?? [:]
-        f[output.uuidString] = path
+        f[output.uuidString] = frame
         frames = f.isEmpty ? nil : f
+    }
+}
+
+/// An output's frame: the picture drawn over everything, and the opening (0…1 of the picture) that the
+/// cues and the background are scaled into, so the frame sits around the media instead of over it.
+struct CueFrame: Codable, Equatable {
+    var path: String
+    var x = 0.0, y = 0.0, w = 1.0, h = 1.0
+
+    /// The opening, kept inside the picture (and never empty).
+    var area: CGRect {
+        let x0 = min(max(x, 0), 1), y0 = min(max(y, 0), 1)
+        let x1 = min(max(x + w, x0 + 0.01), 1), y1 = min(max(y + h, y0 + 0.01), 1)
+        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
 }
 
