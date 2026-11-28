@@ -74,7 +74,9 @@ final class VideoCueEngine: ObservableObject {
     /// Opening a project: its own list, everything off, its first cue next.
     func load(_ new: VideoCueList) {
         let cmds = machine.replaceList(new.cues)
+        let same = list.background == new.background
         list = new
+        if same { applyBackground() }     // the standard background also shows when nothing was chosen
         run(cmds)
     }
 
@@ -187,7 +189,9 @@ final class VideoCueEngine: ObservableObject {
     private func applyBackground() {
         lock.lock(); let old = background; background = nil; lock.unlock()
         if let old { closeQueue.async { old.stop() } }
-        guard let b = list.background else { return }
+        // no background chosen: the HongMix mark on a dark gradient (like the launch screen)
+        guard let b = list.background ?? VideoCueBackdrop.path().map({ CueBackground(kind: .image, color: "#000000", path: $0) })
+        else { return }
         let deck: InputSource
         switch b.kind {
         case .color:
