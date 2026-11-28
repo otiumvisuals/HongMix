@@ -27,7 +27,7 @@ struct GuestCallWindow: View {
                 .frame(width: 360)
         }
         .frame(minWidth: 1000, minHeight: 600)
-        .background(AppLook.hardware ? Theme.window : Color(white: 0.08))
+        .background(BrushedMetal(base: AppLook.hardware ? Theme.window : Color(white: 0.08)))
         .onAppear {
             serverDraft = gc.room?.server ?? "https://vdo.ninja/"
             nameDraft = gc.room?.name ?? "HongMix"
@@ -45,8 +45,7 @@ struct GuestCallWindow: View {
                     .frame(minWidth: 120)
             }
             .controlSize(.large)
-            .tint(gc.active ? Theme.live : .green)
-            .buttonStyle(.borderedProminent)
+            .cueKey(gc.active ? Theme.live : Color(red: 0.16, green: 0.55, blue: 0.25), prominent: true, cleanTint: gc.active ? Theme.live : .green)
             Circle().fill(statusColor).frame(width: 10, height: 10)
             Text(statusText).foregroundColor(.secondary)
             Spacer()
@@ -54,7 +53,7 @@ struct GuestCallWindow: View {
             TextField("https://vdo.ninja/", text: $serverDraft)
                 .textFieldStyle(.roundedBorder).frame(width: 200)
                 .onSubmit { gc.setServer(serverDraft) }
-            Button(L("새 방")) { gc.newRoom() }
+            Button(L("새 방")) { gc.newRoom() }.cueKey()
                 .help(L("새 방 이름과 비밀번호를 만듭니다. 이전 링크는 더 이상 쓸 수 없습니다."))
         }
     }
@@ -88,8 +87,8 @@ struct GuestCallWindow: View {
             Button(L("복사")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(url.absoluteString, forType: .string)
-            }
-            Button(L("열기")) { NSWorkspace.shared.open(url) }
+            }.cueKey()
+            Button(L("열기")) { NSWorkspace.shared.open(url) }.cueKey()
         }
         .help(help)
     }
@@ -184,7 +183,7 @@ struct GuestCallWindow: View {
             }
             Spacer()
             if g.stage == .waiting {
-                Button(L("들여보내기")) { gc.admit(g.streamID) }.buttonStyle(.borderedProminent)
+                Button(L("들여보내기")) { gc.admit(g.streamID) }.cueKey(Theme.accent, prominent: true)
             } else {
                 Menu {
                     Button(L("입력에서 빼기")) { gc.assign(g.streamID, slot: 0) }
@@ -200,21 +199,23 @@ struct GuestCallWindow: View {
                 Text("LIVE").font(.system(size: 11, weight: .heavy)).frame(width: 40)
                     .foregroundColor(g.live ? .white : .secondary)
             }
-            .tint(g.live ? Theme.live : nil)
-            .buttonStyle(.borderedProminent)
+            .cueKey(g.live ? Theme.live : nil, prominent: true, cleanTint: g.live ? Theme.live : nil)
             .help(L("LIVE: 화면이 다른 곳으로 가도 이 게스트의 소리는 계속 나갑니다 (게스트 화면에도 표시)"))
             Button { gc.mute(g.streamID, !g.muted) } label: {
                 Image(systemName: g.muted ? "mic.slash.fill" : "mic.fill")
                     .foregroundColor(g.muted ? Theme.live : .primary)
             }
+            .cueKey(g.muted ? Theme.live : nil)
             .help(g.muted ? L("음소거 해제") : L("음소거"))
             Button { chatTo = g.streamID } label: { Image(systemName: "bubble.left") }
+                .cueKey()
                 .help(L("이 게스트에게만 메시지"))
             Button(role: .destructive) { gc.hangUp(g.streamID) } label: { Image(systemName: "phone.down.fill") }
+                .cueKey()
                 .help(L("통화에서 내보내기"))
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.05)))
+        .replayKey(AppLook.hardware ? ReplayKey.neutral : Color.white.opacity(0.05), radius: 5)
     }
 
     // MARK: Chat
@@ -247,8 +248,8 @@ struct GuestCallWindow: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(send)
             HStack {
-                Button(L("보내기"), action: send).keyboardShortcut(.return, modifiers: [.command])
-                Button(L("화면에 고정")) { gc.pinned(draft, to: chatTo); draft = "" }
+                Button(L("보내기"), action: send).keyboardShortcut(.return, modifiers: [.command]).cueKey(Theme.accent, prominent: true)
+                Button(L("화면에 고정")) { gc.pinned(draft, to: chatTo); draft = "" }.cueKey()
                     .help(L("게스트 화면에 바뀔 때까지 남아 있는 메시지 (예: 1분 후 방송)"))
                 Spacer()
             }
