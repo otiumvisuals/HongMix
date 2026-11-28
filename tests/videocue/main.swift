@@ -159,4 +159,12 @@ check(timed.endAction == .next, "a chosen end (next) is kept")
 timed.setStillSeconds(0)
 check(timed.endAction == .next && timed.stillSeconds == 0, "back to 0 keeps the end")
 
+// Play when switched live / ready the next one when switched away (per cue; off by default and in older lists)
+var onAirCue = VideoCue(path: "/x/clip.mov")
+check(!onAirCue.goOnAir && !onAirCue.nextOnLeave, "both off by default")
+onAirCue.goOnAir = true; onAirCue.nextOnLeave = true
+let onAirBack = try! JSONDecoder().decode(VideoCue.self, from: JSONEncoder().encode(onAirCue))
+check(onAirBack.goOnAir && onAirBack.nextOnLeave, "saved with the cue")
+check(!list.cues[0].goOnAir && !list.cues[0].nextOnLeave, "older list: off")
+
 if failures == 0 { print("videocue: all checks passed") } else { print("videocue: \(failures) failed"); exit(1) }
