@@ -71,6 +71,7 @@ struct HongMixApp: App {
             CommandGroup(after: .appInfo) {
                 Button(L("시작 전 점검…")) { StartupCheckWindow.show(engine: engine) }
             }
+            CommandMenu("Tools") { ToolsMenuItems() }
             CommandGroup(replacing: .appTermination) {
                 Button(L("HongMix 종료")) { ProjectIO.requestQuit() }
                     .keyboardShortcut("q")
@@ -426,5 +427,21 @@ enum WindowCloser {
             NSSound.beep(); return
         }
         w.performClose(nil)
+    }
+}
+
+/// Menu bar › Tools: the tool windows (also on the buttons below the switcher).
+private struct ToolsMenuItems: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Replay") { openWindow(id: "replay") }
+        Button("Scopes") { openWindow(id: "scopes") }
+        Button("PTZ") { openWindow(id: "ptz") }
+        Button("MultiView") { openWindow(id: "multiview") }
+        Divider()
+        Button("Video Call") { openWindow(id: "videocall") }
+        Button("Talent Cue") { openWindow(id: "talentcue") }
+        Button("Video Cue") { openWindow(id: "videocue") }
+        Button("MultiLayouts") { openWindow(id: "multilayouts") }
     }
 }

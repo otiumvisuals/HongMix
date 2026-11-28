@@ -11,6 +11,17 @@ struct GuestRoom: Codable, Equatable {
     var password: String
     /// Co-director key: moderators join with it from their own browser.
     var moderatorKey: String
+    /// HongMix's name in VDO.Ninja (director and return feed).
+    var name = "HongMix"
+    /// What the guests see: "program", "preview" or "input:<id>".
+    var returnVideo = "program"
+    /// What the guests hear: "minus" (master without the Video Call inputs), "off" or "bus:<n>".
+    var returnAudio = "minus"
+    /// 1080p instead of 720p.
+    var returnHD = false
+
+    /// The return feed's stream ID in the room (alphanumeric, one per room).
+    var returnStreamID: String { "hm" + room.filter { $0.isLetter || $0.isNumber }.dropFirst(2) + "out" }
 
     init(server: String = "https://vdo.ninja/", room: String, password: String, moderatorKey: String) {
         self.server = server; self.room = room; self.password = password; self.moderatorKey = moderatorKey
@@ -36,7 +47,7 @@ struct GuestRoom: Codable, Equatable {
     var directorURL: URL {
         // no &queue here: with the queue on the guest link only, waiting guests connect to the director and
         // show an Activate button (others["remove-queue"]); with it on both, they'd only knock (stream ID only)
-        link([("director", room), ("codirector", moderatorKey), ("password", password), ("label", "HongMix")])
+        link([("director", room), ("codirector", moderatorKey), ("password", password), ("label", name)])
     }
 
     /// One guest, clean, as a switcher input: viewer only, no UI, full-quality audio.
@@ -54,7 +65,7 @@ struct GuestRoom: Codable, Equatable {
         return c.url!
     }
 
-    private enum K: String, CodingKey { case server, room, password, moderatorKey }
+    private enum K: String, CodingKey { case server, room, password, moderatorKey, name, returnVideo, returnAudio, returnHD }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         let fresh = GuestRoom.make()
@@ -62,6 +73,10 @@ struct GuestRoom: Codable, Equatable {
         room = try c.decodeIfPresent(String.self, forKey: .room) ?? fresh.room
         password = try c.decodeIfPresent(String.self, forKey: .password) ?? fresh.password
         moderatorKey = try c.decodeIfPresent(String.self, forKey: .moderatorKey) ?? fresh.moderatorKey
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "HongMix"
+        returnVideo = try c.decodeIfPresent(String.self, forKey: .returnVideo) ?? "program"
+        returnAudio = try c.decodeIfPresent(String.self, forKey: .returnAudio) ?? "minus"
+        returnHD = try c.decodeIfPresent(Bool.self, forKey: .returnHD) ?? false
     }
 }
 
@@ -78,6 +93,8 @@ struct CallGuest: Equatable {
     var ready = false
     var handRaised = false
     var muted = false
+    /// LIVE: the sound stays open whatever the picture shows (talking while the picture is elsewhere).
+    var live = false
 }
 
 struct CallMessage: Equatable {
@@ -100,12 +117,12 @@ struct GuestCall {
 
     /// Follow the director page (`getDetailedState()`: UUID → stream details). Directors (moderators) are not
     /// guests. Unreadable data changes nothing.
-    mutating func update(details data: Data) {
+    mutating func update(details data: Data, ignoring: Set<String> = []) {
         guard let list = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
         var seen: [CallGuest] = []
         for (_, v) in list.sorted(by: { $0.key < $1.key }) {
             guard let item = v as? [String: Any], let sid = item["streamID"] as? String, !sid.isEmpty,
-                  item["director"] as? Bool != true else { continue }
+                  item["director"] as? Bool != true, !ignoring.contains(sid) else { continue }
             let others = item["others"] as? [String: Any] ?? [:]
             let queued = others["remove-queue"] as? Bool == true
             let hand = others["hand-raised"] as? Bool == true
@@ -121,6 +138,15 @@ struct GuestCall {
         // Keep arrival order: known guests first in their old order, then newcomers
         let known = guests.compactMap { old in seen.first { $0.streamID == old.streamID } }
         guests = known + seen.filter { s in !known.contains { $0.streamID == s.streamID } }
+    }
+
+    /// Slots whose guest is LIVE.
+    var liveSlots: [Int] {
+        guests.compactMap { g in if g.live, case .onInput(let s) = g.stage { return s } else { return nil } }.sorted()
+    }
+
+    mutating func setLive(_ streamID: String, _ on: Bool) {
+        if let i = index(streamID) { guests[i].live = on }
     }
 
     mutating func setReady(_ streamID: String, _ ready: Bool) {
