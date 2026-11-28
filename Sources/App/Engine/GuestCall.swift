@@ -188,7 +188,8 @@ final class GuestCallEngine: ObservableObject {
       try { all = getDetailedState() || {}; } catch (e) {}
       for (var k in all) {
         var x = all[k] || {}, o = x.others || {};
-        out[k] = {streamID: x.streamID, label: x.label, director: !!x.director, muted: !!x.muted,
+        out[k] = {streamID: x.streamID, label: x.label, director: !!x.director, muted: !!x.muted || String(o['mute-guest']) === '1',   // own mute or muted by a director
+                  
                   others: {'remove-queue': o['remove-queue'] === true, 'hand-raised': o['hand-raised'] === true}};
       }
       var c = window.__hmChat; window.__hmChat = [];
