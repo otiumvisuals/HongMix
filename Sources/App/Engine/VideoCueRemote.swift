@@ -1,4 +1,6 @@
 import Foundation
+import QuickLookThumbnailing
+import AppKit
 
 /// Remote for Video Cue: `/videocue?key=TOKEN` (page), `/videocue.json?key=` (state, polled),
 /// `/videocue/cmd?key=&a=go|stop|panic|next|previous|select&i=` (actions). Like the Talent Cue moderator link:
@@ -19,6 +21,7 @@ enum VideoCueRemote {
 
     static func isPath(_ path: String) -> Bool {
         path == "/videocue" || path == "/videocue/" || path == "/videocue.json" || path == "/videocue/cmd"
+            || path == "/videocue/thumb"
     }
 
     static func route(_ path: String, _ q: [String: String]) -> (String, String, String)? {
@@ -29,6 +32,7 @@ enum VideoCueRemote {
         switch path {
         case "/videocue", "/videocue/": return ("200 OK", "text/html; charset=utf-8", page())
         case "/videocue.json": return ("200 OK", "application/json; charset=utf-8", state())
+        case "/videocue/thumb": return nil      // binary: see thumb(_:)
         case "/videocue/cmd":
             let fn: String
             switch q["a"] ?? "" {
@@ -45,6 +49,33 @@ enum VideoCueRemote {
         default: return ("404 Not Found", "text/plain", "not found")
         }
     }
+
+    /// `/videocue/thumb?key=&i=` (1-based): the cue's Quick Look thumbnail as JPEG (cached per file).
+    static func thumb(_ q: [String: String]) -> Data? {
+        guard TalentAccess.keyMatches(q["key"], token: token), let i = Int(q["i"] ?? "") else { return nil }
+        let path: String? = DispatchQueue.main.sync {
+            let cues = VideoCueEngine.shared.list.cues
+            return cues.indices.contains(i - 1) ? cues[i - 1].path : nil
+        }
+        guard let path else { return nil }
+        thumbLock.lock(); let hit = thumbs[path]; thumbLock.unlock()
+        if let hit { return hit }
+        let req = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path), size: CGSize(width: 160, height: 90),
+                                               scale: 2, representationTypes: .thumbnail)
+        let done = DispatchSemaphore(value: 0)
+        var jpg: Data?
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { rep, _ in
+            if let cg = rep?.cgImage {
+                jpg = NSBitmapImageRep(cgImage: cg).representation(using: .jpeg, properties: [.compressionFactor: 0.7])
+            }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 5)
+        if let jpg { thumbLock.lock(); thumbs[path] = jpg; thumbLock.unlock() }
+        return jpg
+    }
+    private static var thumbs: [String: Data] = [:]
+    private static let thumbLock = NSLock()
 
     private static func state() -> String {
         guard Thread.isMainThread else { return DispatchQueue.main.sync { state() } }
@@ -82,6 +113,7 @@ h1{font-size:17px;margin:4px 0 10px;display:flex;justify-content:space-between}
 button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:16px 10px;background:#2c2c31;color:#fff;cursor:pointer}
 #go{background:#1f9d4c;font-size:22px;grid-column:span 3;padding:22px}#stop{background:#b8860b}#panic{background:#d12b2b}
 .cue{display:flex;gap:10px;align-items:center;background:#1f1f23;border-radius:8px;padding:10px;margin:6px 0;cursor:pointer}
+.cue .th{width:80px;height:45px;object-fit:cover;border-radius:4px;background:#000;flex:none}
 .cue.sel{outline:2px solid #2f6fe0}.cue.live{background:#4a1515}.cue .n{color:#888;width:24px;text-align:right}
 </style></head><body>
 <h1><span>Video Cue</span><span id="lost"></span></h1>
@@ -104,6 +136,8 @@ function draw(s){S=s;$('lost').style.display='none';
  const l=$('list');l.innerHTML='';
  s.cues.forEach((c,i)=>{const r=document.createElement('div');r.className='cue'+(i==s.selected?' sel':'')+(i==s.live?' live':'');
   const n=document.createElement('span');n.className='n';n.textContent=i+1;r.appendChild(n);
+  const im=document.createElement('img');im.className='th';im.src='/videocue/thumb?key='+encodeURIComponent(K)+'&i='+(i+1)+'&n='+encodeURIComponent(c.name);
+  im.onerror=()=>{im.style.visibility='hidden'};r.appendChild(im);
   const x=document.createElement('span');x.textContent=c.name;r.appendChild(x);
   r.onclick=()=>cmd('select',{i:i+1});l.appendChild(r)})}
 $('lost').textContent=t('lost');$('lp').textContent=t('playing');$('ln').textContent=t('upNext');

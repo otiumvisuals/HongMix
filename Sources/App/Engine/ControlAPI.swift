@@ -121,6 +121,19 @@ final class HTTPAPIServer {
                 WebStreamHub.shared.attach(conn, query: APIProcessor.parseQuery(queryPart))
                 return
             }
+            if path == "/videocue/thumb" {
+                // Video Cue remote: a cue's thumbnail (Quick Look, cached) — off the command queue
+                let queryPart = target.contains("?") ? String(target.split(separator: "?", maxSplits: 1)[1]) : ""
+                let q = APIProcessor.parseQuery(queryPart)
+                self.thumbQueue.async {
+                    if let jpg = VideoCueRemote.thumb(q) {
+                        self.reply(conn, "200 OK", "image/jpeg", jpg, extra: "Cache-Control: max-age=300\r\n")
+                    } else {
+                        self.reply(conn, "404 Not Found", "text/plain", Data("no thumbnail".utf8))
+                    }
+                }
+                return
+            }
             if path == "/thumb" || path == "/thumbnail" {
                 // picture on the main thread, JPEG encoding here (keeps the switcher UI free)
                 let queryPart = target.contains("?") ? String(target.split(separator: "?", maxSplits: 1)[1]) : ""
