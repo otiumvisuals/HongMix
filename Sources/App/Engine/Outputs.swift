@@ -79,6 +79,9 @@ struct OutputConfig: Codable, Identifiable, Equatable {
 
     // routing
     var bus: Int = 1                     // video: Output 1…4
+    /// Video source chosen directly (Program, Preview, Clean, a MultiView, an input …); nil = the bus above.
+    /// Each distinct source is rendered once per frame and shared by every output that uses it.
+    var source: BusSource? = nil
     var audioBus: String = "M"           // audio: M or A…G
     var rtmpUsername: String = ""
     var rtmpPassword: String = ""
@@ -193,6 +196,7 @@ extension OutputConfig {
         d.outHeight = c.value(.outHeight, d.outHeight)
         d.fpsDivisor = c.value(.fpsDivisor, d.fpsDivisor)
         d.cbr = c.value(.cbr, d.cbr)
+        d.source = try? c.decodeIfPresent(BusSource.self, forKey: .source)
         self = d
     }
 }
@@ -496,8 +500,8 @@ final class OutputChannel: ObservableObject, Identifiable {
     }
 
     /// Render-thread copy of the routing (updated from the main thread).
-    private var routingStore: (bus: Int, audioBus: Int, extra: [Int]) = (1, 0, [])
-    var routing: (bus: Int, audioBus: Int, extra: [Int]) {
+    private var routingStore: (bus: Int, audioBus: Int, extra: [Int], source: BusSource?) = (1, 0, [], nil)
+    var routing: (bus: Int, audioBus: Int, extra: [Int], source: BusSource?) {
         lock.lock()
         defer { lock.unlock() }
         return routingStore
@@ -505,7 +509,7 @@ final class OutputChannel: ObservableObject, Identifiable {
 
     func syncRouting() {
         let r = (max(1, min(4, config.bus)), AudioBus.index(config.audioBus) ?? 0,
-                 config.kind == .record ? config.extraBusIndices : [])
+                 config.kind == .record ? config.extraBusIndices : [], config.source)
         lock.lock()
         routingStore = r
         lock.unlock()
