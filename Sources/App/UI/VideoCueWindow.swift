@@ -652,6 +652,10 @@ private struct CueOutputsPanel: View {
             .help(cue.list.frame(for: o.id).map { L("프레임: ") + ($0.path as NSString).lastPathComponent } ?? L("이 출력에 프레임 (오버레이 그림) 넣기"))
             Toggle(L("테스트 화면"), isOn: Binding(get: { cue.testCard.contains(o.id) }, set: { cue.setTestCard($0, output: o.id) }))
                 .toggleStyle(.button).controlSize(.small)
+            Button { InputCloseConfirm.close(o, engine: engine) } label: { Image(systemName: "trash") }
+                .buttonStyle(.borderless)
+                .disabled(outputs.count < 2)
+                .help(outputs.count < 2 ? L("마지막 출력은 지울 수 없습니다") : L("이 출력 삭제"))
         }
         .contextMenu {
             Button(L("이 출력 삭제"), role: .destructive) { engine.removeInput(o) }.disabled(outputs.count < 2)
