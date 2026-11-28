@@ -22,6 +22,8 @@ struct VideoCueWindow: View {
                 CueOutputsPanel()
                 CueRemoteLink()
                 Spacer(minLength: 0)
+                // last thing in the column, away from GO
+                key("PANIC – BLACK SCREENS", fill: Theme.live, help: L("모두 즉시 검은 화면 · 무음")) { cue.panic() }
             }
             .padding(14)
             .frame(width: 440)
@@ -124,7 +126,6 @@ struct VideoCueWindow: View {
                     .keyboardShortcut(.cancelAction)
                 key("▶", help: L("다음 큐 선택")) { cue.next() }
             }
-            key("PANIC", fill: Theme.live, help: L("모두 즉시 검은 화면 · 무음")) { cue.panic() }
         }
     }
 
@@ -284,7 +285,7 @@ private struct CueInspector: View {
         Form {
             TextField(L("이름"), text: $c.name, prompt: Text(c.displayName))
             if c.kind == .still {
-                DecimalField(L("표시 시간 (0 = 다음 GO까지)"), value: $c.stillSeconds, in: 0...3600, unit: L("초"), step: 1, digits: 1)
+                DecimalField(L("표시 시간 (0 = 다음 GO까지)"), value: Binding(get: { c.stillSeconds }, set: { c.setStillSeconds($0) }), in: 0...3600, unit: L("초"), step: 1, digits: 1)
             } else {
                 DecimalField(L("시작 지점"), value: $c.inPoint, in: 0...86400, unit: L("초"), step: 1, digits: 1)
                 DecimalField(L("끝 지점 (0 = 파일 끝)"), value: $c.outPoint, in: 0...86400, unit: L("초"), step: 1, digits: 1)
@@ -582,6 +583,20 @@ private struct CueOutputsPanel: View {
                 Text(screen(of: o).map { title($0.number, $0.screen) } ?? L("화면 없음")).lineLimit(1)
             }
             .frame(maxWidth: .infinity)
+            Menu {
+                Button(L("프레임 선택… (투명 PNG)")) {
+                    let p = NSOpenPanel()
+                    p.allowedContentTypes = [.png, .image]
+                    if p.runModal() == .OK, let u = p.url { cue.list.setFrame(u.path, for: o.id) }
+                }
+                if cue.list.frame(for: o.id) != nil {
+                    Button(L("프레임 없음")) { cue.list.setFrame(nil, for: o.id) }
+                }
+            } label: {
+                Image(systemName: cue.list.frame(for: o.id) != nil ? "square.dashed.inset.filled" : "square.dashed")
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help(cue.list.frame(for: o.id).map { L("프레임: ") + ($0 as NSString).lastPathComponent } ?? L("이 출력에 프레임 (오버레이 그림) 넣기"))
             Toggle(L("테스트 화면"), isOn: Binding(get: { cue.testCard.contains(o.id) }, set: { cue.setTestCard($0, output: o.id) }))
                 .toggleStyle(.button).controlSize(.small)
         }

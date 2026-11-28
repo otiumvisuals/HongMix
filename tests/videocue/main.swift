@@ -133,4 +133,26 @@ r.select(2)
 r.remove(at: 0); check(r.selected == 1 && r.cues.map(\.displayName) == ["B", "C"], "delete above: C stays next")
 r.remove(at: 1); check(r.selected == 1, "delete the next cue: the one after it (past the end) is next")
 
+// A frame (overlay picture) per Video Cue output: on Program a frame around the clips, the studio monitor without
+var framed2 = VideoCueList(cues: [cue("A")])
+let progOut = UUID(), studioOut = UUID()
+check(framed2.frame(for: progOut) == nil, "no frame by default")
+framed2.setFrame("/x/frame.png", for: progOut)
+check(framed2.frame(for: progOut) == "/x/frame.png" && framed2.frame(for: studioOut) == nil, "frame on one output only")
+let framedBack = try! JSONDecoder().decode(VideoCueList.self, from: JSONEncoder().encode(framed2))
+check(framedBack == framed2, "frames are saved with the list")
+framed2.setFrame(nil, for: progOut)
+check(framed2.frame(for: progOut) == nil, "frame removed")
+check(list.frame(for: progOut) == nil, "older list: no frames")
+
+// A still shown for a set time: "hold last frame" makes no sense then, so the end becomes "to black"
+var timed = VideoCue(path: "/x/logo.png")
+check(timed.endAction == .hold, "still: hold by default")
+timed.setStillSeconds(5)
+check(timed.stillSeconds == 5 && timed.endAction == .black, "show for 5 s → to black")
+timed.endAction = .next; timed.setStillSeconds(8)
+check(timed.endAction == .next, "a chosen end (next) is kept")
+timed.setStillSeconds(0)
+check(timed.endAction == .next && timed.stillSeconds == 0, "back to 0 keeps the end")
+
 if failures == 0 { print("videocue: all checks passed") } else { print("videocue: \(failures) failed"); exit(1) }
