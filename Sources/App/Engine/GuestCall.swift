@@ -341,8 +341,15 @@ final class GuestCallEngine: ObservableObject {
         syncInputs()
     }
 
+    /// MultiView label extra per Video Call input ("Anna · LIVE"); read on the render thread.
+    private static var tileLabels: [UUID: String] = [:]
+    private static let tileLock = NSLock()
+    static func tileLabel(_ input: UUID) -> String? { tileLock.lock(); defer { tileLock.unlock() }; return tileLabels[input] }
+
     /// Each Video Call input shows the guest on its slot, or black.
     private func syncInputs() {
+        var labels: [UUID: String] = [:]
+        defer { Self.tileLock.lock(); Self.tileLabels = labels; Self.tileLock.unlock() }
         for i in inputs() where i.config.kind == .videoCall {
             guard let b = i as? BrowserInput else { continue }
             var page = Self.blankPage
@@ -351,6 +358,9 @@ final class GuestCallEngine: ObservableObject {
             }
             // LIVE guest: sound open whatever the picture shows; otherwise sound follows the picture
             let live = active && call.liveSlots.contains(i.config.guestSlot)
+            if active, let sid = call.streamID(onSlot: i.config.guestSlot), let g = call.guest(sid) {
+                labels[i.id] = g.label + (live ? " · LIVE" : "")
+            }
             if b.audioFollowsVideo == live { b.audioFollowsVideo = !live }
             // running: navigate; not started yet: it opens config.browserURL
             if b.config.browserURL != page {
