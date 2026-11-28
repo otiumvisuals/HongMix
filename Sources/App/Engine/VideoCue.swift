@@ -25,6 +25,7 @@ final class VideoCueEngine: ObservableObject {
                 if deck.looping != loop { deck.looping = loop }
             }
             if list.background != oldValue.background { applyBackground() }
+            if list.frames != oldValue.frames { applyFrames() }
             publish()
         }
     }
@@ -41,6 +42,7 @@ final class VideoCueEngine: ObservableObject {
     private var fades: [Fade?] = [nil, nil]
     private var looks: [VideoCue?] = [nil, nil]  // render thread's copy of each deck's cue (picture, outputs)
     private var background: InputSource?          // the list's fallback picture (under `lock`)
+    private var frameDecks: [UUID: InputSource] = [:]   // output id → its frame picture (under `lock`)
     private var panicked = false                   // PANIC hides the background too, until the next GO (under `lock`)
     /// Outputs showing the test card instead of the show (window › Outputs).
     @Published private(set) var testCard: Set<UUID> = []
@@ -74,9 +76,10 @@ final class VideoCueEngine: ObservableObject {
     /// Opening a project: its own list, everything off, its first cue next.
     func load(_ new: VideoCueList) {
         let cmds = machine.replaceList(new.cues)
-        let same = list.background == new.background
+        let same = list.background == new.background, sameFrames = list.frames == new.frames
         list = new
         if same { applyBackground() }     // the standard background also shows when nothing was chosen
+        if sameFrames { applyFrames() }
         run(cmds)
     }
 
@@ -186,6 +189,21 @@ final class VideoCueEngine: ObservableObject {
     }
 
     /// (Re)open the background deck: a colour, a still or a looping silent video.
+    /// One still per output that has a frame (PNG with transparency, drawn over everything).
+    private func applyFrames() {
+        lock.lock(); let old = frameDecks; frameDecks = [:]; lock.unlock()
+        closeQueue.async { old.values.forEach { $0.stop() } }
+        var fresh: [UUID: InputSource] = [:]
+        for (k, path) in list.frames ?? [:] {
+            guard let id = UUID(uuidString: k), FileManager.default.fileExists(atPath: path) else { continue }
+            var cfg = InputConfig(kind: .image, name: "Video Cue frame"); cfg.imagePath = path
+            let d = ImageInput(config: cfg)
+            d.start()
+            fresh[id] = d
+        }
+        lock.lock(); frameDecks = fresh; lock.unlock()
+    }
+
     private func applyBackground() {
         lock.lock(); let old = background; background = nil; lock.unlock()
         if let old { closeQueue.async { old.stop() } }
@@ -273,6 +291,7 @@ final class VideoCueEngine: ObservableObject {
     func layers(width W: CGFloat, height H: CGFloat, output: UUID) -> [ComposeLayer] {
         let now = CACurrentMediaTime()
         lock.lock(); let ds = decks, fs = fades, ls = looks, bg = panicked ? nil : background
+        let frame = panicked ? nil : frameDecks[output]
         let card = testCardShown.contains(output) ? bars?.video.latest() : nil; lock.unlock()
         let full = CGRect(x: 0, y: 0, width: W, height: H)
         var p = LayerParams(); p.premul = 0
@@ -296,6 +315,10 @@ final class VideoCueEngine: ObservableObject {
             lp.cropL = Float(look.cropL); lp.cropT = Float(look.cropT); lp.cropR = Float(look.cropR); lp.cropB = Float(look.cropB)
             lp.mixAlpha = Float(level)
             parts.append(ComposeLayer(buffer: buf, params: lp, rect: full))
+        }
+        if let frame, let buf = frame.video.latest() {
+            var fp = LayerParams(); fp.premul = frame.alphaPremultiplied ? 1 : 0; fp.fitMode = 1
+            parts.append(ComposeLayer(buffer: buf, params: fp, rect: full))
         }
         return parts
     }

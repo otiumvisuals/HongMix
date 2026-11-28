@@ -60,6 +60,12 @@ struct VideoCue: Codable, Identifiable, Equatable {
         hiddenOn = (try? c.decode([UUID].self, forKey: .hiddenOn)) ?? []
     }
 
+    /// Show a still for `s` seconds; a set time with "hold last frame" makes no sense, so that end becomes "to black".
+    mutating func setStillSeconds(_ s: Double) {
+        stillSeconds = max(0, s)
+        if stillSeconds > 0 && endAction == .hold { endAction = .black }
+    }
+
     var displayName: String {
         name.isEmpty ? ((path as NSString).lastPathComponent as NSString).deletingPathExtension : name
     }
@@ -78,6 +84,15 @@ struct VideoCueList: Codable, Equatable {
     var cues: [VideoCue] = []
     /// What shows when no cue does (nil = black).
     var background: CueBackground? = nil
+    /// A frame (overlay picture, PNG with transparency) per output: Video Cue input id → file.
+    var frames: [String: String]? = nil
+
+    func frame(for output: UUID) -> String? { frames?[output.uuidString] }
+    mutating func setFrame(_ path: String?, for output: UUID) {
+        var f = frames ?? [:]
+        f[output.uuidString] = path
+        frames = f.isEmpty ? nil : f
+    }
 }
 
 /// The list's fallback picture: a colour, a still or a looping video (silent).
