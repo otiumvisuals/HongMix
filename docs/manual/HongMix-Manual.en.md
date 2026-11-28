@@ -910,7 +910,7 @@ Select a box to set its **border** (width and colour), **rounded corners**, **zo
 
 ### Switching in and out
 
-**Animate when going on air** (off by default, so CUT stays instant): when you switch from a camera to the MultiLayout, the box with that camera starts full screen and moves into the layout. Switching back to a single input animates too: that box grows to full screen while the others leave.
+**Animate when going on air** (off by default, so CUT stays instant): when you switch from a camera to the MultiLayout, the box with that camera starts full screen and moves into the layout. Switching back to a single input animates too: that box grows to full screen while the others leave. With **AUTO**, the boxes move during the transition and take the transition's time (the slider above AUTO); with **CUT** they use the scene's own time.
 
 ### On the switcher
 
