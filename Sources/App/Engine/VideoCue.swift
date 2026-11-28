@@ -86,6 +86,9 @@ final class VideoCueEngine: ObservableObject {
 
     /// API: VideoCueGo, VideoCueStop, VideoCuePanic, VideoCueNext, VideoCuePrevious, VideoCueSelect (Value = cue
     /// number), VideoCueAdd (Value = file path), VideoCueBackground. Returns an error text, nil = done.
+    /// Ids of the Video Cue inputs (outputs), in input order (set by SwitcherEngine).
+    static var outputs: () -> [UUID] = { [] }
+
     func api(_ fn: String, _ value: String) -> String? {
         // the HTTP/TCP API calls in on its own queues; the machine and the decks belong to the main thread
         guard Thread.isMainThread else { return DispatchQueue.main.sync { api(fn, value) } }
@@ -109,6 +112,13 @@ final class VideoCueEngine: ObservableObject {
                 b.path = parts[1]
             }
             list.background = b
+        case "videocueframe":          // Value = output number (1 = first Video Cue input),path | output,none
+            let parts = value.split(separator: ",", maxSplits: 1).map { String($0).trimmingCharacters(in: .whitespaces) }
+            let outs = VideoCueEngine.outputs()
+            guard parts.count == 2, let n = Int(parts[0]), outs.indices.contains(n - 1) else { return "Value=output,path|none" }
+            if parts[1].lowercased() == "none" { list.setFrame(nil, for: outs[n - 1]); return nil }
+            guard FileManager.default.fileExists(atPath: parts[1]) else { return "File not found" }
+            list.setFrame(CueFrame.detect(parts[1]), for: outs[n - 1])
         case "videocueadd":
             guard !value.isEmpty, FileManager.default.fileExists(atPath: value) else { return "Value=file path" }
             add(paths: [value])
