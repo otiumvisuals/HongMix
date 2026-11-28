@@ -650,6 +650,12 @@ final class BrowserInput: InputSource {
 
     /// Handle of the embedded Chromium browser (nil = WebKit fallback).
     private var engine: OpaquePointer?
+    /// A page nobody looks at (Video Call director / return feed): frames and sound are not copied anywhere.
+    var headless = false
+    /// Paint rate of the embedded engine (fps); the director page is only read through JS.
+    func setFrameRate(_ fps: Int) {
+        DispatchQueue.main.async { if let e = self.engine { mc_web_set_fps(e, Int32(fps)) } }
+    }
     var usesEngine: Bool { engine != nil }
     private var enginePool: CVPixelBufferPool?
     private var enginePoolSize = (0, 0)
@@ -711,7 +717,7 @@ final class BrowserInput: InputSource {
 
     /// GPU copy of Chromium's pooled IOSurface into our own buffer (must finish inside the callback).
     private func engineFrame(_ surfPtr: UnsafeMutableRawPointer, _ w: Int, _ h: Int) {
-        guard w > 0, h > 0 else { return }
+        guard w > 0, h > 0, !headless else { return }
         let ctx = MetalContext.shared
         let surf = Unmanaged<IOSurface>.fromOpaque(surfPtr).takeUnretainedValue()
         if enginePool == nil || enginePoolSize != (w, h) {
@@ -736,6 +742,7 @@ final class BrowserInput: InputSource {
 
     /// Chromium audio thread: planar float → interleaved stereo → mixer.
     private func engineAudio(_ planes: UnsafePointer<UnsafePointer<Float>?>, _ channels: Int, _ frames: Int, _ rate: Int) {
+        if headless { return }
         guard let l = planes[0] else { return }
         let r = channels > 1 ? (planes[1] ?? l) : l
         if audioScratch.count < frames * 2 { audioScratch = [Float](repeating: 0, count: frames * 2) }
