@@ -2315,6 +2315,10 @@ final class SwitcherEngine {
                 t.label = MultiViewConfig.defaultLabel(targets[idx], number: nil, name: pvwName, simple: mv.simpleLabels)
             }
             if let own = mv.customLabel(idx) { t.label = own }
+            // Video Call input: the guest on it, and LIVE while their sound stays open
+            if case .input(let gid) = targets[idx], let extra = GuestCallEngine.tileLabel(gid) {
+                t.label = (t.label.map { $0 + " · " } ?? "") + extra
+            }
             t.labelBelow = below
             t.borderWidth = bw
             if !mv.showLabels { t.label = nil }
