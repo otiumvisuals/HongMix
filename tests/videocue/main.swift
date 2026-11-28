@@ -133,14 +133,18 @@ r.select(2)
 r.remove(at: 0); check(r.selected == 1 && r.cues.map(\.displayName) == ["B", "C"], "delete above: C stays next")
 r.remove(at: 1); check(r.selected == 1, "delete the next cue: the one after it (past the end) is next")
 
-// A frame (overlay picture) per Video Cue output: on Program a frame around the clips, the studio monitor without
+// A frame (overlay picture) per Video Cue output: on Program a frame around the clips, the studio monitor without.
+// Everything that plays on that output is scaled into the frame's opening (`area`, 0…1 of the picture).
 var framed2 = VideoCueList(cues: [cue("A")])
 let progOut = UUID(), studioOut = UUID()
 check(framed2.frame(for: progOut) == nil, "no frame by default")
-framed2.setFrame("/x/frame.png", for: progOut)
-check(framed2.frame(for: progOut) == "/x/frame.png" && framed2.frame(for: studioOut) == nil, "frame on one output only")
+framed2.setFrame(CueFrame(path: "/x/frame.png", x: 0.1, y: 0.05, w: 0.8, h: 0.8), for: progOut)
+check(framed2.frame(for: progOut)?.path == "/x/frame.png" && framed2.frame(for: studioOut) == nil, "frame on one output only")
+check(framed2.frame(for: progOut)?.area == CGRect(x: 0.1, y: 0.05, width: 0.8, height: 0.8), "the opening the media goes into")
 let framedBack = try! JSONDecoder().decode(VideoCueList.self, from: JSONEncoder().encode(framed2))
 check(framedBack == framed2, "frames are saved with the list")
+check(CueFrame(path: "/f.png", x: -0.2, y: 0.5, w: 2, h: 0.9).area == CGRect(x: 0, y: 0.5, width: 1, height: 0.5), "opening kept inside the picture")
+check(CueFrame(path: "/f.png").area == CGRect(x: 0, y: 0, width: 1, height: 1), "default: media fills the picture")
 framed2.setFrame(nil, for: progOut)
 check(framed2.frame(for: progOut) == nil, "frame removed")
 check(list.frame(for: progOut) == nil, "older list: no frames")

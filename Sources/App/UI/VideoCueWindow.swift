@@ -200,6 +200,26 @@ struct VideoCueWindow: View {
             if c.fadeIn > 0 || c.fadeOut > 0 {
                 Text(String(format: "↗%.1f ↘%.1f", c.fadeIn, c.fadeOut)).font(.caption.monospacedDigit()).foregroundColor(.secondary)
             }
+            // which outputs show this cue: one small key per output (only with more than one output)
+            let outs = engine.inputs.filter { $0 is VideoCueInput }
+            if outs.count > 1 {
+                HStack(spacing: 3) {
+                    ForEach(Array(outs.enumerated()), id: \.element.id) { k, o in
+                        let on = c.shows(on: o.id)
+                        Button {
+                            cue.list.cues[i].hiddenOn.removeAll { $0 == o.id }
+                            if on { cue.list.cues[i].hiddenOn.append(o.id) }
+                        } label: {
+                            Text("\(k + 1)").font(.system(size: 10, weight: .bold).monospacedDigit())
+                                .foregroundColor(on ? .white : .secondary)
+                                .frame(width: 20, height: 18)
+                                .replayKey(on ? Theme.accent : ReplayKey.neutral, radius: 3)
+                        }
+                        .buttonStyle(.plain)
+                        .help((on ? L("표시: ") : L("숨김: ")) + o.name)
+                    }
+                }
+            }
             Text(c.endAction.label).font(.caption).foregroundColor(.secondary).frame(width: 110, alignment: .trailing)
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
@@ -587,16 +607,20 @@ private struct CueOutputsPanel: View {
                 Button(L("프레임 선택… (투명 PNG)")) {
                     let p = NSOpenPanel()
                     p.allowedContentTypes = [.png, .image]
-                    if p.runModal() == .OK, let u = p.url { cue.list.setFrame(u.path, for: o.id) }
+                    if p.runModal() == .OK, let u = p.url { cue.list.setFrame(CueFrame.detect(u.path), for: o.id) }
                 }
-                if cue.list.frame(for: o.id) != nil {
+                if let f = cue.list.frame(for: o.id) {
+                    Divider()
+                    Button(L("영상을 프레임 구멍에 맞추기 (자동)")) { cue.list.setFrame(CueFrame.detect(f.path), for: o.id) }
+                    Button(L("영상이 화면 전체를 채움")) { cue.list.setFrame(CueFrame(path: f.path), for: o.id) }
+                    Divider()
                     Button(L("프레임 없음")) { cue.list.setFrame(nil, for: o.id) }
                 }
             } label: {
                 Image(systemName: cue.list.frame(for: o.id) != nil ? "square.dashed.inset.filled" : "square.dashed")
             }
             .menuStyle(.borderlessButton).fixedSize()
-            .help(cue.list.frame(for: o.id).map { L("프레임: ") + ($0 as NSString).lastPathComponent } ?? L("이 출력에 프레임 (오버레이 그림) 넣기"))
+            .help(cue.list.frame(for: o.id).map { L("프레임: ") + ($0.path as NSString).lastPathComponent } ?? L("이 출력에 프레임 (오버레이 그림) 넣기"))
             Toggle(L("테스트 화면"), isOn: Binding(get: { cue.testCard.contains(o.id) }, set: { cue.setTestCard($0, output: o.id) }))
                 .toggleStyle(.button).controlSize(.small)
         }
