@@ -700,7 +700,7 @@ final class BrowserInput: InputSource {
             }
         }
         var url = config.browserURL.trimmingCharacters(in: .whitespaces)
-        if url.isEmpty { url = "about:blank" } else if !url.contains("://") && !url.hasPrefix("about:") { url = "https://" + url }
+        if url.isEmpty { url = "about:blank" } else if !url.contains("://") && !url.hasPrefix("about:") && !url.hasPrefix("data:") { url = "https://" + url }
         let fps = Int32(max(24, min(60, VideoSlot.programFPS.rounded(.up))))
         guard let h0 = mc_web_open(url, w, h, fps, config.browserTransparent ? 1 : 0, cb) else { return false }
         engine = h0
@@ -761,6 +761,13 @@ final class BrowserInput: InputSource {
             web.evaluateJavaScript(code) { r, err in
                 result(r.map { "\($0)" } ?? err?.localizedDescription ?? "nil")
             }
+        }
+    }
+
+    /// Runs JS on the page without a result (Guest Call: commands for the VDO.Ninja director page).
+    func runJS(_ code: String) {
+        DispatchQueue.main.async {
+            if let e = self.engine { mc_web_eval_js(e, code) } else { self.webView?.evaluateJavaScript(code) }
         }
     }
 
@@ -891,7 +898,7 @@ final class BrowserInput: InputSource {
     func navigate(_ urlString: String) {
         DispatchQueue.main.async {
             var s = urlString.trimmingCharacters(in: .whitespaces)
-            if !s.contains("://") && !s.hasPrefix("about:") { s = "https://" + s }
+            if !s.contains("://") && !s.hasPrefix("about:") && !s.hasPrefix("data:") { s = "https://" + s }
             if let e = self.engine {
                 mc_web_navigate(e, s)
                 self.config.browserURL = s

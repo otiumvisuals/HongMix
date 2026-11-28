@@ -462,6 +462,7 @@ final class SwitcherEngine {
         tcpAPI.engine = self
         InputSource.eventSink = { [weak self] input, e in self?.fireTriggers(input, e) }
         MultiLayoutInput.cancelExit = { [weak self] in self?.cancelLayoutExit() }
+        GuestCallEngine.shared.inputs = { [weak self] in self?.inputs ?? [] }
     }
 
     private func watch(_ id: UUID, _ publisher: ObservableObjectPublisher, output: Bool = false) {
@@ -2433,6 +2434,7 @@ final class SwitcherEngine {
         p.ducking = ducking
         p.replay = ReplayEngine.shared.settings
         p.videoCue = VideoCueEngine.shared.list
+        p.guestRoom = GuestCallEngine.shared.room
         p.busSources = busSources
         p.multiViews = multiViews
         p.stingers = stingers
@@ -2467,6 +2469,7 @@ final class SwitcherEngine {
         ducking = project.ducking ?? DuckSettings()
         if let r = project.replay { ReplayEngine.shared.settings = r }
         VideoCueEngine.shared.load(project.videoCue ?? VideoCueList())
+        GuestCallEngine.shared.load(project.guestRoom)
         masterVolume = project.masterVolume ?? masterVolume
         if let s = project.stingers, let first = s.first { stingers = [first] }
         else { stingers = [StingerConfig()] }
@@ -2536,6 +2539,7 @@ struct ProjectFile: Codable {
     var ducking: DuckSettings? = nil
     var replay: ReplaySettings? = nil
     var videoCue: VideoCueList? = nil
+    var guestRoom: GuestRoom? = nil
 
     static var autosaveURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
