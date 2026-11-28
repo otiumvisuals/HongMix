@@ -107,6 +107,8 @@ Turn on **Tile buttons on hover only** with the cursor icon beside **Expand tile
 
 The **Tools** menu in the menu bar opens the tool windows: **Rundown**, **Audio Mixer**, **Replay**, **Scopes**, **PTZ**, **MultiView**, **Video Call**, **Talent Cue**, **Video Cue**, **MultiLayouts** and **Statistics & Monitoring**. They are not listed in the Window menu.
 
+**ToolViewer** (**Tools › ToolViewer**, ⇧⌘T) shows up to four tool windows on one screen, for example Video Cue, Talent Cue, Audio Mixer and Video Call on a second display. One tool fills the window, two sit side by side, three show as one large and two small, four as a 2×2 grid. Every tool is fully operable; a tool that doesn't fit its place is scaled down. Use the **…** menu on a tool's title bar to change or remove it, or to add a tool. Double-click a title bar to show that tool large: the other tools appear as keys in a strip below, with a key to return to the grid. The choice is kept on this Mac.
+
 ### Bottom bar **Tools** menu
 
 **MultiCorder** start/stop and settings, **All Outputs…**, **Overlay Settings…**, **Rundown / Cue Sheet**, **Scheduler…**, **Captions…**, **Pre-flight Check…**, **Status Board / Black Box…**, **Save Snapshot**.
