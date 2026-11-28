@@ -376,6 +376,12 @@ The grid icon opens the **Audio Bus Manager** (every input × every bus on one s
 
 **Auto ducking** (input ⚙ › Audio Settings): on the presenter mic, enable "lower the others when this input speaks"; on music, enable "lower this input". Defaults: amount −15 dB, threshold −38 dB, release 0.9 s.
 
+### Share the mixer with a sound engineer
+
+In the separate Audio Mixer window, click **Share link**. The link opens on a phone, tablet or laptop on the same network and shows only the mixer: a fader, meter, **M** (mute), **S** (solo) and bus keys per input, and the Master and bus faders. The input on Program has a red outline.
+
+The link has its own secret key and controls the audio mixer only. **New link** makes a new key; the old link stops working. Remote control must be on (**Settings › Network › Remote control**).
+
 ---
 
 ## 8. Titles
