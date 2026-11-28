@@ -190,7 +190,7 @@ final class VideoCueEngine: ObservableObject {
         lock.lock(); let old = background; background = nil; lock.unlock()
         if let old { closeQueue.async { old.stop() } }
         // no background chosen: the HongMix mark on a dark gradient (like the launch screen)
-        guard let b = list.background ?? VideoCueBackdrop.path().map({ CueBackground(kind: .image, color: "#000000", path: $0) })
+        guard let b = list.background ?? MainActor.assumeIsolated({ VideoCueBackdrop.path() }).map({ CueBackground(kind: .image, color: "#000000", path: $0) })
         else { return }
         let deck: InputSource
         switch b.kind {
