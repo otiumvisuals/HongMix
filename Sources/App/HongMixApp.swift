@@ -143,6 +143,14 @@ struct HongMixApp: App {
         }
         .defaultSize(width: 1400, height: 820)
         .commandsRemoved()       // in the Tools menu instead of the Window menu
+        Window("ToolViewer", id: "toolviewer") {
+            ToolViewer()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1920, height: 1080)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window("Video Call", id: "videocall") {
             GuestCallWindow()
                 .id(language + skin + look)
@@ -446,6 +454,9 @@ enum WindowCloser {
 private struct ToolsMenuItems: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
+        Button("ToolViewer") { openWindow(id: "toolviewer") }
+            .keyboardShortcut("t", modifiers: [.command, .shift])
+        Divider()
         Button("Rundown") { openWindow(id: "rundown") }
         Button("Audio Mixer") { openWindow(id: "audiomixer") }
         Button("Replay") { openWindow(id: "replay") }
