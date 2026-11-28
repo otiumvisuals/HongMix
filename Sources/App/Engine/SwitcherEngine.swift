@@ -464,6 +464,7 @@ final class SwitcherEngine {
         MultiLayoutInput.cancelExit = { [weak self] in self?.cancelLayoutExit() }
         GuestCallEngine.shared.inputs = { [weak self] in self?.inputs ?? [] }
         GuestCallEngine.shared.engine = self
+        VideoCueEngine.outputs = { [weak self] in self?.inputs.filter { $0 is VideoCueInput }.map(\.id) ?? [] }
     }
 
     private func watch(_ id: UUID, _ publisher: ObservableObjectPublisher, output: Bool = false) {
