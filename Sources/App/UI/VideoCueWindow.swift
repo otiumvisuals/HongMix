@@ -20,6 +20,7 @@ struct VideoCueWindow: View {
                 nowNext
                 keys
                 CueOutputsPanel()
+                CueRemoteLink()
                 Spacer(minLength: 0)
             }
             .padding(14)
@@ -46,7 +47,7 @@ struct VideoCueWindow: View {
             .frame(width: 400)
         }
         .frame(minWidth: 1300, minHeight: 640)
-        .background(AppLook.hardware ? Theme.window : Color(white: 0.08))
+        .background(BrushedMetal(base: AppLook.hardware ? Theme.window : Color(white: 0.08)))
     }
 
     // MARK: Left: picture, now / next, keys
@@ -150,7 +151,7 @@ struct VideoCueWindow: View {
                 Text(L("큐 목록")).font(.system(size: 11, weight: .bold)).foregroundColor(.secondary)
                 Spacer()
                 BackgroundButton(background: $cue.list.background)
-                Button(L("파일 추가…")) { addFiles() }
+                Button(L("파일 추가…")) { addFiles() }.cueKey()
             }
             .padding(10)
             ScrollView {
@@ -269,11 +270,11 @@ private struct CueInspector: View {
             Slider(value: Binding(get: { scrub }, set: { scrub = $0; frames.show(at: $0) }), in: 0...max(frames.duration, 0.001))
                 .controlSize(.small)
             HStack {
-                Button(L("시작 지점을 여기로")) { c.inPoint = scrub; if c.outPoint > 0 && c.outPoint <= scrub { c.outPoint = 0 } }
+                Button(L("시작 지점을 여기로")) { c.inPoint = scrub; if c.outPoint > 0 && c.outPoint <= scrub { c.outPoint = 0 } }.cueKey()
                 Spacer()
                 Text(VideoCueWindow.clock(scrub)).font(.system(size: 12, weight: .semibold).monospacedDigit())
                 Spacer()
-                Button(L("끝 지점을 여기로")) { if scrub > c.inPoint { c.outPoint = scrub } }
+                Button(L("끝 지점을 여기로")) { if scrub > c.inPoint { c.outPoint = scrub } }.cueKey()
             }
             .controlSize(.small)
         }
@@ -602,5 +603,43 @@ private struct CueOutputsPanel: View {
     private func put(_ o: InputSource, on s: NSScreen?) {
         if let old = screen(of: o) { map.set(source: nil, for: old.screen) }
         if let s { map.set(source: .input(o.id), for: s) }
+    }
+}
+
+/// Remote link for Video Cue (phone / laptop in the venue): GO, STOP, PANIC, next / previous and the list.
+private struct CueRemoteLink: View {
+    @Environment(SwitcherEngine.self) var engine
+    @ViewState private var token = VideoCueRemote.token
+    @ViewState private var remoteOn = APIAccess.enabled
+
+    private var link: String {
+        let host = APIAccess.mode == "local" ? "localhost" : (HTTPAPIServer.localIPAddress() ?? "localhost")
+        return "http://\(host):8088/videocue?key=\(token)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("원격 링크 (브라우저)")).font(.system(size: 11, weight: .bold)).foregroundColor(.secondary)
+            if !remoteOn {
+                Text(L("원격 제어가 꺼져 있어 링크가 열리지 않습니다.")).font(.caption).foregroundColor(.orange)
+                Button(L("원격 제어 켜기")) {
+                    UserDefaults.standard.set(true, forKey: APIAccess.enabledKey)
+                    if APIAccess.mode == "off" { UserDefaults.standard.set("lan", forKey: APIAccess.modeKey) }
+                    engine.applyRemoteControl()
+                    remoteOn = APIAccess.enabled
+                }.cueKey()
+            } else {
+                Text(link).font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                    .textSelection(.enabled)
+                HStack {
+                    Button(L("복사")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(link, forType: .string)
+                    }.cueKey()
+                    Button(L("새 링크")) { token = VideoCueRemote.newToken() }.cueKey()
+                        .help(L("새 링크를 만들면 예전 링크는 더 이상 작동하지 않습니다"))
+                }
+            }
+        }
     }
 }
