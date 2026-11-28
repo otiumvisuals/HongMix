@@ -9,12 +9,14 @@ struct GuestCallWindow: View {
     @ViewState private var chatTo: String? = nil
     @ViewState private var draft = ""
     @ViewState private var serverDraft = ""
+    @ViewState private var nameDraft = ""
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 header
                 links
+                returnFeed
                 Divider()
                 guestList
             }
@@ -26,7 +28,10 @@ struct GuestCallWindow: View {
         }
         .frame(minWidth: 1000, minHeight: 600)
         .background(AppLook.hardware ? Theme.window : Color(white: 0.08))
-        .onAppear { serverDraft = gc.room?.server ?? "https://vdo.ninja/" }
+        .onAppear {
+            serverDraft = gc.room?.server ?? "https://vdo.ninja/"
+            nameDraft = gc.room?.name ?? "HongMix"
+        }
     }
 
     // MARK: Header: start / stop, status, server
@@ -89,6 +94,58 @@ struct GuestCallWindow: View {
         .help(help)
     }
 
+    // MARK: What the guests see and hear
+
+    @ViewBuilder private var returnFeed: some View {
+        if let r = gc.room {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(L("이름")).frame(width: 90, alignment: .leading)
+                    TextField("HongMix", text: $nameDraft)
+                        .textFieldStyle(.roundedBorder).frame(width: 200)
+                        .onSubmit { gc.setName(nameDraft) }
+                        .help(L("VDO.Ninja에서 HongMix가 보이는 이름 (Enter로 적용)"))
+                    Spacer()
+                    Circle().fill(returnColor).frame(width: 9, height: 9)
+                    Text(returnText).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                }
+                HStack(spacing: 8) {
+                    Text(L("게스트에게")).frame(width: 90, alignment: .leading)
+                    Picker(L("화면"), selection: Binding(get: { r.returnVideo }, set: { gc.setReturn(video: $0) })) {
+                        Text("Program").tag("program")
+                        Text("Preview").tag("preview")
+                        ForEach(engine.inputs.filter { $0.config.kind != .videoCall }, id: \.id) { i in
+                            Text(i.name).tag("input:" + i.id.uuidString)
+                        }
+                    }
+                    .frame(width: 230)
+                    Picker(L("소리"), selection: Binding(get: { r.returnAudio }, set: { gc.setReturn(audio: $0) })) {
+                        Text(L("믹스 마이너스 (게스트 제외)")).tag("minus")
+                        Text("Master").tag("bus:0")
+                        ForEach(1..<AudioMixer.busCount, id: \.self) { b in
+                            Text("Bus " + String(UnicodeScalar(UInt8(64 + b)))).tag("bus:\(b)")
+                        }
+                        Text(L("소리 없음")).tag("off")
+                    }
+                    .frame(width: 260)
+                    Toggle("1080p", isOn: Binding(get: { r.returnHD }, set: { gc.setReturn(hd: $0) }))
+                }
+            }
+        }
+    }
+
+    private var returnColor: Color {
+        switch gc.returnState { case "": return .gray; case "live": return .green; case "connecting": return .orange; default: return Theme.live }
+    }
+    private var returnText: String {
+        switch gc.returnState {
+        case "": return L("게스트 화면 꺼짐")
+        case "live": return L("게스트가 보고 있음")
+        case "connecting": return L("게스트 화면 연결 중…")
+        default: return gc.returnState
+        }
+    }
+
     // MARK: Guests by stage
 
     private var guestList: some View {
@@ -139,6 +196,13 @@ struct GuestCallWindow: View {
                 }
                 .frame(width: 120)
             }
+            Button { gc.setLive(g.streamID, !g.live) } label: {
+                Text("LIVE").font(.system(size: 11, weight: .heavy)).frame(width: 40)
+                    .foregroundColor(g.live ? .white : .secondary)
+            }
+            .tint(g.live ? Theme.live : nil)
+            .buttonStyle(.borderedProminent)
+            .help(L("LIVE: 화면이 다른 곳으로 가도 이 게스트의 소리는 계속 나갑니다 (게스트 화면에도 표시)"))
             Button { gc.mute(g.streamID, !g.muted) } label: {
                 Image(systemName: g.muted ? "mic.slash.fill" : "mic.fill")
                     .foregroundColor(g.muted ? Theme.live : .primary)

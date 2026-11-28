@@ -129,4 +129,42 @@ let back = (try? JSONSerialization.jsonObject(with: inner.data(using: .utf8)!)) 
 check(back?["value"] as? String == "Zeg \"hoi\"\n</script>", "chat text survives exactly")
 check(GuestCommand.hangUp("42").js.isEmpty, "a refused command makes no JS")
 
+// HongMix's name in VDO.Ninja (director + return feed) is the user's choice
+var named = GuestRoom(server: "https://vdo.ninja/", room: "hmShow42", password: "pw123", moderatorKey: "mod9")
+check(named.name == "HongMix" && query(named.directorURL)["label"] == "HongMix", "default name HongMix")
+named.name = "Regie Studio 1"
+check(query(named.directorURL)["label"] == "Regie Studio 1", "director shows the chosen name")
+
+// Return feed: what the guests see and hear (default Program + mix-minus, 720p)
+check(named.returnVideo == "program" && named.returnAudio == "minus" && named.returnHD == false, "return defaults")
+check(named.returnStreamID.allSatisfy { $0.isLetter || $0.isNumber } && named.returnStreamID.contains("Show42"),
+      "return stream id: alphanumeric, tied to the room (\(named.returnStreamID))")
+named.returnVideo = "input:1234"; named.returnAudio = "bus:2"; named.returnHD = true
+let saved = try! JSONDecoder().decode(GuestRoom.self, from: JSONEncoder().encode(named))
+check(saved == named, "name and return settings are saved")
+check(partial.name == "HongMix" && partial.returnAudio == "minus", "older projects get the defaults")
+
+// The return feed is HongMix itself, never a guest
+var withReturn = GuestCall()
+withReturn.update(details: details(#"{"u1":{"streamID":"s1","label":"Anna"},"u9":{"streamID":"\#(named.returnStreamID)","label":"Regie"}}"#),
+                  ignoring: [named.returnStreamID])
+check(withReturn.guests.map(\.streamID) == ["s1"], "return feed left out of the guest list")
+
+// LIVE: the guest's sound stays open whatever the picture shows; it follows the guest, not the slot
+var live = GuestCall()
+live.update(details: details(#"{"u1":{"streamID":"s1","label":"Anna"},"u2":{"streamID":"s2","label":"Ben"}}"#))
+check(live.guest("s1")?.live == false, "not live by default")
+live.setLive("s1", true)
+live.update(details: details(#"{"u1":{"streamID":"s1","label":"Anna"},"u2":{"streamID":"s2","label":"Ben"}}"#))
+check(live.guest("s1")?.live == true && live.guest("s2")?.live == false, "live kept across updates, only that guest")
+live.assign("s1", slot: 2)
+check(live.liveSlots == [2], "the slot of a live guest is live (\(live.liveSlots))")
+live.assign("s1", slot: 1)
+check(live.liveSlots == [1], "live moves with the guest")
+live.unassign("s1")
+check(live.liveSlots.isEmpty && live.guest("s1")?.live == true, "off the inputs: no live slot, the guest stays marked")
+live.setLive("s1", false)
+live.assign("s1", slot: 1)
+check(live.liveSlots.isEmpty, "LIVE off")
+
 if failures == 0 { print("guestcall: all checks passed") } else { print("guestcall: \(failures) failed"); exit(1) }

@@ -463,6 +463,7 @@ final class SwitcherEngine {
         InputSource.eventSink = { [weak self] input, e in self?.fireTriggers(input, e) }
         MultiLayoutInput.cancelExit = { [weak self] in self?.cancelLayoutExit() }
         GuestCallEngine.shared.inputs = { [weak self] in self?.inputs ?? [] }
+        GuestCallEngine.shared.engine = self
     }
 
     private func watch(_ id: UUID, _ publisher: ObservableObjectPublisher, output: Bool = false) {

@@ -1384,7 +1384,7 @@ enum APIProcessor {
                 case .greenRoom: stage = "greenroom"
                 case .onInput(let s): stage = "input\(s)"
                 }
-                x += "<guest id=\"\(esc(g.streamID))\" name=\"\(esc(g.label))\" stage=\"\(stage)\" ready=\"\(tf(g.ready))\" muted=\"\(tf(g.muted))\" />"
+                x += "<guest id=\"\(esc(g.streamID))\" name=\"\(esc(g.label))\" stage=\"\(stage)\" ready=\"\(tf(g.ready))\" live=\"\(tf(g.live))\" muted=\"\(tf(g.muted))\" />"
             }
             x += "</guestCall>"
         }
