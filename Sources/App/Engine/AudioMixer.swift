@@ -369,7 +369,10 @@ final class AudioMixer: ObservableObject {
     /// Mixes `frames` samples into all buses. `weights` = program contribution per input for audio-follow-video.
     /// Returns the number of frames produced; read buses with `bus(_:)` and ISO feeds with `iso(_:)`.
     @discardableResult
-    func mix(inputs: [InputSource], weights: [UUID: Float], frames requested: Int, isoIDs: Set<UUID>) -> Int {
+    /// `me2`: ME 2's audio follow video goes to that bus (its own weights); inputs that follow video are
+    /// heard there by ME 2's picture, not by their bus assignment. nil = no ME 2 bus.
+    func mix(inputs: [InputSource], weights: [UUID: Float], me2: (bus: Int, weights: [UUID: Float])? = nil,
+             frames requested: Int, isoIDs: Set<UUID>) -> Int {
         let n = min(requested, maxFrames)
         diagDSP = 0
         let tm0 = CACurrentMediaTime()
@@ -414,7 +417,8 @@ final class AudioMixer: ObservableObject {
             // A file input being cued for a transition must be allowed to fill its PCM
             // ring before it becomes audible. Keep the queued samples instead of draining
             // them into zero-gain preview blocks.
-            if input.audioMixHeld && params.followsVideo && (weights[input.id] ?? 0) <= 0 {
+            let w1 = weights[input.id] ?? 0, w2 = me2?.weights[input.id] ?? 0
+            if input.audioMixHeld && params.followsVideo && w1 <= 0 && w2 <= 0 {
                 meterScratch[input.id] = (0, 0)
                 if let iso = isoBufs[input.id] { iso.initialize(repeating: 0, count: n * 2) }
                 continue
@@ -427,8 +431,9 @@ final class AudioMixer: ObservableObject {
             // per-sample DSP. Keep the first block after a live fade in the normal path so the
             // gain ramp reaches zero cleanly; ISO recording and transition pre-roll also
             // retain their existing full processing paths.
-            let offAir = params.followsVideo && (weights[input.id] ?? 0) <= 0
-                && input.mixLastGains[0] == 0 && input.mixLastGains[1] == 0 && !isoIDs.contains(input.id) && !input.audioMixHeld
+            let offAir = params.followsVideo && w1 <= 0 && w2 <= 0
+                && input.mixLastGains[0] == 0 && input.mixLastGains[1] == 0 && input.mixLastGains[2] == 0
+                && !isoIDs.contains(input.id) && !input.audioMixHeld
             if offAir && !live {
                 // Off air: no DSP, but still show the input level (dimmed in the UI) so the operator
                 // can see the source has sound before taking it.
@@ -573,6 +578,26 @@ final class AudioMixer: ObservableObject {
             } else {
                 input.mixLastGains[1] = 0
             }
+            // ME 2's bus: this input by ME 2's picture (channel fader, mute, ducking; ramped like the fader)
+            var me2Bus = -1
+            if let m = me2, params.followsVideo, (1..<AudioMixer.busCount).contains(m.bus) {
+                me2Bus = m.bus
+                var t3: Float = params.muted ? 0 : params.gain
+                t3 *= w2
+                if params.fx.ducked && !params.fx.duckTrigger { t3 *= duckGain }
+                let e0 = input.mixLastGains[2], estep = (t3 - e0) / Float(n)
+                if e0 != 0 || t3 != 0 {
+                    let dst = busBufs[m.bus]
+                    for i in 0..<n {
+                        let g = e0 + estep * Float(i)
+                        dst[i * 2] += tmpBuf[i * 2] * g
+                        dst[i * 2 + 1] += tmpBuf[i * 2 + 1] * g
+                    }
+                }
+                input.mixLastGains[2] = t3
+            } else {
+                input.mixLastGains[2] = 0
+            }
             for i in 0..<n {
                 let g = g0 + step * Float(i)
                 let l = tmpBuf[i * 2] * g
@@ -583,7 +608,7 @@ final class AudioMixer: ObservableObject {
                 peakR = max(peakR, abs(r))
             }
             input.mixLastGains[0] = target
-            for b in 0..<AudioMixer.busCount where mask & UInt8(1 << b) != 0 {
+            for b in 0..<AudioMixer.busCount where mask & UInt8(1 << b) != 0 && b != me2Bus {
                 let dst = busBufs[b]
                 let src = own & UInt8(1 << b) != 0 ? ownBuf : tmpBuf
                 // Master: the channel fader only. Aux bus: × its send level (ramped, no clicks when it moves)
@@ -611,7 +636,7 @@ final class AudioMixer: ObservableObject {
             meterScratch[input.id] = (inPeak.0 * params.gain, inPeak.1 * params.gain)
             var fl: UInt8 = 0
             if target > 0.0001 && params.busMask & 1 != 0 { fl |= 1 }
-            if params.followsVideo && (weights[input.id] ?? 0) > 0 { fl |= 2 }
+            if params.followsVideo && (w1 > 0 || w2 > 0) { fl |= 2 }
             flagsScratch[input.id] = fl
             if params.fx.duckTrigger && !params.muted { triggerPeak = max(triggerPeak, peakL, peakR) }
         }

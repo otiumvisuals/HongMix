@@ -28,6 +28,12 @@ enum MixEffectsAPI {
             guard let ms, ms >= 0 else { return done("Duration in ms") }
             e.setME2Transition(TransitionSlot(type: t, durationMs: ms)); return done()
         case "masterfadetoblack": e.toggleMasterFTB(); return done()
+        case "setme2audiobus":   // Value=A…G or None
+            guard e.me2 != nil else { return done(me2Off) }
+            let v = value.trimmingCharacters(in: .whitespaces).uppercased()
+            if v.isEmpty || v == "NONE" || v == "OFF" { e.setME2AudioBus(nil); return done() }
+            guard let b = AudioBus.index(v.hasPrefix("BUS") ? String(v.dropFirst(3)) : v), b > 0 else { return done("Value=A…G or None") }
+            e.setME2AudioBus(b); return done()
         case "me2follow":
             guard e.me2 != nil else { return done(me2Off) }
             e.me2Follow(); return done()
@@ -148,7 +154,8 @@ enum MixEffectsAPI {
             let pvw = e.number(ofID: m.previewID), pgm = e.number(ofID: m.programID)
             x += "<mix number=\"2\"><preview>\(pvw)</preview><active>\(pgm)</active></mix>"
             x += "<hmME number=\"2\" name=\"\(esc(m.name))\" follow=\"\(tf(m.follow))\" transitioning=\"\(tf(m.transitioning))\""
-            x += " fadeToBlack=\"\(tf(m.ftbOn))\" effect=\"\(m.transition.type.label)\" duration=\"\(m.transition.durationMs)\">"
+            let bus = m.audioBus.map { AudioBus.all[$0] } ?? ""
+            x += " fadeToBlack=\"\(tf(m.ftbOn))\" effect=\"\(m.transition.type.label)\" duration=\"\(m.transition.durationMs)\" audioBus=\"\(bus)\">"
             for c in 0..<MEPanel.overlayCount { x += overlay(c, m.overlayOn[c] ? m.overlayIDs[c] : nil, e) }
             x += "</hmME>"
         }

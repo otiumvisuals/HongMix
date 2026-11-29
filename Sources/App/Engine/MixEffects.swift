@@ -286,6 +286,8 @@ struct MEPanel: Codable, Equatable {
     /// ME 2 copies what ME 1 switches until someone switches on ME 2 itself.
     var follow = true
     var transitioning = false
+    /// Bus (1…7 = A…G) that carries ME 2's audio follow video; nil = none.
+    var audioBus: Int?
 
     mutating func forget(_ id: UUID) {
         if programID == id { programID = nil }

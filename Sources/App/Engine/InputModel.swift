@@ -894,7 +894,7 @@ class InputSource: ObservableObject, Identifiable {
         (self as? FFmpegInput)?.resetAudioQueueDiagnostics()
         mixDiagnosticsLock.lock(); _mixPrimeTransitions = 0; _mixUnderflows = 0; mixDiagnosticsLock.unlock()
     }
-    var mixLastGains = [Float](repeating: 0, count: 8) + [Float](repeating: 1, count: 8)   // 0 fader, 1 own-level sends, 8+b send level per bus
+    var mixLastGains = [Float](repeating: 0, count: 8) + [Float](repeating: 1, count: 8)   // 0 fader, 1 own-level sends, 2 ME 2 bus, 8+b send level per bus
     let dsp = InputDSPState()
 
     /// Overlay sources with straight alpha (NDI) vs premultiplied (images/titles drawn by CoreGraphics).

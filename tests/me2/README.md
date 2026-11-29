@@ -10,3 +10,10 @@ themselves. Back up `~/Library/Application Support/HongMix/last-session.bmix` fi
   `python3 tests/me2/restore_test.py <tmpdir> check`: ME 2 and the Master Overlays survive a restart.
 
 Needs `ffmpeg` and at least one record output.
+- `python3 tests/me2/routing_test.py <4 s clip with audio>`: follow ME 1, destination per input,
+  CUT both, back after the end, Auto Play / Auto Restart across MEs.
+- `python3 tests/me2/audio_test.py <quiet tone clip> <tone clip 6 dB louder>`: ME 2's audio follow video on
+  its own bus (Bus A), Master keeps ME 1's, no double counting.
+- `python3 tests/me2/ftb_audio_test.py …` (same clips): ME 1 / ME 2 / Master FTB on recorded audio. Needs
+  "Record" recording Master as .mp4 and "Record 2" recording Bus A as .mov. The XML meters show the
+  level before fade to black, so FTB is measured on the recordings.

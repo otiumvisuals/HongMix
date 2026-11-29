@@ -88,6 +88,8 @@ private struct RenderState {
     var mes = [MEState()]
     /// Master Overlays and Master FTB, above every ME.
     var master = MasterState()
+    /// Bus (1…7 = A…G) that carries ME 2's audio follow video; nil = none.
+    var me2AudioBus: Int?
 
     func isOnAir(_ id: UUID) -> Bool { mes.contains { $0.isOnAir(id) } || master.isOnAir(id) }
 
@@ -1979,6 +1981,23 @@ final class SwitcherEngine {
                         rect: rect)
     }
 
+    /// Audio follow video weights for one ME plus the Master Overlays. A MultiLayout on air brings in the
+    /// sound of the inputs in its boxes (an input that was on Program keeps its audio when the switch goes to
+    /// a MultiLayout showing it); a virtual input brings in its original's audio (after the boxes: a box may
+    /// show one).
+    private func audioWeights(_ me: [UUID: Float], master: MasterState, ins: [InputSource]) -> [UUID: Float] {
+        var weights = me
+        for (id, w) in master.airWeights() { weights[id] = max(weights[id] ?? 0, w) }
+        for case let m as MultiLayoutInput in ins {
+            guard let w = weights[m.id], w > 0 else { continue }
+            for b in m.boxAudio { weights[b.input] = max(weights[b.input] ?? 0, w * b.amount) }
+        }
+        for case let v as VirtualInput in ins {
+            if let w = weights[v.id], w > 0, let o = v.originalID { weights[o] = max(weights[o] ?? 0, w) }
+        }
+        return weights
+    }
+
     /// The GPU layers of one ME: [0] Program, [1] Preview while a transition runs, [2…9] overlays, [10] stinger.
     private func meLayers(_ m: MEState, master: MasterState, find: (UUID?) -> InputSource?) -> [LayerInput] {
         var layers = [LayerInput](repeating: LayerInput.empty, count: MetalMixer.layerCount)
@@ -2171,19 +2190,11 @@ final class SwitcherEngine {
         }
 
         // 4. Audio
-        var weights = st.mes[0].airWeights(t: t)
-        for (id, w) in st.master.airWeights() { weights[id] = max(weights[id] ?? 0, w) }
-        // A MultiLayout on air brings in the sound of the inputs in its boxes, so an input that was on
-        // Program keeps its audio when the switch goes to a MultiLayout showing it (before virtual inputs:
-        // a box may show one).
-        for case let m as MultiLayoutInput in ins {
-            guard let w = weights[m.id], w > 0 else { continue }
-            for b in m.boxAudio { weights[b.input] = max(weights[b.input] ?? 0, w * b.amount) }
-        }
-        // A virtual input has no sound of its own: on air, it brings in its original's audio
-        // (Audio Auto / follow video), as if the original were on air.
-        for case let v as VirtualInput in ins {
-            if let w = weights[v.id], w > 0, let o = v.originalID { weights[o] = max(weights[o] ?? 0, w) }
+        // Master: what ME 1 and the Master Overlays show. ME 2's bus (when chosen): what ME 2 shows.
+        let weights = audioWeights(st.mes[0].airWeights(t: t), master: st.master, ins: ins)
+        var me2Audio: (bus: Int, weights: [UUID: Float])?
+        if st.mes.count > 1, let b = st.me2AudioBus {
+            me2Audio = (b, audioWeights(st.mes[1].airWeights(t: t2), master: st.master, ins: ins))
         }
         audioAccumulator += AudioMixer.rate * fmt.fpsDen
         let frames = audioAccumulator / fmt.fpsNum
@@ -2192,7 +2203,7 @@ final class SwitcherEngine {
         let replayAudioIDs = ReplayEngine.shared.sourceAudioIDs
         let cueRings = ins.compactMap { i in (i as? VideoCueInput).map { (output: $0.id, ring: $0.audio) } }
         VideoCueEngine.shared.pumpAudio(into: cueRings, frames: frames)   // also with no output: the decks never back up
-        let n = audioMixer.mix(inputs: ins, weights: weights, frames: frames, isoIDs: Set(isos.keys).union(replayAudioIDs))
+        let n = audioMixer.mix(inputs: ins, weights: weights, me2: me2Audio, frames: frames, isoIDs: Set(isos.keys).union(replayAudioIDs))
         tickMarks.append(("audio", CACurrentMediaTime()))
         captions.feed(UnsafePointer(audioMixer.bus(captions.feedBus)), frames: n)
         // Instant replay: record the selected cameras (program format) + master audio, feed live angles
@@ -2204,9 +2215,13 @@ final class SwitcherEngine {
                 replayFrames[id]
             }
         }
-        if st.mes[0].ftb > 0 || st.master.ftb > 0 {
-            let g = (1 - st.mes[0].ftb) * (1 - st.master.ftb)
+        // fade to black also fades the sound: ME 2's bus with ME 2's FTB, the rest with ME 1's; Master FTB all
+        let me2FTB: Float = st.mes.count > 1 ? st.mes[1].ftb : 0
+        if st.mes[0].ftb > 0 || st.master.ftb > 0 || (me2Audio != nil && me2FTB > 0) {
             for b in 0..<AudioMixer.busCount {
+                let own = b == me2Audio?.bus ? me2FTB : st.mes[0].ftb
+                let g = (1 - own) * (1 - st.master.ftb)
+                if g == 1 { continue }
                 let p = audioMixer.bus(b)
                 for i in 0..<(n * 2) { p[i] *= g }
             }
@@ -2520,7 +2535,7 @@ extension SwitcherEngine {
             p.previewID = previewID
             installME2(p)
         } else {
-            withState { $0.mes = [$0.mes[0]] }
+            withState { s in s.mes = [s.mes[0]]; s.me2AudioBus = nil }
             me2 = nil
         }
         refreshME2Air()
@@ -2541,6 +2556,7 @@ extension SwitcherEngine {
             m.ftbTarget = p.ftbOn ? 1 : 0
             m.ftb = m.ftbTarget
             s.mes = [s.mes[0], m]
+            s.me2AudioBus = p.audioBus
         }
         me2 = p
         refreshME2Air()
@@ -2751,6 +2767,14 @@ extension SwitcherEngine {
     }
 
     func setME2Transition(_ t: TransitionSlot) { me2?.transition = t }
+
+    /// Bus (1…7 = A…G) for ME 2's audio follow video; nil = none (ME 2 has no sound of its own).
+    func setME2AudioBus(_ bus: Int?) {
+        guard me2 != nil else { return }
+        let b = bus.flatMap { (1..<AudioMixer.busCount).contains($0) ? $0 : nil }
+        me2?.audioBus = b
+        withState { $0.me2AudioBus = b }
+    }
     func setME2Name(_ name: String) {
         let n = name.trimmingCharacters(in: .whitespaces)
         if !n.isEmpty { me2?.name = n }
