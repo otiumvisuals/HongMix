@@ -10,40 +10,6 @@ import Combine
 import Observation
 import IOKit
 
-/// Transition effects.
-enum TransitionType: String, Codable, CaseIterable, Identifiable {
-    case fade, merge, wipe, slide, fly, crossZoom, zoom, dip
-
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .fade: return "Fade"
-        case .merge: return "Merge"
-        case .wipe: return "Wipe"
-        case .slide: return "Slide"
-        case .fly: return "Fly"
-        case .crossZoom: return "CrossZoom"
-        case .zoom: return "Zoom"
-        case .dip: return "FadeToBlack"
-        }
-    }
-    var shaderCode: Int32 {
-        switch self {
-        case .fade: return 1
-        case .wipe: return 2
-        case .slide: return 3
-        case .dip: return 4
-        case .merge: return 5
-        case .fly: return 6
-        case .crossZoom: return 7
-        case .zoom: return 8
-        }
-    }
-    static func named(_ s: String) -> TransitionType? {
-        allCases.first { $0.label.caseInsensitiveCompare(s) == .orderedSame || $0.rawValue.caseInsensitiveCompare(s) == .orderedSame }
-    }
-}
-
 /// One of the four transition buttons (effect + duration).
 struct TransitionSlot: Codable, Equatable {
     var type: TransitionType
@@ -117,71 +83,10 @@ struct MultiCorderSettings: Codable, Equatable {
 }
 
 /// How an overlay channel animates in/out (Overlay settings window).
-enum OverlayEffect: String, Codable, CaseIterable, Identifiable {
-    case cut, fade, zoom, slide
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .cut: return "Cut"
-        case .fade: return "Fade"
-        case .zoom: return "Zoom"
-        case .slide: return "Slide"
-        }
-    }
-}
 
-struct OverlaySettings: Codable, Equatable {
-    var effect: OverlayEffect = .fade
-    var durationMs: Int = 500
-    var autoCloseSeconds: Double = 0    // 0 = stays until turned off
-    var pip = false                     // Picture-in-Picture (else full screen)
-    var pipX: Float = 0.9               // pan (-2…2)
-    var pipY: Float = 0.9
-    var pipZoom: Float = 0.33
-
-    init() {}
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = OverlaySettings()
-        effect = c.value(.effect, d.effect)
-        durationMs = c.value(.durationMs, d.durationMs)
-        autoCloseSeconds = c.value(.autoCloseSeconds, d.autoCloseSeconds)
-        pip = c.value(.pip, d.pip)
-        pipX = c.value(.pipX, d.pipX)
-        pipY = c.value(.pipY, d.pipY)
-        pipZoom = c.value(.pipZoom, d.pipZoom)
-    }
-}
-
-private struct OverlayState {
-    var id: UUID?
-    var target: Float = 0
-    var alpha: Float = 0
-}
-
-private struct StingerState {
-    var slot: Int
-    var id: UUID
-    var start: CFTimeInterval
-    var cutMs: Int
-    var cutDone = false
-}
-
-/// State shared between the UI (main thread) and the render thread. Guarded by `SwitcherEngine.stateLock`.
 private struct RenderState {
-    var programID: UUID?
-    var previewID: UUID?
-    var transition: TransitionType = .fade
-    var transitionActive = false
-    var transitionStart: CFTimeInterval = 0
-    var transitionDuration: Double = 1.0
-    var manualT: Float? = nil
-    var overlays = [OverlayState](repeating: OverlayState(), count: 8)
-    var overlaySettings = [OverlaySettings](repeating: OverlaySettings(), count: 8)
-    var ftbTarget: Float = 0
-    var ftb: Float = 0
-    var stinger: StingerState? = nil
+    /// Mix/effects banks; [0] = ME 1 (the main switcher).
+    var mes = [MEState()]
     var busSources: [BusSource] = [.preview, .multiview, .clean]   // Output 2, 3, 4
     var fullscreenSource: BusSource? = nil                         // nil = fullscreen off
     /// Per-monitor display outputs (DisplayMap), slot index → source; nil = slot unused.
@@ -296,7 +201,7 @@ final class SwitcherEngine {
     }
     var multiCorderSettings = MultiCorderSettings()
     var overlaySettings = [OverlaySettings](repeating: OverlaySettings(), count: overlayCount) {
-        didSet { withState { $0.overlaySettings = overlaySettings } }
+        didSet { withState { $0.mes[0].overlaySettings = overlaySettings } }
     }
     private(set) var multiCorderOn = false
     /// MultiViews render on every n-th frame (1 = full rate); raised automatically when rendering gets tight.
@@ -652,10 +557,10 @@ final class SwitcherEngine {
         input.start()
         linkVirtualInputs()
         if programID == nil {
-            withState { $0.programID = input.id }
+            withState { $0.mes[0].programID = input.id }
             programID = input.id
         } else if previewID == nil {
-            withState { $0.previewID = input.id }
+            withState { $0.mes[0].previewID = input.id }
             previewID = input.id
         }
         switchEvents.send()
@@ -670,10 +575,10 @@ final class SwitcherEngine {
         stopISO(input.id)
         syncRenderLists()
         withState { s in
-            if s.programID == input.id { s.programID = nil }
-            if s.previewID == input.id { s.previewID = nil }
-            for i in 0..<s.overlays.count where s.overlays[i].id == input.id { s.overlays[i] = OverlayState() }
-            if s.stinger?.id == input.id { s.stinger = nil }
+            if s.mes[0].programID == input.id { s.mes[0].programID = nil }
+            if s.mes[0].previewID == input.id { s.mes[0].previewID = nil }
+            for i in 0..<s.mes[0].overlays.count where s.mes[0].overlays[i].id == input.id { s.mes[0].overlays[i] = OverlayState() }
+            if s.mes[0].stinger?.id == input.id { s.mes[0].stinger = nil }
             s.busSources = s.busSources.map { $0 == .input(input.id) ? .program : $0 }
         }
         busSources = busSources.map { $0 == .input(input.id) ? .program : $0 }
@@ -984,7 +889,7 @@ final class SwitcherEngine {
 
     func setPreview(_ id: UUID?) {
         if let t = input(withID: id) as? TitleInput { t.setOffAir(false) }
-        withState { $0.previewID = id }
+        withState { $0.mes[0].previewID = id }
         previewID = id
         switchEvents.send()
     }
@@ -1043,13 +948,13 @@ final class SwitcherEngine {
     private func performCut(to incoming: UUID?) {
         var newPgm: UUID?, newPvw: UUID?
         withState { s in
-            s.transitionActive = false
-            s.manualT = nil
-            let old = s.programID
-            s.programID = incoming
-            s.previewID = old
-            newPgm = s.programID
-            newPvw = s.previewID
+            s.mes[0].transitionActive = false
+            s.mes[0].manualT = nil
+            let old = s.mes[0].programID
+            s.mes[0].programID = incoming
+            s.mes[0].previewID = old
+            newPgm = s.mes[0].programID
+            newPvw = s.mes[0].previewID
         }
         let old = programID
         programID = newPgm
@@ -1069,9 +974,9 @@ final class SwitcherEngine {
 
     private func performCutDirect(_ id: UUID) {
         withState { s in
-            s.transitionActive = false
-            s.manualT = nil
-            s.programID = id
+            s.mes[0].transitionActive = false
+            s.mes[0].manualT = nil
+            s.mes[0].programID = id
         }
         let old = programID
         programID = id
@@ -1086,19 +991,19 @@ final class SwitcherEngine {
         let d = max(0.05, Double(durationMs) / 1000)
         guard stingerActive == nil, let incoming = previewID else { return }
         var alreadyTransitioning = false
-        withState { alreadyTransitioning = $0.transitionActive || $0.stinger != nil }
+        withState { alreadyTransitioning = $0.mes[0].transitionActive || $0.mes[0].stinger != nil }
         guard !alreadyTransitioning else { return }
         afterLayoutExit(to: incoming, seconds: d) { [weak self] in
         self?.whenIncomingAudioIsReady(incoming) { [weak self] in
             guard let self, self.previewID == incoming else { return }
             var started = false
             withState { s in
-                guard !s.transitionActive, s.stinger == nil, s.previewID == incoming else { return }
-                s.transition = type
-                s.transitionDuration = d
-                s.transitionStart = CACurrentMediaTime()
-                s.manualT = nil
-                s.transitionActive = true
+                guard !s.mes[0].transitionActive, s.mes[0].stinger == nil, s.mes[0].previewID == incoming else { return }
+                s.mes[0].transition = type
+                s.mes[0].transitionDuration = d
+                s.mes[0].transitionStart = CACurrentMediaTime()
+                s.mes[0].manualT = nil
+                s.mes[0].transitionActive = true
                 started = true
             }
             guard started else { return }
@@ -1130,22 +1035,22 @@ final class SwitcherEngine {
         let type = transitionSlots[max(0, min(3, autoSlot))].type
         withState { s in
             if v >= 0.999 {
-                if s.manualT != nil {
-                    let old = s.programID
-                    s.programID = s.previewID
-                    s.previewID = old
+                if s.mes[0].manualT != nil {
+                    let old = s.mes[0].programID
+                    s.mes[0].programID = s.mes[0].previewID
+                    s.mes[0].previewID = old
                     completed = true
                 }
-                s.manualT = nil
-                s.transitionActive = false
+                s.mes[0].manualT = nil
+                s.mes[0].transitionActive = false
             } else if v <= 0.001 {
-                s.manualT = nil
-                s.transitionActive = false
+                s.mes[0].manualT = nil
+                s.mes[0].transitionActive = false
             } else {
-                began = s.manualT == nil
-                s.transition = type
-                s.manualT = v
-                s.transitionActive = true
+                began = s.mes[0].manualT == nil
+                s.mes[0].transition = type
+                s.mes[0].manualT = v
+                s.mes[0].transitionActive = true
             }
         }
         if began { goLive(previewID) }
@@ -1168,8 +1073,8 @@ final class SwitcherEngine {
         }
         var ok = false
         withState { st in
-            guard st.stinger == nil, !st.transitionActive else { return }
-            st.stinger = StingerState(slot: 1, id: sid, start: CACurrentMediaTime(), cutMs: stingers[0].cutPointMs)
+            guard st.mes[0].stinger == nil, !st.mes[0].transitionActive else { return }
+            st.mes[0].stinger = StingerState(slot: 1, id: sid, start: CACurrentMediaTime(), cutMs: stingers[0].cutPointMs)
             ok = true
         }
         guard ok else { return }
@@ -1187,7 +1092,7 @@ final class SwitcherEngine {
     @ObservationIgnored private var stingerRestoreLoop: (UUID, Bool)?
     @ObservationIgnored private var stingerStoppedAt: CFTimeInterval?
     private func finishStinger() {
-        withState { $0.stinger = nil }
+        withState { $0.mes[0].stinger = nil }
         stingerActive = nil
         transitioning = false
         if let (id, loop) = stingerRestoreLoop, let s = input(withID: id) {
@@ -1218,9 +1123,9 @@ final class SwitcherEngine {
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
         let replaced = overlayOn[c] && overlayIDs[c] != id ? overlayIDs[c] : nil
         withState { s in
-            if s.overlays[c].id != id { s.overlays[c].alpha = 0 }
-            s.overlays[c].id = id
-            s.overlays[c].target = 1
+            if s.mes[0].overlays[c].id != id { s.mes[0].overlays[c].alpha = 0 }
+            s.mes[0].overlays[c].id = id
+            s.mes[0].overlays[c].target = 1
         }
         overlayIDs[c] = id
         overlayOn[c] = true
@@ -1234,7 +1139,7 @@ final class SwitcherEngine {
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
         guard overlayOn[c] else { return }
-        withState { $0.overlays[c].target = 0 }
+        withState { $0.mes[0].overlays[c].target = 0 }
         overlayOn[c] = false
         leftLive(overlayIDs[c], overlay: true)
         switchEvents.send()
@@ -1245,8 +1150,8 @@ final class SwitcherEngine {
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
         withState { s in
-            s.overlays[c].target = 0
-            s.overlays[c].alpha = 0
+            s.mes[0].overlays[c].target = 0
+            s.mes[0].overlays[c].alpha = 0
         }
         let was = overlayOn[c]
         overlayOn[c] = false
@@ -1266,8 +1171,8 @@ final class SwitcherEngine {
         cancelLayoutExit()
         var on = false
         withState { s in
-            s.ftbTarget = s.ftbTarget > 0 ? 0 : 1
-            on = s.ftbTarget > 0
+            s.mes[0].ftbTarget = s.mes[0].ftbTarget > 0 ? 0 : 1
+            on = s.mes[0].ftbTarget > 0
         }
         ftbOn = on
         switchEvents.send()
@@ -1275,7 +1180,7 @@ final class SwitcherEngine {
 
     private func syncSwitchState() {
         stateLock.lock()
-        let p = rs.programID, v = rs.previewID
+        let p = rs.mes[0].programID, v = rs.mes[0].previewID
         stateLock.unlock()
         programID = p
         previewID = v
@@ -1657,7 +1562,7 @@ final class SwitcherEngine {
         for case let f as FFmpegInput in inputs { f.pollNominalRate() }
         if let slot = stingerActive {
             stateLock.lock()
-            let st = rs.stinger
+            let st = rs.mes[0].stinger
             stateLock.unlock()
             if let st = st, let s = input(withID: st.id) {
                 let elapsed = CACurrentMediaTime() - st.start
@@ -2013,10 +1918,10 @@ final class SwitcherEngine {
     private func liveInputIDs(_ ins: [InputSource]) -> Set<UUID> {
         stateLock.lock()
         var ids: Set<UUID> = []
-        if let p = rs.programID { ids.insert(p) }
-        if let p = rs.previewID { ids.insert(p) }
-        for o in rs.overlays where o.alpha > 0 || o.target > 0 { if let id = o.id { ids.insert(id) } }
-        if let s = rs.stinger { ids.insert(s.id) }
+        if let p = rs.mes[0].programID { ids.insert(p) }
+        if let p = rs.mes[0].previewID { ids.insert(p) }
+        for o in rs.mes[0].overlays where o.alpha > 0 || o.target > 0 { if let id = o.id { ids.insert(id) } }
+        if let s = rs.mes[0].stinger { ids.insert(s.id) }
         stateLock.unlock()
         for i in ins where ids.contains(i.id) {
             for l in i.layersSnapshot where l.visible { if let id = l.inputID { ids.insert(id) } }
@@ -2054,46 +1959,24 @@ final class SwitcherEngine {
                         rect: rect)
     }
 
+    /// The GPU layers of one ME: [0] Program, [1] Preview while a transition runs, [2…9] overlays, [10] stinger.
+    private func meLayers(_ m: MEState, find: (UUID?) -> InputSource?) -> [LayerInput] {
+        var layers = [LayerInput](repeating: LayerInput.empty, count: MetalMixer.layerCount)
+        layers[0] = layer(find(m.programID))
+        layers[1] = m.transitionActive ? layer(find(m.previewID)) : LayerInput.empty
+        for (i, o) in m.overlays.enumerated() where o.alpha > 0 {
+            layers[2 + i] = overlayLayer(find(o.id), alpha: o.alpha, settings: m.overlaySettings[i])
+        }
+        if let sg = m.stinger { layers[10] = layer(find(sg.id)) }
+        return layers
+    }
+
     private func renderTick(_ tick: Int64) {
         let fmt = renderFormat
         let now = CACurrentMediaTime()
         // 1. Snapshot + advance animated state
         stateLock.lock()
-        var completed = false
-        var t: Float = 0
-        if rs.transitionActive {
-            if let m = rs.manualT {
-                t = m
-            } else {
-                t = Float((now - rs.transitionStart) / rs.transitionDuration)
-                if t >= 1 {
-                    let old = rs.programID
-                    rs.programID = rs.previewID
-                    rs.previewID = old
-                    rs.transitionActive = false
-                    completed = true
-                    t = 0
-                }
-            }
-        }
-        if var sg = rs.stinger, !sg.cutDone, (now - sg.start) * 1000 >= Double(sg.cutMs) {
-            let old = rs.programID
-            rs.programID = rs.previewID
-            rs.previewID = old
-            sg.cutDone = true
-            rs.stinger = sg
-        }
-        for i in 0..<rs.overlays.count {
-            let os = rs.overlaySettings[i]
-            let step: Float = (os.effect == .cut || os.durationMs <= 0) ? 1 : Float(fmt.frameDuration * 1000 / Double(os.durationMs))
-            var o = rs.overlays[i]
-            if o.alpha < o.target { o.alpha = min(o.target, o.alpha + step) }
-            if o.alpha > o.target { o.alpha = max(o.target, o.alpha - step) }
-            rs.overlays[i] = o
-        }
-        let ftbStep = Float(fmt.frameDuration / 1.0)
-        if rs.ftb < rs.ftbTarget { rs.ftb = min(rs.ftbTarget, rs.ftb + ftbStep) }
-        if rs.ftb > rs.ftbTarget { rs.ftb = max(rs.ftbTarget, rs.ftb - ftbStep) }
+        let (t, completed) = rs.mes[0].advance(now: now, frameDuration: fmt.frameDuration)
         let st = rs
         let ins = renderInputs
         let outs = renderOutputs
@@ -2114,28 +1997,22 @@ final class SwitcherEngine {
             guard let id = id else { return nil }
             return ins.first { $0.id == id }
         }
-        let pgm = find(st.programID)
-        let pvw = find(st.previewID)
+        let pgm = find(st.mes[0].programID)
+        let pvw = find(st.mes[0].previewID)
 
         // Track what the program renderer actually consumed. Input arrival statistics alone
         // cannot tell a fresh frame from a repeated stale frame during a presentation hitch.
         pgm?.video.markProgramFrameUse()
-        if st.transitionActive { pvw?.video.markProgramFrameUse() }
-        for overlay in st.overlays where overlay.alpha > 0 { find(overlay.id)?.video.markProgramFrameUse() }
-        if let stinger = st.stinger { find(stinger.id)?.video.markProgramFrameUse() }
+        if st.mes[0].transitionActive { pvw?.video.markProgramFrameUse() }
+        for overlay in st.mes[0].overlays where overlay.alpha > 0 { find(overlay.id)?.video.markProgramFrameUse() }
+        if let stinger = st.mes[0].stinger { find(stinger.id)?.video.markProgramFrameUse() }
 
         composeLayers(ins, fmt: fmt)
         tickMarks.append(("state", CACurrentMediaTime()))
         // 2. Program (Output 1)
-        var layers = [LayerInput](repeating: LayerInput.empty, count: MetalMixer.layerCount)
-        layers[0] = layer(pgm)
-        layers[1] = st.transitionActive ? layer(pvw) : LayerInput.empty
-        for (i, o) in st.overlays.enumerated() where o.alpha > 0 {
-            layers[2 + i] = overlayLayer(find(o.id), alpha: o.alpha, settings: st.overlaySettings[i])
-        }
-        if let sg = st.stinger { layers[10] = layer(find(sg.id)) }
-        let code = st.transitionActive ? st.transition.shaderCode : 0
-        let program = mixer?.render(layers: layers, t: t, transition: code, ftb: st.ftb)
+        let layers = meLayers(st.mes[0], find: find)
+        let code = st.mes[0].transitionActive ? st.mes[0].transition.shaderCode : 0
+        let program = mixer?.render(layers: layers, t: t, transition: code, ftb: st.mes[0].ftb)
         if let program = program {
             programSlot.store(program)
             busSlots[0].store(program)
@@ -2165,11 +2042,11 @@ final class SwitcherEngine {
                 // Program with some overlay channels left off (stinger and transition kept)
                 var cl = layers
                 for i in 0..<8 where m & UInt8(1 << i) != 0 { cl[2 + i] = LayerInput.empty }
-                f = m == 0 ? program : mixer?.render(layers: cl, t: t, transition: code, ftb: st.ftb)
+                f = m == 0 ? program : mixer?.render(layers: cl, t: t, transition: code, ftb: st.mes[0].ftb)
             case .overlaysAlpha, .overlaysAlphaStraight:
                 var al = layers
                 al[0] = LayerInput.empty; al[1] = LayerInput.empty; al[10] = LayerInput.empty   // A, B and the stinger (10)
-                f = mixer?.render(layers: al, t: 0, transition: 0, ftb: st.ftb, alphaOut: src == .overlaysAlpha ? 1 : 2)
+                f = mixer?.render(layers: al, t: 0, transition: 0, ftb: st.mes[0].ftb, alphaOut: src == .overlaysAlpha ? 1 : 2)
             case .preview:
                 f = mixer?.renderTiles([fullTile(pvw, rect: full)])
             case .input(let id):
@@ -2233,20 +2110,14 @@ final class SwitcherEngine {
         // Tally (NDI sources)
         if tick % 5 == 0 {
             for i in ins {
-                let onOverlay = st.overlays.contains { $0.id == i.id && $0.alpha > 0 }
-                let onPgm = i.id == st.programID || (st.transitionActive && i.id == st.previewID) || onOverlay
-                i.setTally(program: onPgm, preview: i.id == st.previewID)
+                let onOverlay = st.mes[0].overlays.contains { $0.id == i.id && $0.alpha > 0 }
+                let onPgm = i.id == st.mes[0].programID || (st.mes[0].transitionActive && i.id == st.mes[0].previewID) || onOverlay
+                i.setTally(program: onPgm, preview: i.id == st.mes[0].previewID)
             }
         }
 
         // 4. Audio
-        var weights: [UUID: Float] = [:]
-        if let a = st.programID { weights[a] = st.transitionActive ? (1 - t) : 1 }
-        if st.transitionActive, let b = st.previewID { weights[b] = max(weights[b] ?? 0, t) }
-        for o in st.overlays where o.alpha > 0 {
-            if let id = o.id { weights[id] = max(weights[id] ?? 0, o.alpha) }
-        }
-        if let sg = st.stinger { weights[sg.id] = 1 }
+        var weights = st.mes[0].airWeights(t: t)
         // A MultiLayout on air brings in the sound of the inputs in its boxes, so an input that was on
         // Program keeps its audio when the switch goes to a MultiLayout showing it (before virtual inputs:
         // a box may show one).
@@ -2278,8 +2149,8 @@ final class SwitcherEngine {
                 replayFrames[id]
             }
         }
-        if st.ftb > 0 {
-            let g = 1 - st.ftb
+        if st.mes[0].ftb > 0 {
+            let g = 1 - st.mes[0].ftb
             for b in 0..<AudioMixer.busCount {
                 let p = audioMixer.bus(b)
                 for i in 0..<(n * 2) { p[i] *= g }
@@ -2333,8 +2204,8 @@ final class SwitcherEngine {
         let targets = mv.cellTargets(inputIDs: ins.map(\.id))
         func tally(_ i: InputSource) -> (Float, Float, Float) {
             guard mv.showTally else { return gray }
-            let live = i.id == st.programID || st.overlays.contains { $0.id == i.id && $0.alpha > 0 }
-            return live ? red : (i.id == st.previewID ? green : gray)
+            let live = i.id == st.mes[0].programID || st.mes[0].overlays.contains { $0.id == i.id && $0.alpha > 0 }
+            return live ? red : (i.id == st.mes[0].previewID ? green : gray)
         }
         let below = mv.showLabels && mv.labelsBelow
         let labelH = MultiViewConfig.labelBarHeight(frameHeight: CGFloat(fmt.height))
