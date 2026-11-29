@@ -35,6 +35,12 @@ enum TransitionType: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// One of the four transition buttons (effect + duration).
+struct TransitionSlot: Codable, Equatable {
+    var type: TransitionType
+    var durationMs: Int
+}
+
 enum OverlayEffect: String, Codable, CaseIterable, Identifiable {
     case cut, fade, zoom, slide
     var id: String { rawValue }
@@ -76,6 +82,25 @@ struct OverlayState {
     var id: UUID?
     var target: Float = 0
     var alpha: Float = 0
+
+    /// One frame of overlay fades: each channel moves towards its target at its effect's speed (Cut = at once).
+    static func fade(_ overlays: inout [OverlayState], _ settings: [OverlaySettings], frameDuration: Double) {
+        for i in 0..<overlays.count {
+            let os = i < settings.count ? settings[i] : OverlaySettings()
+            let step: Float = (os.effect == .cut || os.durationMs <= 0) ? 1 : Float(frameDuration * 1000 / Double(os.durationMs))
+            var o = overlays[i]
+            if o.alpha < o.target { o.alpha = min(o.target, o.alpha + step) }
+            if o.alpha > o.target { o.alpha = max(o.target, o.alpha - step) }
+            overlays[i] = o
+        }
+    }
+
+    /// One frame of a 1 s fade to (or from) black.
+    static func fadeToBlack(_ level: inout Float, target: Float, frameDuration: Double) {
+        let step = Float(frameDuration / 1.0)
+        if level < target { level = min(target, level + step) }
+        if level > target { level = max(target, level - step) }
+    }
 }
 
 struct StingerState {
@@ -129,18 +154,25 @@ extension MEState {
             sg.cutDone = true
             stinger = sg
         }
-        for i in 0..<overlays.count {
-            let os = overlaySettings[i]
-            let step: Float = (os.effect == .cut || os.durationMs <= 0) ? 1 : Float(frameDuration * 1000 / Double(os.durationMs))
-            var o = overlays[i]
-            if o.alpha < o.target { o.alpha = min(o.target, o.alpha + step) }
-            if o.alpha > o.target { o.alpha = max(o.target, o.alpha - step) }
-            overlays[i] = o
-        }
-        let ftbStep = Float(frameDuration / 1.0)
-        if ftb < ftbTarget { ftb = min(ftbTarget, ftb + ftbStep) }
-        if ftb > ftbTarget { ftb = max(ftbTarget, ftb - ftbStep) }
+        OverlayState.fade(&overlays, overlaySettings, frameDuration: frameDuration)
+        OverlayState.fadeToBlack(&ftb, target: ftbTarget, frameDuration: frameDuration)
         return (t, completed)
+    }
+
+    /// True when `id` is in this ME's picture: Program, Preview during a transition, a visible overlay, the stinger.
+    func isOnAir(_ id: UUID) -> Bool {
+        id == programID || (transitionActive && id == previewID)
+            || overlays.contains { $0.id == id && $0.alpha > 0 } || stinger?.id == id
+    }
+
+    /// Inputs this ME shows or is about to show (Program, Preview, overlays on or fading, stinger): they must keep decoding.
+    func visibleIDs() -> Set<UUID> {
+        var ids: Set<UUID> = []
+        if let p = programID { ids.insert(p) }
+        if let p = previewID { ids.insert(p) }
+        for o in overlays where o.alpha > 0 || o.target > 0 { if let id = o.id { ids.insert(id) } }
+        if let s = stinger { ids.insert(s.id) }
+        return ids
     }
 
     /// Audio follow video: how loud each input this ME has on air should be (0–1), at transition position `t`.
@@ -154,4 +186,57 @@ extension MEState {
         if let sg = stinger { weights[sg.id] = 1 }
         return weights
     }
+}
+
+/// The layer above every ME (like a downstream keyer): 2 Master Overlays and a Master fade to black that
+/// cover ME 1 and ME 2 alike. Render thread copy.
+struct MasterState {
+    static let overlayCount = 2
+    var overlays = [OverlayState](repeating: OverlayState(), count: overlayCount)
+    var overlaySettings = [OverlaySettings](repeating: OverlaySettings(), count: overlayCount)
+    var ftbTarget: Float = 0
+    var ftb: Float = 0
+
+    mutating func advance(frameDuration: Double) {
+        OverlayState.fade(&overlays, overlaySettings, frameDuration: frameDuration)
+        OverlayState.fadeToBlack(&ftb, target: ftbTarget, frameDuration: frameDuration)
+    }
+
+    func isOnAir(_ id: UUID) -> Bool { overlays.contains { $0.id == id && $0.alpha > 0 } }
+
+    func visibleIDs() -> Set<UUID> {
+        Set(overlays.filter { $0.alpha > 0 || $0.target > 0 }.compactMap(\.id))
+    }
+
+    /// Audio follow video for the Master Overlays.
+    func airWeights() -> [UUID: Float] {
+        var w: [UUID: Float] = [:]
+        for o in overlays where o.alpha > 0 { if let id = o.id { w[id] = max(w[id] ?? 0, o.alpha) } }
+        return w
+    }
+}
+
+/// What the operator sees of ME 2 (main thread) and what a project saves of it.
+struct MEPanel: Codable, Equatable {
+    static let overlayCount = 4
+    var name = "ME 2"
+    var programID: UUID?
+    var previewID: UUID?
+    var overlayIDs = [UUID?](repeating: nil, count: overlayCount)
+    var overlayOn = [Bool](repeating: false, count: overlayCount)
+    var overlaySettings = [OverlaySettings](repeating: OverlaySettings(), count: overlayCount)
+    var ftbOn = false
+    /// CUT/AUTO transition of ME 2 (one effect + duration).
+    var transition = TransitionSlot(type: .fade, durationMs: 500)
+    /// ME 2 copies what ME 1 switches until someone switches on ME 2 itself.
+    var follow = true
+    var transitioning = false
+}
+
+/// The Master Overlays and Master FTB as the operator sees them (main thread) and a project saves them.
+struct MasterPanel: Codable, Equatable {
+    var overlayIDs = [UUID?](repeating: nil, count: MasterState.overlayCount)
+    var overlayOn = [Bool](repeating: false, count: MasterState.overlayCount)
+    var overlaySettings = [OverlaySettings](repeating: OverlaySettings(), count: MasterState.overlayCount)
+    var ftbOn = false
 }

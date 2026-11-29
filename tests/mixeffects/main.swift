@@ -92,5 +92,33 @@ do {
     check(m.ftb == 1, "FTB: black after 1 s")
 }
 
+// On air / visible: what tally and decoding rely on
+do {
+    var m = bank()
+    check(m.isOnAir(camA) && !m.isOnAir(camB), "on air: Program yes, Preview no")
+    check(m.visibleIDs() == [camA, camB], "visible: Program and Preview keep decoding")
+    m.transitionActive = true
+    check(m.isOnAir(camB), "on air: Preview during a transition")
+    m.overlays[2].id = logo; m.overlays[2].target = 1
+    check(!m.isOnAir(logo) && m.visibleIDs().contains(logo), "overlay switched on: decoding, on air from its first frame")
+    _ = m.advance(now: 0, frameDuration: frame)
+    check(m.isOnAir(logo), "overlay fading in: on air")
+}
+
+// Master Overlays and Master FTB
+do {
+    var ms = MasterState()
+    ms.overlays[1].id = logo; ms.overlays[1].target = 1
+    ms.overlaySettings[1].effect = .cut
+    ms.ftbTarget = 1
+    ms.advance(frameDuration: frame)
+    check(ms.overlays[1].alpha == 1 && ms.isOnAir(logo), "Master Overlay 2 with Cut: on in one frame")
+    check(ms.airWeights()[logo] == 1, "Master Overlay is heard")
+    check(near(ms.ftb, 0.02), "Master FTB moves 1/50 per frame at 50p")
+    ms.overlays[1].target = 0
+    ms.advance(frameDuration: frame)
+    check(!ms.isOnAir(logo) && ms.visibleIDs().isEmpty, "Master Overlay off: not on air, stops decoding")
+}
+
 if failures > 0 { print("mixeffects: \(failures) failed"); exit(1) }
 print("mixeffects: all checks passed")

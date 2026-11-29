@@ -62,6 +62,7 @@ struct MixParams {
     var outW: Float = 0
     var outH: Float = 0
     var alphaOut: Int32 = 0
+    var masterFtb: Float = 0
 }
 
 /// Must match `AlphaKeyParams` in Mixer.metal.
@@ -123,7 +124,7 @@ struct ComposeLayer {
     var radius: Float = 0
 }
 
-/// One source for the program mixer (layer slots: 0 A, 1 B, 2-9 overlays, 10 stinger).
+/// One source for the program mixer (layer slots: 0 A, 1 B, 2-9 overlays, 10 stinger, 11-12 Master Overlays).
 struct LayerInput {
     var buffer: CVPixelBuffer?
     var params: LayerParams
@@ -248,7 +249,7 @@ final class MetalContext {
 /// GPU compositor: program mix (A/B transition, 8 overlays, FTB, stinger) and tile renders for
 /// auxiliary buses and MultiView.
 final class MetalMixer {
-    static let layerCount = 11
+    static let layerCount = 13
 
     let format: VideoFormat
     private let ctx = MetalContext.shared
@@ -473,7 +474,7 @@ final class MetalMixer {
     }
 
     /// Program mix. `layers` must have `layerCount` entries. Blocks until the GPU is done.
-    func render(layers: [LayerInput], t: Float, transition: Int32, ftb: Float, alphaOut: Int32 = 0) -> CVPixelBuffer? {
+    func render(layers: [LayerInput], t: Float, transition: Int32, ftb: Float, masterFtb: Float = 0, alphaOut: Int32 = 0) -> CVPixelBuffer? {
         guard let out = PixelBufferFactory.makeBuffer(pool: pool), let outTex = outputTexture(out),
               let cmd = queue.makeCommandBuffer(), let enc = cmd.makeComputeCommandEncoder() else {
             return nil
@@ -500,7 +501,7 @@ final class MetalMixer {
         }
         enc.setTexture(outTex, index: MetalMixer.layerCount)
         var mp = MixParams(t: t, transition: transition, ftb: ftb,
-                           outW: Float(format.width), outH: Float(format.height), alphaOut: alphaOut)
+                           outW: Float(format.width), outH: Float(format.height), alphaOut: alphaOut, masterFtb: masterFtb)
         enc.setBytes(&mp, length: MemoryLayout<MixParams>.stride, index: 0)
         params.withUnsafeBytes { raw in
             enc.setBytes(raw.baseAddress!, length: raw.count, index: 1)
