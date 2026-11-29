@@ -80,6 +80,18 @@ check(f("SetMEName", Value="2,Stream").startswith("Function"), "SetMEName")
 check(st().find("hmME").get("name")=="Stream", "XML shows ME 2 name")
 f("Cut"); time.sleep(0.3)
 check(st().findtext("active")==red, "plain Cut still switches ME 1")
+# Companion's Transition action sends Transition1-4 (ME 1's buttons) with Mix
+f("PreviewInput", Input=green, Mix="1"); f("Transition1", Mix="1"); time.sleep(0.2)
+check(st().find("hmME").get("transitioning")=="True", "Transition1 Mix=1 runs on ME 2")
+d1=int(st().find("transitions/transition[@number='1']").get("duration"))/1000
+time.sleep(d1+0.6); check(st().find("mix").findtext("active")==green, "Transition1 Mix=1 finished on ME 2 (button 1: %.1f s)"%d1)
+# a removed input disappears from ME 2 and the Master Overlays
+f("AddInput", Value="Colour|#FF00FF"); time.sleep(1)
+tmp=[i.get("number") for i in st().find("inputs")][-1]
+f("ActiveInput", Input=tmp, Mix="1"); f("MasterOverlay2In", Input=tmp); time.sleep(0.6)
+f("MasterOverlay2Out"); time.sleep(0.6); f("RemoveInput", Input=tmp); time.sleep(0.8)
+s2=st(); check(s2.find("mix").findtext("active")=="0", "removed input: ME 2 Program empty")
+check(f("MasterOverlay2In").startswith("ERR Input not found"), "removed input: Master Overlay 2 can't bring it back")
 for rec in recs: f("SetOutputSource", Value=rec+",Output")
 f("ME2Off"); time.sleep(0.3)
 check(st().find("mix") is None and st().find("hmME") is None, "ME2Off removes ME 2")

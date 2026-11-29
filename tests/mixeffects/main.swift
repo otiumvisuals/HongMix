@@ -120,5 +120,39 @@ do {
     check(!ms.isOnAir(logo) && ms.visibleIDs().isEmpty, "Master Overlay off: not on air, stops decoding")
 }
 
+// Switching: CUT, direct cut, AUTO start rules, overlays, FTB, removed inputs
+do {
+    var m = bank()
+    m.cut()
+    check(m.programID == camB && m.previewID == camA, "cut: Preview and Program swap")
+    m.cutDirect(logo)
+    check(m.programID == logo && m.previewID == camA, "cut direct: Program replaced, Preview stays")
+    check(m.startAuto(.wipe, seconds: 0.8, now: 3), "auto: starts")
+    check(m.transition == .wipe && m.transitionDuration == 0.8 && m.transitionStart == 3, "auto: effect, duration, start time")
+    check(!m.startAuto(.fade, seconds: 1, now: 4) && m.transition == .wipe, "auto: refused while one runs")
+    var n = bank(); n.stinger = StingerState(slot: 1, id: sting, start: 0, cutMs: 500)
+    check(!n.startAuto(.fade, seconds: 1, now: 0), "auto: refused while a stinger plays")
+    var e = bank(); e.previewID = nil
+    check(!e.startAuto(.fade, seconds: 1, now: 0), "auto: refused without Preview")
+    var o = bank()
+    o.overlayIn(1, logo); o.overlays[1].alpha = 1
+    o.overlayIn(1, logo)
+    check(o.overlays[1].alpha == 1, "overlay in again with the same input: no flash")
+    o.overlayIn(1, camA)
+    check(o.overlays[1].alpha == 0 && o.overlays[1].id == camA, "overlay in with another input: starts transparent")
+    o.overlayOut(1)
+    check(o.overlays[1].target == 0, "overlay out: fades to 0")
+    check(o.toggleFTB() && o.ftbTarget == 1 && !o.toggleFTB() && o.ftbTarget == 0, "FTB toggles on and off")
+    var f = bank(); f.overlayIn(0, camB); f.stinger = StingerState(slot: 1, id: camB, start: 0, cutMs: 1)
+    f.forget(camB)
+    check(f.previewID == nil && f.overlays[0].id == nil && f.stinger == nil && f.programID == camA, "removed input: gone from Preview, overlay, stinger")
+    var p = MEPanel(); p.programID = camA; p.overlayIDs[2] = camA; p.overlayOn[2] = true
+    p.forget(camA)
+    check(p.programID == nil && p.overlayIDs[2] == nil && !p.overlayOn[2], "removed input: gone from the ME 2 panel")
+    var mp = MasterPanel(); mp.overlayIDs[0] = logo; mp.overlayOn[0] = true
+    mp.forget(logo)
+    check(mp.overlayIDs[0] == nil && !mp.overlayOn[0], "removed input: gone from the Master Overlays")
+}
+
 if failures > 0 { print("mixeffects: \(failures) failed"); exit(1) }
 print("mixeffects: all checks passed")

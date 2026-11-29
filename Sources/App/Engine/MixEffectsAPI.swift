@@ -75,6 +75,15 @@ enum MixEffectsAPI {
             return nil
         }
         if fn.hasPrefix("stinger") { return "ME 2 has no stinger" }
+        // Transition1…4 (Companion's Transition action): ME 1's effect and duration on that button, run on ME 2
+        if fn.hasPrefix("transition"), let n = Int(fn.dropFirst("transition".count)), (1...4).contains(n) {
+            if let i = input { e.me2SetPreview(i.id) }
+            guard e.me2?.previewID != nil else { return "ME 2 has no Preview" }
+            let slot = e.transitionSlots[n - 1]
+            guard slot.type != .dip else { return "ME 2 has no FadeToBlack transition" }
+            e.me2Auto(slot.type, durationMs: slot.durationMs)
+            return nil
+        }
         switch fn {
         case "previewinput":
             guard let i = input else { return "Input not found" }
@@ -105,7 +114,7 @@ enum MixEffectsAPI {
         switch rest.dropFirst() {
         case "": e.toggleMasterOverlay(ch, input?.id)
         case "in":
-            guard let id = input?.id ?? e.master.overlayIDs[ch - 1] else { return "Input not found" }
+            guard let id = input?.id ?? e.master.overlayIDs[ch - 1], e.input(withID: id) != nil else { return "Input not found" }
             e.masterOverlayIn(ch, id)
         case "out", "off": e.masterOverlayOut(ch)
         default: return "Unknown master overlay function"
@@ -119,7 +128,7 @@ enum MixEffectsAPI {
         if let m = e.me2 {
             let pvw = e.number(ofID: m.previewID), pgm = e.number(ofID: m.programID)
             x += "<mix number=\"2\"><preview>\(pvw)</preview><active>\(pgm)</active></mix>"
-            x += "<hmME number=\"2\" name=\"\(esc(m.name))\" follow=\"\(tf(m.follow))\" transitioning=\"\(tf(m.transitioning))\""
+            x += "<hmME number=\"2\" name=\"\(esc(m.name))\" transitioning=\"\(tf(m.transitioning))\""
             x += " fadeToBlack=\"\(tf(m.ftbOn))\" effect=\"\(m.transition.type.label)\" duration=\"\(m.transition.durationMs)\">"
             for c in 0..<MEPanel.overlayCount { x += overlay(c, m.overlayOn[c] ? m.overlayIDs[c] : nil, e) }
             x += "</hmME>"

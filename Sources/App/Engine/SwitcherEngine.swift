@@ -82,6 +82,7 @@ struct MultiCorderSettings: Codable, Equatable {
 
 /// How an overlay channel animates in/out (Overlay settings window).
 
+/// State shared between the UI (main thread) and the render thread. Guarded by `SwitcherEngine.stateLock`.
 private struct RenderState {
     /// Mix/effects banks; [0] = ME 1 (the main switcher), [1] = ME 2 when it is switched on.
     var mes = [MEState()]
@@ -89,6 +90,9 @@ private struct RenderState {
     var master = MasterState()
 
     func isOnAir(_ id: UUID) -> Bool { mes.contains { $0.isOnAir(id) } || master.isOnAir(id) }
+
+    /// Runs `body` on ME 2 when it exists.
+    mutating func me2(_ body: (inout MEState) -> Void) { if mes.count > 1 { body(&mes[1]) } }
     var busSources: [BusSource] = [.preview, .multiview, .clean]   // Output 2, 3, 4
     var fullscreenSource: BusSource? = nil                         // nil = fullscreen off
     /// Per-monitor display outputs (DisplayMap), slot index → source; nil = slot unused.
@@ -581,10 +585,8 @@ final class SwitcherEngine {
         stopISO(input.id)
         syncRenderLists()
         withState { s in
-            if s.mes[0].programID == input.id { s.mes[0].programID = nil }
-            if s.mes[0].previewID == input.id { s.mes[0].previewID = nil }
-            for i in 0..<s.mes[0].overlays.count where s.mes[0].overlays[i].id == input.id { s.mes[0].overlays[i] = OverlayState() }
-            if s.mes[0].stinger?.id == input.id { s.mes[0].stinger = nil }
+            for k in s.mes.indices { s.mes[k].forget(input.id) }
+            s.master.forget(input.id)
             s.busSources = s.busSources.map { $0 == .input(input.id) ? .program : $0 }
         }
         busSources = busSources.map { $0 == .input(input.id) ? .program : $0 }
@@ -595,6 +597,8 @@ final class SwitcherEngine {
             overlayOn[i] = false
         }
         for i in 0..<stingers.count where stingers[i].inputID == input.id { stingers[i].inputID = nil }
+        me2?.forget(input.id)
+        master.forget(input.id)
         switchEvents.send()
         DispatchQueue.global(qos: .userInitiated).async { input.stop() }
     }
@@ -954,11 +958,8 @@ final class SwitcherEngine {
     private func performCut(to incoming: UUID?) {
         var newPgm: UUID?, newPvw: UUID?
         withState { s in
-            s.mes[0].transitionActive = false
-            s.mes[0].manualT = nil
-            let old = s.mes[0].programID
-            s.mes[0].programID = incoming
-            s.mes[0].previewID = old
+            s.mes[0].previewID = incoming
+            s.mes[0].cut()
             newPgm = s.mes[0].programID
             newPvw = s.mes[0].previewID
         }
@@ -979,11 +980,7 @@ final class SwitcherEngine {
     }
 
     private func performCutDirect(_ id: UUID) {
-        withState { s in
-            s.mes[0].transitionActive = false
-            s.mes[0].manualT = nil
-            s.mes[0].programID = id
-        }
+        withState { $0.mes[0].cutDirect(id) }
         let old = programID
         programID = id
         goLive(id)
@@ -1004,13 +1001,8 @@ final class SwitcherEngine {
             guard let self, self.previewID == incoming else { return }
             var started = false
             withState { s in
-                guard !s.mes[0].transitionActive, s.mes[0].stinger == nil, s.mes[0].previewID == incoming else { return }
-                s.mes[0].transition = type
-                s.mes[0].transitionDuration = d
-                s.mes[0].transitionStart = CACurrentMediaTime()
-                s.mes[0].manualT = nil
-                s.mes[0].transitionActive = true
-                started = true
+                guard s.mes[0].previewID == incoming else { return }
+                started = s.mes[0].startAuto(type, seconds: d, now: CACurrentMediaTime())
             }
             guard started else { return }
             self.layoutAutoSeconds = d          // a MultiLayout coming in moves with the transition
@@ -1128,11 +1120,7 @@ final class SwitcherEngine {
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
         let replaced = overlayOn[c] && overlayIDs[c] != id ? overlayIDs[c] : nil
-        withState { s in
-            if s.mes[0].overlays[c].id != id { s.mes[0].overlays[c].alpha = 0 }
-            s.mes[0].overlays[c].id = id
-            s.mes[0].overlays[c].target = 1
-        }
+        withState { $0.mes[0].overlayIn(c, id) }
         overlayIDs[c] = id
         overlayOn[c] = true
         overlayOnSince[c] = CACurrentMediaTime()
@@ -1145,7 +1133,7 @@ final class SwitcherEngine {
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
         guard overlayOn[c] else { return }
-        withState { $0.mes[0].overlays[c].target = 0 }
+        withState { $0.mes[0].overlayOut(c) }
         overlayOn[c] = false
         leftLive(overlayIDs[c], overlay: true)
         switchEvents.send()
@@ -1176,10 +1164,7 @@ final class SwitcherEngine {
     func toggleFTB() {
         cancelLayoutExit()
         var on = false
-        withState { s in
-            s.mes[0].ftbTarget = s.mes[0].ftbTarget > 0 ? 0 : 1
-            on = s.mes[0].ftbTarget > 0
-        }
+        withState { on = $0.mes[0].toggleFTB() }
         ftbOn = on
         switchEvents.send()
     }
@@ -2552,7 +2537,7 @@ extension SwitcherEngine {
 
     func me2SetPreview(_ id: UUID?) {
         guard me2 != nil else { return }
-        withState { s in if s.mes.count > 1 { s.mes[1].previewID = id } }
+        withState { $0.me2 { $0.previewID = id } }
         me2?.previewID = id
         switchEvents.send()
     }
@@ -2560,26 +2545,14 @@ extension SwitcherEngine {
     /// CUT on ME 2: Preview and Program swap at once.
     func me2Cut() {
         guard me2 != nil else { return }
-        withState { s in
-            guard s.mes.count > 1 else { return }
-            s.mes[1].transitionActive = false
-            s.mes[1].manualT = nil
-            let old = s.mes[1].programID
-            s.mes[1].programID = s.mes[1].previewID
-            s.mes[1].previewID = old
-        }
+        withState { $0.me2 { $0.cut() } }
         syncME2()
     }
 
     /// Puts `id` straight on ME 2's Program (Preview stays).
     func me2CutDirect(_ id: UUID) {
         guard me2 != nil else { return }
-        withState { s in
-            guard s.mes.count > 1 else { return }
-            s.mes[1].transitionActive = false
-            s.mes[1].manualT = nil
-            s.mes[1].programID = id
-        }
+        withState { $0.me2 { $0.cutDirect(id) } }
         syncME2()
     }
 
@@ -2588,15 +2561,7 @@ extension SwitcherEngine {
         guard let p = me2, p.previewID != nil else { return }
         let d = max(0.05, Double(durationMs ?? p.transition.durationMs) / 1000)
         var started = false
-        withState { s in
-            guard s.mes.count > 1, !s.mes[1].transitionActive, s.mes[1].previewID != nil else { return }
-            s.mes[1].transition = type ?? p.transition.type
-            s.mes[1].transitionDuration = d
-            s.mes[1].transitionStart = CACurrentMediaTime()
-            s.mes[1].manualT = nil
-            s.mes[1].transitionActive = true
-            started = true
-        }
+        withState { $0.me2 { started = $0.startAuto(type ?? p.transition.type, seconds: d, now: CACurrentMediaTime()) } }
         if started { me2?.transitioning = true }
     }
 
@@ -2610,18 +2575,13 @@ extension SwitcherEngine {
         let c = channel - 1
         guard me2 != nil, (0..<MEPanel.overlayCount).contains(c) else { return }
         me2?.overlaySettings[c] = o
-        withState { s in if s.mes.count > 1 { s.mes[1].overlaySettings[c] = o } }
+        withState { $0.me2 { $0.overlaySettings[c] = o } }
     }
 
     func me2OverlayIn(_ channel: Int, _ id: UUID) {
         let c = channel - 1
-        guard me2 != nil, (0..<MEPanel.overlayCount).contains(c) else { return }
-        withState { s in
-            guard s.mes.count > 1 else { return }
-            if s.mes[1].overlays[c].id != id { s.mes[1].overlays[c].alpha = 0 }
-            s.mes[1].overlays[c].id = id
-            s.mes[1].overlays[c].target = 1
-        }
+        guard me2 != nil, (0..<MEPanel.overlayCount).contains(c), input(withID: id) != nil else { return }
+        withState { $0.me2 { $0.overlayIn(c, id) } }
         me2?.overlayIDs[c] = id
         me2?.overlayOn[c] = true
         switchEvents.send()
@@ -2630,7 +2590,7 @@ extension SwitcherEngine {
     func me2OverlayOut(_ channel: Int) {
         let c = channel - 1
         guard let p = me2, (0..<MEPanel.overlayCount).contains(c), p.overlayOn[c] else { return }
-        withState { s in if s.mes.count > 1 { s.mes[1].overlays[c].target = 0 } }
+        withState { $0.me2 { $0.overlayOut(c) } }
         me2?.overlayOn[c] = false
         switchEvents.send()
     }
@@ -2647,11 +2607,7 @@ extension SwitcherEngine {
     func me2ToggleFTB() {
         guard me2 != nil else { return }
         var on = false
-        withState { s in
-            guard s.mes.count > 1 else { return }
-            s.mes[1].ftbTarget = s.mes[1].ftbTarget > 0 ? 0 : 1
-            on = s.mes[1].ftbTarget > 0
-        }
+        withState { $0.me2 { on = $0.toggleFTB() } }
         me2?.ftbOn = on
         switchEvents.send()
     }
@@ -2660,7 +2616,7 @@ extension SwitcherEngine {
 
     func masterOverlayIn(_ channel: Int, _ id: UUID) {
         let c = channel - 1
-        guard (0..<MasterState.overlayCount).contains(c) else { return }
+        guard (0..<MasterState.overlayCount).contains(c), input(withID: id) != nil else { return }
         let replaced = master.overlayOn[c] && master.overlayIDs[c] != id ? master.overlayIDs[c] : nil
         withState { s in
             if s.master.overlays[c].id != id { s.master.overlays[c].alpha = 0 }

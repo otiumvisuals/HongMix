@@ -111,8 +111,7 @@ struct StingerState {
     var cutDone = false
 }
 
-/// State shared between the UI (main thread) and the render thread. Guarded by `SwitcherEngine.stateLock`.
-/// One mix/effects bank: what is on Program and Preview, its transition, overlays, fade to black and stinger.
+/// One mix/effects bank (render-thread copy, guarded by the engine's state lock): what is on Program and Preview, its transition, overlays, fade to black and stinger.
 /// ME 1 is the main switcher; a second ME renders the same inputs with its own state.
 struct MEState {
     var programID: UUID?
@@ -157,6 +156,58 @@ extension MEState {
         OverlayState.fade(&overlays, overlaySettings, frameDuration: frameDuration)
         OverlayState.fadeToBlack(&ftb, target: ftbTarget, frameDuration: frameDuration)
         return (t, completed)
+    }
+
+    // Switching (the engine calls these under its state lock and mirrors the result on the main thread)
+
+    /// CUT: Preview goes to Program and the old Program to Preview, at once.
+    mutating func cut() {
+        transitionActive = false
+        manualT = nil
+        let old = programID
+        programID = previewID
+        previewID = old
+    }
+
+    /// Puts `id` straight on Program; Preview stays.
+    mutating func cutDirect(_ id: UUID?) {
+        transitionActive = false
+        manualT = nil
+        programID = id
+    }
+
+    /// Starts an AUTO transition to Preview. False when one is already running, a stinger plays or Preview is empty.
+    mutating func startAuto(_ type: TransitionType, seconds: Double, now: CFTimeInterval) -> Bool {
+        guard !transitionActive, stinger == nil, previewID != nil else { return false }
+        transition = type
+        transitionDuration = seconds
+        transitionStart = now
+        manualT = nil
+        transitionActive = true
+        return true
+    }
+
+    /// Overlay channel `c` (0-based) fades in with `id`; a different input starts from transparent.
+    mutating func overlayIn(_ c: Int, _ id: UUID) {
+        if overlays[c].id != id { overlays[c].alpha = 0 }
+        overlays[c].id = id
+        overlays[c].target = 1
+    }
+
+    mutating func overlayOut(_ c: Int) { overlays[c].target = 0 }
+
+    /// Fade to black on/off; returns whether it is now going to black.
+    mutating func toggleFTB() -> Bool {
+        ftbTarget = ftbTarget > 0 ? 0 : 1
+        return ftbTarget > 0
+    }
+
+    /// Clears every reference to a removed input.
+    mutating func forget(_ id: UUID) {
+        if programID == id { programID = nil }
+        if previewID == id { previewID = nil }
+        for i in 0..<overlays.count where overlays[i].id == id { overlays[i] = OverlayState() }
+        if stinger?.id == id { stinger = nil }
     }
 
     /// True when `id` is in this ME's picture: Program, Preview during a transition, a visible overlay, the stinger.
@@ -204,6 +255,10 @@ struct MasterState {
 
     func isOnAir(_ id: UUID) -> Bool { overlays.contains { $0.id == id && $0.alpha > 0 } }
 
+    mutating func forget(_ id: UUID) {
+        for i in 0..<overlays.count where overlays[i].id == id { overlays[i] = OverlayState() }
+    }
+
     func visibleIDs() -> Set<UUID> {
         Set(overlays.filter { $0.alpha > 0 || $0.target > 0 }.compactMap(\.id))
     }
@@ -231,6 +286,12 @@ struct MEPanel: Codable, Equatable {
     /// ME 2 copies what ME 1 switches until someone switches on ME 2 itself.
     var follow = true
     var transitioning = false
+
+    mutating func forget(_ id: UUID) {
+        if programID == id { programID = nil }
+        if previewID == id { previewID = nil }
+        for i in 0..<overlayIDs.count where overlayIDs[i] == id { overlayIDs[i] = nil; overlayOn[i] = false }
+    }
 }
 
 /// The Master Overlays and Master FTB as the operator sees them (main thread) and a project saves them.
@@ -239,4 +300,8 @@ struct MasterPanel: Codable, Equatable {
     var overlayOn = [Bool](repeating: false, count: MasterState.overlayCount)
     var overlaySettings = [OverlaySettings](repeating: OverlaySettings(), count: MasterState.overlayCount)
     var ftbOn = false
+
+    mutating func forget(_ id: UUID) {
+        for i in 0..<overlayIDs.count where overlayIDs[i] == id { overlayIDs[i] = nil; overlayOn[i] = false }
+    }
 }
