@@ -211,6 +211,7 @@ XML 상태: `<hmVideoCue selected live remaining>`와 `<cue>`, MultiLayout 입�
 | `SetBusName / SetBusColor` | Value=버스,이름 / 버스,#RRGGBB | HongMix: 버스 이름과 색 (빈 값 = 기본). XML `<busA name color>`. |
 | `PluginOn / PluginOff / PluginOnOff` | Input=… Value=gate·eq·comp, 또는 Value=버스(Master, A–G),플러그인 | HongMix: 입력·버스·Master의 플러그인 켜기/끄기. XML `hmPlugins`, `<busA plugins>`. |
 | `SetPlugin` | Value=[버스,]플러그인,항목,값 | HongMix: denoise amount · gate threshold · eq low/mid/high · comp threshold/ratio. 플러그인: denoise, gate, eq, comp. |
+| `SetAudioChannels` | Input(오디오 입력), Value=13/14 · 5 · 1/2 | HongMix: 인터페이스의 채널 — 스테레오 쌍 또는 채널 하나(모노). |
 | `SetVolume / SetVolumeFade` | Input, Value=0~100 / "볼륨,ms" | 입력 볼륨을 바꿉니다. SetVolumeFade는 지정한 시간 동안 페이드합니다. |
 | `SetVolumeChannel1/2, SetGain, SetGainChannel1/2, SetBalance` | Input, Value | 채널 볼륨, 게인(0~24dB), 밸런스(-1~1)를 바꿉니다. |
 | `Solo / SoloOn / SoloOff` | Input | 헤드폰 Solo를 켜고 끕니다. |
