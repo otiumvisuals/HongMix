@@ -28,6 +28,24 @@ enum MixEffectsAPI {
             guard let ms, ms >= 0 else { return done("Duration in ms") }
             e.setME2Transition(TransitionSlot(type: t, durationMs: ms)); return done()
         case "masterfadetoblack": e.toggleMasterFTB(); return done()
+        case "me2follow":
+            guard e.me2 != nil else { return done(me2Off) }
+            e.me2Follow(); return done()
+        case "me2own":
+            guard e.me2 != nil else { return done(me2Off) }
+            e.me2Own(); return done()
+        case "cutboth":
+            guard e.me2 != nil else { return done(me2Off) }
+            if let i = input { e.setPreview(i.id) }
+            e.cutBoth(); return done()
+        case "autoboth":
+            guard e.me2 != nil else { return done(me2Off) }
+            if let i = input { e.setPreview(i.id) }
+            e.autoBoth(); return done()
+        case "setinputdestination":   // Input=…, Value=Normal|Both|ME1|ME2
+            guard let i = input else { return done("Input not found") }
+            guard let d = InputDestination.named(value) else { return done("Value=Normal|Both|ME1|ME2") }
+            i.destination = d; return done()
         default: break
         }
         if fn.hasPrefix("masteroverlay") { return done(masterOverlay(fn.dropFirst("masteroverlay".count), input, e)) }
@@ -50,6 +68,7 @@ enum MixEffectsAPI {
 
     /// One switching function on ME 2. nil = done, else an error.
     private static func me2(_ fn: String, input: InputSource?, durationMs: Int?, _ e: SwitcherEngine) -> String? {
+        if let i = input, i.destination == .me1Only { return "Input is Only ME 1" }
         if let t = TransitionType.named(fn), t != .dip {
             if let i = input { e.me2SetPreview(i.id) }
             guard e.me2?.previewID != nil else { return "ME 2 has no Preview" }
@@ -128,7 +147,7 @@ enum MixEffectsAPI {
         if let m = e.me2 {
             let pvw = e.number(ofID: m.previewID), pgm = e.number(ofID: m.programID)
             x += "<mix number=\"2\"><preview>\(pvw)</preview><active>\(pgm)</active></mix>"
-            x += "<hmME number=\"2\" name=\"\(esc(m.name))\" transitioning=\"\(tf(m.transitioning))\""
+            x += "<hmME number=\"2\" name=\"\(esc(m.name))\" follow=\"\(tf(m.follow))\" transitioning=\"\(tf(m.transitioning))\""
             x += " fadeToBlack=\"\(tf(m.ftbOn))\" effect=\"\(m.transition.type.label)\" duration=\"\(m.transition.durationMs)\">"
             for c in 0..<MEPanel.overlayCount { x += overlay(c, m.overlayOn[c] ? m.overlayIDs[c] : nil, e) }
             x += "</hmME>"

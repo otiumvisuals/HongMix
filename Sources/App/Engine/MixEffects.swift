@@ -305,3 +305,65 @@ struct MasterPanel: Codable, Equatable {
         for i in 0..<overlayIDs.count where overlayIDs[i] == id { overlayIDs[i] = nil; overlayOn[i] = false }
     }
 }
+
+/// Where an input may go when ME 2 exists (Input settings › Destination).
+enum InputDestination: String, Codable, CaseIterable {
+    /// Goes where it is switched; ME 2 comes along while it follows ME 1.
+    case normal
+    /// Always on both MEs (an intro video), even when ME 2 is on its own.
+    case both
+    /// Never on ME 2 (a countdown for the hall).
+    case me1Only
+    /// Never on ME 1 (commercials for the stream): switched on ME 1 it goes to ME 2 only.
+    case me2Only
+
+    var label: String {
+        switch self {
+        case .normal: return "Normal"
+        case .both: return "Both"
+        case .me1Only: return "ME1"
+        case .me2Only: return "ME2"
+        }
+    }
+    static func named(_ s: String) -> InputDestination? {
+        switch s.lowercased().replacingOccurrences(of: " ", with: "") {
+        case "normal", "": return .normal
+        case "both", "always", "alwaysboth": return .both
+        case "me1", "me1only", "only1": return .me1Only
+        case "me2", "me2only", "only2": return .me2Only
+        default: return nil
+        }
+    }
+}
+
+/// The ME a switch was made on.
+enum MESide { case me1, me2 }
+
+/// Which MEs a switch (CUT, AUTO, direct cut, Preview) lands on, and whether ME 2 follows ME 1 afterwards.
+struct SwitchRoute: Equatable {
+    var me1 = false
+    var me2 = false
+    var me2FollowsAfter = false
+    /// The input may not go to the ME it was switched on (Only ME 1 switched on ME 2).
+    var refused = false
+
+    static func decide(_ d: InputDestination, from side: MESide, me2Follows: Bool) -> SwitchRoute {
+        switch (d, side) {
+        case (.normal, .me1): return SwitchRoute(me1: true, me2: me2Follows, me2FollowsAfter: me2Follows)
+        case (.normal, .me2): return SwitchRoute(me1: false, me2: true, me2FollowsAfter: false)
+        case (.both, _): return SwitchRoute(me1: true, me2: true, me2FollowsAfter: true)
+        case (.me1Only, .me1): return SwitchRoute(me1: true, me2: false, me2FollowsAfter: me2Follows)
+        case (.me1Only, .me2): return SwitchRoute(refused: true)
+        case (.me2Only, _): return SwitchRoute(me1: false, me2: true, me2FollowsAfter: false)
+        }
+    }
+
+    /// CUT both / AUTO both: both MEs, unless the input is kept off one of them.
+    static func both(_ d: InputDestination) -> SwitchRoute {
+        switch d {
+        case .me1Only: return SwitchRoute(me1: true, me2: false, me2FollowsAfter: true)
+        case .me2Only: return SwitchRoute(me1: false, me2: true, me2FollowsAfter: false)
+        default: return SwitchRoute(me1: true, me2: true, me2FollowsAfter: true)
+        }
+    }
+}

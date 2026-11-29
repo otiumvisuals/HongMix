@@ -154,5 +154,34 @@ do {
     check(mp.overlayIDs[0] == nil && !mp.overlayOn[0], "removed input: gone from the Master Overlays")
 }
 
+// Routing: where a switch lands (the table in the 2 M/E plan)
+do {
+    func r(_ d: InputDestination, _ from: MESide, follow: Bool) -> SwitchRoute { SwitchRoute.decide(d, from: from, me2Follows: follow) }
+    var x = r(.normal, .me1, follow: true)
+    check(x.me1 && x.me2 && x.me2FollowsAfter, "Normal on ME 1, ME 2 following: both, ME 2 keeps following")
+    x = r(.normal, .me1, follow: false)
+    check(x.me1 && !x.me2 && !x.me2FollowsAfter, "Normal on ME 1, ME 2 on its own: only ME 1")
+    x = r(.normal, .me2, follow: true)
+    check(!x.me1 && x.me2 && !x.me2FollowsAfter, "Normal on ME 2: only ME 2, which stops following")
+    x = r(.both, .me1, follow: false)
+    check(x.me1 && x.me2 && x.me2FollowsAfter, "Always both on ME 1: both, ME 2 follows again")
+    x = r(.both, .me2, follow: false)
+    check(x.me1 && x.me2 && x.me2FollowsAfter, "Always both on ME 2: both")
+    x = r(.me1Only, .me1, follow: true)
+    check(x.me1 && !x.me2 && x.me2FollowsAfter, "Only ME 1 on ME 1: ME 2 stays where it is, still following")
+    x = r(.me1Only, .me2, follow: true)
+    check(!x.me1 && !x.me2 && x.refused, "Only ME 1 on ME 2: refused")
+    x = r(.me2Only, .me1, follow: true)
+    check(!x.me1 && x.me2 && !x.me2FollowsAfter, "Only ME 2 on ME 1: only ME 2, which goes on its own")
+    x = r(.me2Only, .me2, follow: true)
+    check(!x.me1 && x.me2 && !x.me2FollowsAfter, "Only ME 2 on ME 2: ME 2")
+    x = SwitchRoute.both(.me1Only)
+    check(x.me1 && !x.me2, "CUT both with an Only ME 1 input: ME 1 only")
+    x = SwitchRoute.both(.me2Only)
+    check(!x.me1 && x.me2, "CUT both with an Only ME 2 input: ME 2 only")
+    x = SwitchRoute.both(.normal)
+    check(x.me1 && x.me2 && x.me2FollowsAfter, "CUT both with a Normal input: both, ME 2 follows")
+}
+
 if failures > 0 { print("mixeffects: \(failures) failed"); exit(1) }
 print("mixeffects: all checks passed")

@@ -415,6 +415,10 @@ struct InputConfig: Codable, Identifiable, Equatable {
     var autoPlay: Bool = true
     var autoPause: Bool = true
     var autoRestart: Bool = false
+    /// With ME 2: where this input may go (Normal / Always both / Only ME 1 / Only ME 2).
+    var destination: InputDestination = .normal
+    /// Only ME 2: when this clip ends on ME 2, ME 2 follows ME 1 again.
+    var returnAfterEnd: Bool = true
     var markIn: Double = -1
     var markOut: Double = -1
     var rate: Double = 1
@@ -534,6 +538,8 @@ struct InputConfig: Codable, Identifiable, Equatable {
         autoPlay = c.value(.autoPlay, d.autoPlay)
         autoPause = c.value(.autoPause, d.autoPause)
         autoRestart = c.value(.autoRestart, d.autoRestart)
+        destination = c.value(.destination, d.destination)
+        returnAfterEnd = c.value(.returnAfterEnd, d.returnAfterEnd)
         markIn = c.value(.markIn, d.markIn)
         markOut = c.value(.markOut, d.markOut)
         rate = c.value(.rate, d.rate)
@@ -691,6 +697,8 @@ class InputSource: ObservableObject, Identifiable {
     @Published var autoPlay: Bool
     @Published var autoPause: Bool
     @Published var autoRestart: Bool
+    @Published var destination: InputDestination
+    @Published var returnAfterEnd: Bool
     // Keep the high-frequency playhead clock out of InputSource.objectWillChange. The input
     // card observes InputSource for configuration and status; only transport controls observe this.
     let transport = InputTransportState()
@@ -919,6 +927,8 @@ class InputSource: ObservableObject, Identifiable {
         self.autoPlay = config.autoPlay
         self.autoPause = config.autoPause
         self.autoRestart = config.autoRestart
+        self.destination = config.destination
+        self.returnAfterEnd = config.returnAfterEnd
         self.adjust = config.adjust
         self.multiCorder = config.multiCorder
         self.collapsed = config.collapsed
@@ -1025,6 +1035,8 @@ class InputSource: ObservableObject, Identifiable {
         c.autoPlay = autoPlay
         c.autoPause = autoPause
         c.autoRestart = autoRestart
+        c.destination = destination
+        c.returnAfterEnd = returnAfterEnd
         c.adjust = adjust
         c.multiCorder = multiCorder
         c.collapsed = collapsed

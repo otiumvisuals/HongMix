@@ -155,6 +155,8 @@ final class SwitcherEngine {
     private(set) var me2: MEPanel?
     /// Master Overlays and Master FTB (above ME 1 and ME 2).
     private(set) var master = MasterPanel()
+    /// Inputs ME 2 has on air (for Auto Play / Auto Restart across MEs).
+    @ObservationIgnored private var me2Air: Set<UUID> = []
     /// AUTO/T-bar state lives in `TransitionUI` (observed by the transition panel only): a transition start
     /// or a T-bar drag used to rebuild every view that observes the engine (~0.3 s, monitors froze).
     private(set) var transitioning: Bool {
@@ -652,9 +654,19 @@ final class SwitcherEngine {
         return 0
     }
 
-    private func isLive(_ id: UUID) -> Bool {
-        id == programID || (0..<SwitcherEngine.overlayCount).contains { overlayOn[$0] && overlayIDs[$0] == id }
+    /// What is on air on any ME (main thread): ME 1 Program and overlays, ME 2 Program and overlays, Master Overlays.
+    private var airRoots: [UUID?] {
+        var r: [UUID?] = [programID]
+        for i in 0..<SwitcherEngine.overlayCount where overlayOn[i] { r.append(overlayIDs[i]) }
+        if let m = me2 {
+            r.append(m.programID)
+            for i in 0..<MEPanel.overlayCount where m.overlayOn[i] { r.append(m.overlayIDs[i]) }
+        }
+        for i in 0..<MasterState.overlayCount where master.overlayOn[i] { r.append(master.overlayIDs[i]) }
+        return r
     }
+
+    private func isLive(_ id: UUID) -> Bool { airRoots.contains(id) }
 
     /// Inputs shown through visible layers of `id` (recursively, cycle-safe, `id` itself excluded).
     /// Point every virtual input at its original (cheap: `link` returns at once when nothing changed).
@@ -705,8 +717,7 @@ final class SwitcherEngine {
     /// Live directly, or visible inside a layer of something that is live.
     private func isOnAir(_ id: UUID) -> Bool {
         if isLive(id) { return true }
-        var roots: [UUID?] = [programID]
-        for i in 0..<SwitcherEngine.overlayCount where overlayOn[i] { roots.append(overlayIDs[i]) }
+        let roots = airRoots
         return roots.contains { r in layerSources(of: r).contains { $0.id == id } }
     }
 
@@ -725,8 +736,7 @@ final class SwitcherEngine {
     /// layers of those, Output 2–4, MultiCorder ISO, monitor windows). Unused titles redraw tickers at 6 fps.
     private func syncTitleUse() {
         var used: Set<UUID> = []
-        var roots: [UUID?] = [programID, previewID]
-        for i in 0..<SwitcherEngine.overlayCount where overlayOn[i] { roots.append(overlayIDs[i]) }
+        var roots: [UUID?] = airRoots + [previewID, me2?.previewID]
         for r in roots {
             guard let r else { continue }
             used.insert(r)
@@ -751,9 +761,9 @@ final class SwitcherEngine {
 
     /// Main thread, every media tick: catches layers switched on or added while their parent is on air.
     private func syncOnAirLayers() {
-        var roots: [UUID?] = [programID]
-        for i in 0..<SwitcherEngine.overlayCount where overlayOn[i] { roots.append(overlayIDs[i]) }
+        var roots: [UUID?] = airRoots
         if transitioning || (tbar > 0.001 && tbar < 0.999) { roots.append(previewID) }
+        if me2?.transitioning == true { roots.append(me2?.previewID) }
         var now: Set<UUID> = []
         for r in roots { for c in layerSources(of: r) where !now.contains(c.id) {
             now.insert(c.id)
@@ -780,8 +790,7 @@ final class SwitcherEngine {
     @ObservationIgnored private var freezeFixes: [UUID: CFTimeInterval] = [:]
 
     private func onAirMedia() -> [InputSource] {
-        var roots: [UUID?] = [programID]
-        for i in 0..<SwitcherEngine.overlayCount where overlayOn[i] { roots.append(overlayIDs[i]) }
+        let roots = airRoots
         var seen: Set<UUID> = [], out: [InputSource] = []
         for r in roots {
             guard let i = input(withID: r) else { continue }
@@ -901,13 +910,18 @@ final class SwitcherEngine {
         if let t = input(withID: id) as? TitleInput { t.setOffAir(false) }
         withState { $0.mes[0].previewID = id }
         previewID = id
+        mirrorME2Preview()
         switchEvents.send()
     }
 
-    func cut() {
+    /// CUT on ME 1. `both`: CUT both (ME 2 too, whatever it was doing). With ME 2, the incoming input's
+    /// destination decides where it lands (an Only ME 2 input goes to ME 2 and ME 1 stays).
+    func cut(both: Bool = false) {
         let incoming = previewID
+        let r = both ? SwitchRoute.both(destination(of: incoming)) : route(incoming, from: .me1)
+        guard r.me1 else { me2Take(incoming, r, auto: nil); return }
         afterLayoutExit(to: incoming) { [weak self] in
-            self?.whenIncomingAudioIsReady(incoming) { [weak self] in self?.performCut(to: incoming) }
+            self?.whenIncomingAudioIsReady(incoming) { [weak self] in self?.performCut(to: incoming, route: r) }
         }
     }
 
@@ -955,7 +969,7 @@ final class SwitcherEngine {
         (input(withID: programID) as? MultiLayoutInput)?.restoreLive()
     }
 
-    private func performCut(to incoming: UUID?) {
+    private func performCut(to incoming: UUID?, route r: SwitchRoute) {
         var newPgm: UUID?, newPvw: UUID?
         withState { s in
             s.mes[0].previewID = incoming
@@ -970,16 +984,19 @@ final class SwitcherEngine {
         leftLive(old)
         transitioning = false
         tbar = 0
+        me2Along(r, incoming: incoming, auto: nil)
         switchEvents.send()
     }
 
     func cutDirect(_ id: UUID) {
+        let r = route(id, from: .me1)
+        guard r.me1 else { me2Take(id, r, auto: nil); return }
         afterLayoutExit(to: id) { [weak self] in
-            self?.whenIncomingAudioIsReady(id) { [weak self] in self?.performCutDirect(id) }
+            self?.whenIncomingAudioIsReady(id) { [weak self] in self?.performCutDirect(id, route: r) }
         }
     }
 
-    private func performCutDirect(_ id: UUID) {
+    private func performCutDirect(_ id: UUID, route r: SwitchRoute) {
         withState { $0.mes[0].cutDirect(id) }
         let old = programID
         programID = id
@@ -987,12 +1004,15 @@ final class SwitcherEngine {
         leftLive(old)
         transitioning = false
         tbar = 0
+        me2Along(r, incoming: id, auto: nil)
         switchEvents.send()
     }
 
-    func autoTransition(_ type: TransitionType, durationMs: Int) {
+    func autoTransition(_ type: TransitionType, durationMs: Int, both: Bool = false) {
         let d = max(0.05, Double(durationMs) / 1000)
         guard stingerActive == nil, let incoming = previewID else { return }
+        let r = both ? SwitchRoute.both(destination(of: incoming)) : route(incoming, from: .me1)
+        guard r.me1 else { me2Take(incoming, r, auto: (type, durationMs)); return }
         var alreadyTransitioning = false
         withState { alreadyTransitioning = $0.mes[0].transitionActive || $0.mes[0].stinger != nil }
         guard !alreadyTransitioning else { return }
@@ -1009,6 +1029,7 @@ final class SwitcherEngine {
             self.goLive(incoming)
             self.layoutAutoSeconds = nil
             self.transitioning = true
+            self.me2Along(r, incoming: incoming, auto: (type, durationMs))
         }
         }
     }
@@ -1031,6 +1052,11 @@ final class SwitcherEngine {
         var completed = false
         var began = false
         let type = transitionSlots[max(0, min(3, autoSlot))].type
+        if me2 != nil, destination(of: previewID) == .me2Only, v > 0.001 {
+            lastMessage = L("ME 2 전용 입력: T-bar로 ME 1에 올리지 않음")
+            tbar = 0
+            return
+        }
         withState { s in
             if v >= 0.999 {
                 if s.mes[0].manualT != nil {
@@ -1057,6 +1083,7 @@ final class SwitcherEngine {
             syncSwitchState()
             leftLive(old)
             tbar = 0
+            me2Along(route(programID, from: .me1), incoming: programID, auto: nil)
         }
         transitioning = v > 0.001 && v < 0.999
     }
@@ -1069,6 +1096,8 @@ final class SwitcherEngine {
             lastMessage = Lf("Stinger %@: 미디어 입력이 지정되지 않음", "\(slot)")
             return
         }
+        let r = route(previewID, from: .me1)
+        guard r.me1 else { me2Take(previewID, r, auto: nil); return }
         var ok = false
         withState { st in
             guard st.mes[0].stinger == nil, !st.mes[0].transitionActive else { return }
@@ -1085,6 +1114,7 @@ final class SwitcherEngine {
         s.playing = true
         stingerActive = slot
         transitioning = true
+        if r.me2, let p = me2 { me2Along(r, incoming: previewID, auto: (p.transition.type, p.transition.durationMs)) }
     }
 
     @ObservationIgnored private var stingerRestoreLoop: (UUID, Bool)?
@@ -1549,6 +1579,7 @@ final class SwitcherEngine {
         syncOnAirLayers()
         syncTitleUse()
         checkOnAirFreeze()
+        checkME2Return()
         for i in inputs where i.supportsTransport { i.pollPosition() }
         for case let f as FFmpegInput in inputs { f.pollNominalRate() }
         if let slot = stingerActive {
@@ -2007,10 +2038,28 @@ final class SwitcherEngine {
 
         composeLayers(ins, fmt: fmt)
         tickMarks.append(("state", CACurrentMediaTime()))
-        // 2. Program (Output 1)
+        // 2. Program (Output 1), and ME 2 in the same GPU pass when something shows it this frame
         let layers = meLayers(st.mes[0], master: st.master, find: find)
         let code = st.mes[0].transitionActive ? st.mes[0].transition.shaderCode : 0
-        let program = mixer?.render(layers: layers, t: t, transition: code, ftb: st.mes[0].ftb, masterFtb: st.master.ftb)
+        let liveOuts = outs.filter { $0.hasHandle }
+        var me2Job: MetalMixer.MixJob?
+        if st.mes.count > 1 {
+            let me2 = BusSource.me(2)
+            let neededBusSources = Set(liveOuts.filter { $0.routing.source == nil }.map { $0.routing.bus })
+                .compactMap { (2...4).contains($0) ? st.busSources[$0 - 2] : nil }
+            let shown = liveOuts.contains { $0.routing.source == me2 } || neededBusSources.contains(me2)
+                || st.fullscreenSource == me2 || st.displaySources.contains(me2)
+            if shown {
+                let m = st.mes[1]
+                me2Job = MetalMixer.MixJob(layers: meLayers(m, master: st.master, find: find), t: t2,
+                                           transition: m.transitionActive ? m.transition.shaderCode : 0,
+                                           ftb: m.ftb, masterFtb: st.master.ftb)
+            }
+        }
+        let programJob = MetalMixer.MixJob(layers: layers, t: t, transition: code, ftb: st.mes[0].ftb, masterFtb: st.master.ftb)
+        let mixed = mixer?.render(batch: me2Job.map { [programJob, $0] } ?? [programJob]) ?? []
+        let program = mixed.first ?? nil
+        let me2Frame = mixed.count > 1 ? mixed[1] : nil
         if let program = program {
             programSlot.store(program)
             busSlots[0].store(program)
@@ -2019,7 +2068,6 @@ final class SwitcherEngine {
 
         tickMarks.append(("program", CACurrentMediaTime()))
         // 3. Output 2–4 (only when something uses them)
-        let liveOuts = outs.filter { $0.hasHandle }
         // outputs with a directly chosen source don't need their bus rendered
         let neededBuses = Set(liveOuts.filter { $0.routing.source == nil }.map { $0.routing.bus })
         var busFrames: [Int: CVPixelBuffer] = [:]
@@ -2048,6 +2096,7 @@ final class SwitcherEngine {
             case .me(let n):
                 // ME 1 is the program; ME 2 is drawn only here, so only when something shows it
                 if n <= 1 { f = program }
+                else if n == 2, let pre = me2Frame { f = pre }
                 else if st.mes.indices.contains(n - 1) {
                     let m = st.mes[n - 1]
                     f = mixer?.render(layers: meLayers(m, master: st.master, find: find), t: t2,
@@ -2474,6 +2523,7 @@ extension SwitcherEngine {
             withState { $0.mes = [$0.mes[0]] }
             me2 = nil
         }
+        refreshME2Air()
         switchEvents.send()
     }
 
@@ -2493,6 +2543,7 @@ extension SwitcherEngine {
             s.mes = [s.mes[0], m]
         }
         me2 = p
+        refreshME2Air()
     }
 
     /// Project load: ME 2 and the Master Overlays come back with their inputs, overlays and FTB off.
@@ -2532,37 +2583,171 @@ extension SwitcherEngine {
         me2?.programID = pgm
         me2?.previewID = pvw
         me2?.transitioning = running
+        refreshME2Air()
+        mirrorME2Preview()
         switchEvents.send()
     }
 
+    func destination(of id: UUID?) -> InputDestination { input(withID: id)?.destination ?? .normal }
+
+    /// Where a switch of `id` on `side` lands. Without ME 2 everything stays on ME 1.
+    fileprivate func route(_ id: UUID?, from side: MESide) -> SwitchRoute {
+        guard let p = me2 else { return SwitchRoute(me1: side == .me1) }
+        return SwitchRoute.decide(destination(of: id), from: side, me2Follows: p.follow)
+    }
+
+    /// ME 2 comes along after ME 1 switched (same input, same transition), then follows or not.
+    fileprivate func me2Along(_ r: SwitchRoute, incoming: UUID?, auto: (TransitionType, Int)?) {
+        guard me2 != nil else { return }
+        if r.me2, let id = incoming {
+            if let a = auto { applyME2Preview(id); applyME2Auto(a.0, durationMs: a.1) } else { applyME2CutDirect(id) }
+        }
+        me2?.follow = r.me2FollowsAfter
+        mirrorME2Preview()
+    }
+
+    /// A switch that ME 1 does not take (Only ME 2 input, or refused): ME 2 alone.
+    fileprivate func me2Take(_ id: UUID?, _ r: SwitchRoute, auto: (TransitionType, Int)?) {
+        if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        guard me2 != nil, r.me2, let id else { return }
+        if let a = auto { applyME2Preview(id); applyME2Auto(a.0, durationMs: a.1) } else { applyME2CutDirect(id) }
+        me2?.follow = r.me2FollowsAfter
+        switchEvents.send()
+    }
+
+    /// While following, ME 2's Preview is ME 1's Preview (not an Only ME 1 input, not during a transition).
+    fileprivate func mirrorME2Preview() {
+        guard let p = me2, p.follow, !p.transitioning, p.previewID != previewID,
+              destination(of: previewID) != .me1Only else { return }
+        applyME2Preview(previewID)
+    }
+
+    /// Only ME 2 clip with "back after the end": when it ends on ME 2, ME 2 follows ME 1 again.
+    fileprivate func checkME2Return() {
+        guard let p = me2, !p.follow, !p.transitioning, let id = p.programID, let i = input(withID: id),
+              i.destination == .me2Only, i.returnAfterEnd, i.supportsTransport, !i.looping, i.duration > 0,
+              i.position >= i.duration - 0.15 else { return }
+        me2Follow()
+    }
+
+    /// "Follow ME 1": ME 2 takes ME 1's Program with its own AUTO and copies ME 1 from then on.
+    func me2Follow() {
+        guard let p = me2 else { return }
+        me2?.follow = true
+        if programID != p.programID, destination(of: programID) != .me1Only, let pgm = programID {
+            applyME2Preview(pgm)
+            applyME2Auto()
+        }
+        mirrorME2Preview()
+        switchEvents.send()
+    }
+
+    /// ME 2 on its own: it stops copying ME 1.
+    func me2Own() {
+        guard me2 != nil else { return }
+        me2?.follow = false
+        switchEvents.send()
+    }
+
+    // Operator actions on ME 2: they take ME 2 off "follow" (an input on Always both switches both MEs)
+
     func me2SetPreview(_ id: UUID?) {
+        guard me2 != nil else { return }
+        if route(id, from: .me2).refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        me2?.follow = false
+        applyME2Preview(id)
+    }
+
+    /// CUT on ME 2: Preview and Program swap at once.
+    func me2Cut() {
+        guard let p = me2 else { return }
+        let r = route(p.previewID, from: .me2)
+        if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        if r.me1, let id = p.previewID { setPreview(id); cut(both: true); return }
+        me2?.follow = false
+        applyME2Cut()
+    }
+
+    /// Puts `id` straight on ME 2's Program (Preview stays).
+    func me2CutDirect(_ id: UUID) {
+        guard me2 != nil else { return }
+        let r = route(id, from: .me2)
+        if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        if r.me1 { cutDirect(id); return }
+        me2?.follow = false
+        applyME2CutDirect(id)
+    }
+
+    /// AUTO on ME 2 with its own transition (or the one given).
+    func me2Auto(_ type: TransitionType? = nil, durationMs: Int? = nil) {
+        guard let p = me2, let id = p.previewID else { return }
+        let r = route(id, from: .me2)
+        if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        if r.me1 {
+            setPreview(id)
+            autoTransition(type ?? p.transition.type, durationMs: durationMs ?? p.transition.durationMs, both: true)
+            return
+        }
+        me2?.follow = false
+        applyME2Auto(type, durationMs: durationMs)
+    }
+
+    /// CUT both / AUTO both: ME 1's Preview on both MEs (an Only ME 1/2 input still stays off the other).
+    func cutBoth() { cut(both: true) }
+    func autoBoth() {
+        let slot = transitionSlots[max(0, min(3, autoSlot))]
+        autoTransition(slot.type, durationMs: slot.durationMs, both: true)
+    }
+
+    // ME 2 state changes without routing (used by the above and by "follow")
+
+    fileprivate func applyME2Preview(_ id: UUID?) {
         guard me2 != nil else { return }
         withState { $0.me2 { $0.previewID = id } }
         me2?.previewID = id
         switchEvents.send()
     }
 
-    /// CUT on ME 2: Preview and Program swap at once.
-    func me2Cut() {
+    fileprivate func applyME2Cut() {
         guard me2 != nil else { return }
         withState { $0.me2 { $0.cut() } }
         syncME2()
     }
 
-    /// Puts `id` straight on ME 2's Program (Preview stays).
-    func me2CutDirect(_ id: UUID) {
+    fileprivate func applyME2CutDirect(_ id: UUID) {
         guard me2 != nil else { return }
         withState { $0.me2 { $0.cutDirect(id) } }
         syncME2()
     }
 
-    /// AUTO on ME 2 with its own transition (or the one given).
-    func me2Auto(_ type: TransitionType? = nil, durationMs: Int? = nil) {
+    fileprivate func applyME2Auto(_ type: TransitionType? = nil, durationMs: Int? = nil) {
         guard let p = me2, p.previewID != nil else { return }
         let d = max(0.05, Double(durationMs ?? p.transition.durationMs) / 1000)
         var started = false
         withState { $0.me2 { started = $0.startAuto(type ?? p.transition.type, seconds: d, now: CACurrentMediaTime()) } }
-        if started { me2?.transitioning = true }
+        if started { me2?.transitioning = true; refreshME2Air() }
+    }
+
+    /// Media on ME 2: Auto Play when it goes on air there, Auto Restart / pause only when it is off every ME.
+    fileprivate func refreshME2Air() {
+        var now: Set<UUID> = []
+        if let m = me2 {
+            if let p = m.programID { now.insert(p) }
+            if m.transitioning, let v = m.previewID { now.insert(v) }
+            for i in 0..<MEPanel.overlayCount where m.overlayOn[i] { if let id = m.overlayIDs[i] { now.insert(id) } }
+        }
+        for id in now.subtracting(me2Air) {
+            guard let i = input(withID: id) else { continue }
+            if let t = i as? TitleInput { t.setOffAir(false) }
+            startTransportIfAuto(i)
+        }
+        let gone = me2Air.subtracting(now)
+        me2Air = now
+        for id in gone where !isOnAir(id) {
+            guard let i = input(withID: id), i.supportsTransport else { continue }
+            if i.autoRestart { i.restart() }
+            if i.autoPause { i.playing = false }
+        }
     }
 
     func setME2Transition(_ t: TransitionSlot) { me2?.transition = t }
@@ -2584,6 +2769,7 @@ extension SwitcherEngine {
         withState { $0.me2 { $0.overlayIn(c, id) } }
         me2?.overlayIDs[c] = id
         me2?.overlayOn[c] = true
+        refreshME2Air()
         switchEvents.send()
     }
 
@@ -2592,6 +2778,7 @@ extension SwitcherEngine {
         guard let p = me2, (0..<MEPanel.overlayCount).contains(c), p.overlayOn[c] else { return }
         withState { $0.me2 { $0.overlayOut(c) } }
         me2?.overlayOn[c] = false
+        refreshME2Air()
         switchEvents.send()
     }
 

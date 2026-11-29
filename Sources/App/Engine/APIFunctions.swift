@@ -1494,6 +1494,7 @@ enum APIProcessor {
                 x += "hmBusSends=\"\(i.busSends.sorted { $0.key < $1.key }.map { "\($0.key):\(Int(($0.value.level * 100).rounded()))\($0.value.followsFader ? "" : ":own")" }.joined(separator: ","))\" "
             }
             if i.audioFX.anyPlugin { x += "hmPlugins=\"\(i.audioFX.pluginList)\" " }
+            if i.destination != .normal { x += "hmDestination=\"\(i.destination.label)\" " }   // with ME 2: Both / ME1 / ME2
             x += "gainDb=\"\(i.gainDB)\" audioauto=\"\(tf(i.audioFollowsVideo))\" "
             if let f = i as? FFmpegInput, f.isList { x += "selectedIndex=\"\(f.playlistIndex + 1)\" " }
             if let s = i as? SlideDeckInput, s.count > 0 { x += "selectedIndex=\"\(s.currentIndex + 1)\" hmSlideCount=\"\(s.count)\" " }
