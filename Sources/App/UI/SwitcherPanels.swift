@@ -1367,15 +1367,44 @@ struct AudioMixerPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
+            if let module {
+                // module look, as Video Cue: icon + name, then ⋯ / open as window / hide
                 HStack(spacing: 6) {
-                    if module != nil {      // module look (as Video Cue)
-                        Image(systemName: ModuleKind.audioMixer.symbol)
-                            .font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary)
-                        Text(inputStripsCollapsed ? "Audio" : "Audio Mixer")
-                            .font(.system(size: 10, weight: .bold)).foregroundColor(.secondary)
-                            .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                    } else {
+                    Image(systemName: ModuleKind.audioMixer.symbol)
+                        .font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary)
+                    Text("Audio Mixer").font(.system(size: 10, weight: .bold)).foregroundColor(.secondary).lineLimit(1)
+                    Spacer(minLength: 4)
+                // the module controls, as on every module: ⋯ menu, open as window, hide
+                Menu {
+                    ForEach(Array(module.items().enumerated()), id: \.offset) { _, item in
+                        Button(item.title, action: item.action).disabled(!item.enabled)
+                    }
+                    if let onPopOut {
+                        Divider()
+                        Button(L("창으로 열기"), action: onPopOut)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: 11))
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(L("모듈 메뉴"))
+                if let onPopOut {
+                    Button(action: onPopOut) { Image(systemName: "macwindow").font(.system(size: 10, weight: .semibold)) }
+                        .buttonStyle(.borderless)
+                        .help(L("Audio Mixer를 별도 창으로 열기 (창을 닫으면 다시 여기로)"))
+                }
+                Button { module.engine.bottomLayout.remove(module.module.id) } label: {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                }
+                .buttonStyle(.borderless)
+                .help(L("오디오 믹서 숨기기"))
+                }
+                .padding(.horizontal, 8).frame(height: 26)
+                Divider().overlay(Color.black.opacity(0.35))
+            }
+            HStack(spacing: 6) {
+                if module == nil {
+                    HStack(spacing: 6) {
                         Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(Theme.accent)
@@ -1463,32 +1492,6 @@ struct AudioMixerPanel: View {
                 }
                 .buttonStyle(.plain)
                 .help(inputStripsCollapsed ? L("오디오 입력 채널 펼치기") : L("오디오 입력 채널 접기"))
-                if let module {
-                    // the module controls, as on every module: ⋯ menu, open as window, hide
-                    Menu {
-                        ForEach(Array(module.items().enumerated()), id: \.offset) { _, item in
-                            Button(item.title, action: item.action).disabled(!item.enabled)
-                        }
-                        if let onPopOut {
-                            Divider()
-                            Button(L("창으로 열기"), action: onPopOut)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle").font(.system(size: 11))
-                    }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help(L("모듈 메뉴"))
-                    if let onPopOut {
-                        Button(action: onPopOut) { Image(systemName: "macwindow").font(.system(size: 10, weight: .semibold)) }
-                            .buttonStyle(.borderless)
-                            .help(L("Audio Mixer를 별도 창으로 열기 (창을 닫으면 다시 여기로)"))
-                    }
-                    Button { module.engine.bottomLayout.remove(module.module.id) } label: {
-                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                    }
-                    .buttonStyle(.borderless)
-                    .help(L("오디오 믹서 숨기기"))
-                }
             }
             .padding(.horizontal, 8)
             .frame(height: module == nil ? 30 : 26)
