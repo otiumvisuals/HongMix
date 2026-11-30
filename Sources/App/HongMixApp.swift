@@ -26,7 +26,7 @@ struct HongMixApp: App {
     @AppStorage(AppSkin.defaultsKey) private var skin = AppSkin.current.rawValue
     @AppStorage(AppLook.key) private var hardware = true
     @AppStorage(AppLook.textureKey) private var metalTexture = false
-    @AppStorage(AppLook.tallyHeaderKey) private var tallyHeader = true
+    @AppStorage(AppLook.tallyHeaderKey) private var tallyHeader = false
     private var look: String { (hardware ? (metalTexture ? "hw-metal" : "hw") : "clean") + (tallyHeader ? "-tb" : "") }
 
     var body: some Scene {
@@ -150,6 +150,14 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1920, height: 1080)
+        .commandsRemoved()       // in the Tools menu instead of the Window menu
+        Window("ME 2", id: "me2") {
+            ME2Window()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1280, height: 820)
         .commandsRemoved()       // in the Tools menu instead of the Window menu
         Window("Video Call", id: "videocall") {
             GuestCallWindow()
@@ -463,6 +471,7 @@ private struct ToolsMenuItems: View {
         Button("Scopes") { openWindow(id: "scopes") }
         Button("PTZ") { openWindow(id: "ptz") }
         Button("MultiView") { openWindow(id: "multiview") }
+        Button("ME 2") { openWindow(id: "me2") }
         Divider()
         Button("Video Call") { openWindow(id: "videocall") }
         Button("Talent Cue") { openWindow(id: "talentcue") }

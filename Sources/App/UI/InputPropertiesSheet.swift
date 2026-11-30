@@ -138,6 +138,18 @@ struct InputPropertiesSheet: View {
                     Toggle(L("전환할 때 자동으로 처음부터"), isOn: $input.autoRestart)
                 }
             }
+            if engine.me2 != nil || input.destination != .normal {
+                Section(L("ME 대상 (ME 2)")) {
+                    Picker(L("이 입력이 갈 ME"), selection: $input.destination) {
+                        ForEach(InputDestination.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    if input.destination == .me2Only && input.supportsTransport {
+                        Toggle(L("끝나면 ME 2가 다시 ME 1을 따라가기"), isOn: $input.returnAfterEnd)
+                    }
+                    Text(L("ME 2 전용 입력은 ME 1에서 전환해도 ME 2에만 올라갑니다 (방송용 광고). ME 1 전용은 ME 2에 올라가지 않습니다."))
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
             Section("MultiCorder") {
                 Toggle(L("MultiCorder로 녹화 (입력별 ISO)"), isOn: $input.multiCorder)
             }

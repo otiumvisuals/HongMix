@@ -185,7 +185,7 @@ struct GrooveSlider: View {
 }
 
 /// Effect and length of the selected transition.
-private struct TransitionLength: View {
+struct TransitionLength: View {
     @Environment(SwitcherEngine.self) var engine
 
     var body: some View {
@@ -1116,7 +1116,7 @@ struct InputBox: View {
             .background(AppSkin.isMono ? Theme.panelDark : headerColor)
             .contentShape(Rectangle())
             .onTapGesture {
-                if (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
+                if NSApp.safeClickCount >= 2 {
                     sheet = doubleClickSheet
                 } else if input.collapsed || input.folded {
                     engine.setPreview(input.id)
@@ -1184,7 +1184,7 @@ struct InputBox: View {
             Color.clear.contentShape(Rectangle())
                 .onTapGesture {
                     engine.setPreview(input.id)
-                    if (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
+                    if NSApp.safeClickCount >= 2 {
                         sheet = doubleClickSheet
                     }
                 }
@@ -1330,6 +1330,7 @@ struct InputBox: View {
                                 OverlayChannelButton(channel: channel, active: onAir, linked: assigned, height: 16, fontSize: 8) {
                                     engine.toggleOverlay(channel, input.id)
                                 }
+                                .contextMenu { ME2TileOverlayMenu(input: input) }
                                 .help(Lf("Overlay %@ · %@", "\(channel)", onAir ? L("출력 중 · 클릭해 종료") : assigned ? L("지정됨 · 클릭해 출력") : L("이 입력을 지정하고 출력")))
                             }
                         }
@@ -1610,7 +1611,7 @@ enum PluginKind: String, CaseIterable, Identifiable {
 
 /// Settings of the plugins, one tab each (opened from a strip's plugin row).
 struct PluginEditor: View {
-    @State var kind: PluginKind
+    @ViewState var kind: PluginKind   // @State is a macro Command Line Tools builds cannot expand (ViewState.swift)
     @Binding var fx: AudioFX
 
     var body: some View {

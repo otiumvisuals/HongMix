@@ -1,4 +1,4 @@
-# HongMix 2.4.3 User Manual
+# HongMix 2.5.1 User Manual
 
 HongMix is a live production switcher for Apple Silicon Macs. Its layout, keyboard shortcuts and remote API follow vMix, so vMix operators, Bitfocus Companion and Stream Deck setups feel at home.
 
@@ -23,8 +23,9 @@ HongMix is a live production switcher for Apple Silicon Macs. Its layout, keyboa
 15. [Video Cue](#15-video-cue)
 16. [Video Call (guests through VDO.Ninja)](#16-video-call-guests-through-vdoninja)
 17. [MultiLayouts](#17-multilayouts)
-18. [Troubleshooting and FAQ](#18-troubleshooting-and-faq)
-19. [System requirements and credits](#19-system-requirements-and-credits)
+18. [ME 2 (second M/E)](#18-me-2-second-me)
+19. [Troubleshooting and FAQ](#19-troubleshooting-and-faq)
+20. [System requirements and credits](#20-system-requirements-and-credits)
 
 ---
 
@@ -34,13 +35,13 @@ Everything HongMix needs (FFmpeg, SRT, the NDI runtime and the Chromium web engi
 
 ### Option A: PKG installer (recommended)
 
-1. Double-click **HongMix-2.4.3.pkg**.
+1. Double-click **HongMix-2.5.1.pkg**.
 2. If macOS says the file is from an **unidentified developer**, right-click the file and choose **Open**, then **Open** again. (Alternatively: **System Settings › Privacy & Security**, then **Open Anyway**.)
 3. Click **Continue**, then **Install**. HongMix is installed in **Applications**.
 
 ### Option B: DMG
 
-1. Open **HongMix-2.4.3.dmg**.
+1. Open **HongMix-2.5.1.dmg**.
 2. Drag **HongMix** into the **Applications** folder.
 
 ### First launch
@@ -386,7 +387,7 @@ The grid icon opens the **Audio Bus Manager** (every input × every bus on one s
 
 ### Plugins (Noise reduction, Gate, EQ, Compressor)
 
-Every strip (inputs, buses and Master) has a plugin row under its name. **FX ▾** opens a dropdown to switch **Noise reduction**, **Gate**, **EQ** and **Compressor** on or off; the row then shows what is on (for example **EQ·COMP**, in blue). The slider button next to it opens the settings, one tab per plugin: Noise reduction amount (3–24 dB; it learns steady hiss, hum and fan noise by itself and adds no delay, voices and music pass; it learns best from a few seconds of noise only, and a note held for many seconds can slowly be taken for noise); Gate threshold; EQ low 100 Hz, mid 1 kHz, high 8 kHz (±15 dB); Compressor threshold and ratio. On a bus or Master the plugins work on that mix only, before its fader. API: `PluginOn` / `PluginOff` / `PluginOnOff` (Input=… Value=eq, or Value=A,comp / Master,gate), `SetPlugin` (Value=[bus,]denoise,amount,12 · eq,low,-3 · comp,threshold,-20 · comp,ratio,4 · gate,threshold,-50).
+Input strips offer **Noise reduction**, **Gate**, **EQ** and **Compressor** under **FX ▾**. Noise reduction (3–24 dB) learns steady hiss, hum and fan noise without adding delay; it is available on inputs only, never on a bus or Master. Bus and Master strips offer Gate, EQ and Compressor, applied to that mix before its fader. The slider button opens each plugin's settings. API: `PluginOn` / `PluginOff` / `PluginOnOff` (Input=… Value=denoise or eq, or Value=A,comp / Master,gate), `SetPlugin` (Value=denoise,amount,12 · [bus,]eq,low,-3 · comp,threshold,-20 · comp,ratio,4 · gate,threshold,-50).
 
 ### Own level per bus
 
@@ -449,7 +450,7 @@ Each output button in the bottom bar has two parts: the main part starts/stops i
 ### Recording (REC)
 
 1. Click the gear on **REC** to open **Recording Settings**.
-2. Choose the folder, container (MP4, MOV or MPEG-TS), codec (H.264, HEVC or ProRes 422) and bitrate. ProRes uses MOV.
+2. Choose the folder, container (MP4, MOV or MPEG-TS), codec (H.264, HEVC or ProRes 422), bitrate, recording resolution and optionally half frame rate. ProRes uses MOV.
 3. Optional: a new file every N minutes, **Backup recording (second disk)**, continue on another disk when the first is full, multitrack audio (buses as extra tracks).
 4. Click **REC** to start. The top bar shows the estimated recording time left.
 5. **Recording resolution** and **Recording frame rate**: record smaller than the project, for example 1080p from a 2160p project, or at half the frame rate (50p → 25p). Scaling happens on the GPU. Only sizes smaller than the project are offered.
@@ -477,6 +478,8 @@ A **Return feed** (Add Output › Return feed) sends the program back to the fie
 1. Click the gear on **EXTERNAL** to open **External Output Settings (NDI · DeckLink)**.
 2. Click **Add External Output** and choose NDI (program over the network) or DeckLink (SDI/HDMI on a Blackmagic card). **Fill & Key** is available for overlays.
 3. Click **EXTERNAL** to start.
+
+Each external, recording and stream output can use Program or a selected input as its source. Selected overlays can be left out per output. If a selected input is removed, the output safely returns to Program.
 
 ### DISPLAY (full screen and monitors)
 
@@ -519,6 +522,10 @@ For a moderator, copy the protected phone link shown in Talent Cue. It has its o
 - **Tools › Rundown / Cue Sheet**: the show's running order with actions per item; **NEXT** runs the next item.
 - **Tools › Save Snapshot**: saves the current Program as PNG.
 - **Scopes** (bottom bar): waveform, RGB parade, vectorscope and histogram. Use **+** to open another Scopes window, for example one per camera.
+
+Video Cue can create a key-protected phone link for a cue operator. The Audio Mixer can create a separate mixer link for a sound engineer. Both links work only while remote control is enabled; treat their keys like passwords.
+
+**Data sources:** add Excel, JSON, XML/RSS or text data, then bind title fields to a value or a table field. Refresh the source when the file or feed changes.
 
 ---
 
@@ -733,6 +740,8 @@ The HongMix functions below are not separate buttons in the Companion vMix modul
 ---
 
 ## 14. General settings
+
+Two new options are off by default: **Title-bar tally in the B&W skin** and **MultiLayout box audio**. Turn them on only when that workflow is required.
 
 ![Settings, General](images/en-14-general-settings.png)
 
@@ -967,7 +976,57 @@ Under the box settings: a **background** (colour, still or an input) behind the 
 
 ---
 
-## 18. Troubleshooting and FAQ
+## 18. ME 2 (second M/E)
+
+ME 2 is a second, simpler switcher next to the main one (ME 1). It has its own Preview and Program, four overlays, its own transition and FTB, and its own audio bus. Typical use: the hall screen shows ME 1 and the livestream shows ME 2, so commercials or a countdown go to only one of them.
+
+ME 2 is off by default and adds no load while it is off. Turn it on in **Settings › ME 2** or with **Turn ME 2 on** in the ME 2 window (**Tools › ME 2**).
+
+### The ME 2 window
+
+- **ME 2 Preview | controls | ME 2 Program.** CUT, AUTO (right-click: effect and length), Overlay 1–4, STINGER (right-click: the clip and cut point; by default ME 1's Stinger 1), FTB, and **CUT both / AUTO both**, **M1 / M2** (Master Overlays) and **M-FTB**.
+- **Follow ME 1 / Own.** While ME 2 follows, it copies every switch made on ME 1. Switching anything on ME 2 itself makes it **Own**; **Follow ME 1** brings it back (ME 2 then takes ME 1's Program with its own AUTO).
+- **Audio.** The bus (A–G) that carries ME 2's sound (audio follow video). Master keeps ME 1's sound, so use this bus for the stream's audio.
+- **MultiView 4 / 9 / 16.** ME 2's own grid of inputs. Click = ME 2 Preview, double-click = straight to ME 2 Program, right-click = which input the cell shows, put it on an ME 2 overlay or Master Overlay, or set its destination. Red = on ME 2's Program, green = ME 2's Preview. The layout is kept on this Mac.
+
+While ME 2 is on, a compact **ME 2 row** sits above the bottom bar of the main window: Follow / Own, ME 2 CUT / AUTO, CUT both / AUTO both, M1 / M2 / M-FTB and a key that opens the ME 2 window. Click the small picture box to show ME 2's Program there (while it shows, ME 2 keeps rendering).
+
+### Destination per input
+
+In **Input settings › General › Destination (ME 2)**:
+
+| Destination | What happens |
+|---|---|
+| Normal | Goes where you switch it; ME 2 comes along while it follows ME 1. |
+| Always both | Always on both MEs, for example an intro video, even while ME 2 is on its own. |
+| Only ME 1 | Never on ME 2 (for example a countdown for the hall). |
+| Only ME 2 | Never on ME 1: switched on ME 1 it goes to ME 2 only (commercials for the stream). With **When it ends, ME 2 follows ME 1 again** ME 2 returns to ME 1's picture when the clip ends. |
+
+A small label on the ME 2 MultiView cell shows a destination other than Normal.
+
+### Overlays and Master Overlays
+
+- **Overlay 1–4** are set up the same on both MEs: the input ME 1 puts on an overlay (with its effect and PIP position from Overlay Settings) becomes ME 2's input for that number too. On/off is per ME: turning it on in ME 1 leaves ME 2 off until you press ME 2's key. Right-click an ME 2 key to give ME 2 a different input; while that is on, ME 1 does not change it. ME 1's overlays 5–8 are not copied (ME 2 has four).
+- **Master Overlay 1–2** behave like normal overlays but go on and off on **both** MEs at once, above everything. Set their effect, length, auto close and PIP in **Tools › Overlay Settings…** (Master Overlay 1 / 2). Put an input on one with right-click on a tile's overlay number, or right-click M1 / M2.
+- **Master FTB** takes every ME and the Master Overlays to black. Each ME's own FTB only darkens that ME.
+
+### Where ME 2 can go
+
+Choose **ME 2** as the source of an output (Record, Stream, NDI…), of Output 2–4, of an output window or monitor, and as a MultiView cell (**ME 2 Program**). ME 2 is only rendered while something shows it.
+
+### Video Cue
+
+Each cue has **On GO, put the Video Cue input**: nowhere (as before), on Program, on ME 1 only, on ME 2 only, or on both MEs. An ME 2 cue goes to the stream only, and ME 2 follows ME 1 again when that cue ends (unless the next cue is also an ME 2 cue).
+
+### Shortcuts and Companion
+
+Shortcuts (**Settings › Shortcuts**) get an ME column (ME 1 / ME 2 / Both) while ME 2 is on. Companion's vMix module works as with vMix: choose **Mix 2** on a button for ME 2. See [FUNCTIONS.md](../FUNCTIONS.md) for the API (`Mix=1`, `CutBoth`, `ME2Follow`, `MasterOverlay1In` …).
+
+> Keep every Mac that opens the same project on the same HongMix version: a project with ME 2 as the source of Output 2–4 does not open in an older HongMix.
+
+---
+
+## 19. Troubleshooting and FAQ
 
 **HongMix won't open ("unidentified developer").**
 Right-click HongMix in Applications, choose **Open**, then **Open** ([chapter 1](#first-launch)).
@@ -1021,7 +1080,7 @@ Yes. Turn on **File frame-rate conform** in Settings › General › Playback.
 
 ---
 
-## 19. System requirements and credits
+## 20. System requirements and credits
 
 ### Requirements
 

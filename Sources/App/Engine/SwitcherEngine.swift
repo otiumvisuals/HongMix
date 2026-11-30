@@ -10,45 +10,6 @@ import Combine
 import Observation
 import IOKit
 
-/// Transition effects.
-enum TransitionType: String, Codable, CaseIterable, Identifiable {
-    case fade, merge, wipe, slide, fly, crossZoom, zoom, dip
-
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .fade: return "Fade"
-        case .merge: return "Merge"
-        case .wipe: return "Wipe"
-        case .slide: return "Slide"
-        case .fly: return "Fly"
-        case .crossZoom: return "CrossZoom"
-        case .zoom: return "Zoom"
-        case .dip: return "FadeToBlack"
-        }
-    }
-    var shaderCode: Int32 {
-        switch self {
-        case .fade: return 1
-        case .wipe: return 2
-        case .slide: return 3
-        case .dip: return 4
-        case .merge: return 5
-        case .fly: return 6
-        case .crossZoom: return 7
-        case .zoom: return 8
-        }
-    }
-    static func named(_ s: String) -> TransitionType? {
-        allCases.first { $0.label.caseInsensitiveCompare(s) == .orderedSame || $0.rawValue.caseInsensitiveCompare(s) == .orderedSame }
-    }
-}
-
-/// One of the four transition buttons (effect + duration).
-struct TransitionSlot: Codable, Equatable {
-    var type: TransitionType
-    var durationMs: Int
-}
 
 /// What an auxiliary output bus (Output 2–4) carries.
 enum BusSource: Codable, Equatable, Hashable {
@@ -62,6 +23,8 @@ enum BusSource: Codable, Equatable, Hashable {
     /// Program without some overlay channels (bit i = overlay i + 1 left off): a clean feed per output,
     /// e.g. the logo on the stream but no lower third on the hall screen. Rendered once per distinct mask.
     case programWithout(UInt8)
+    /// A mix/effects bank: ME 1 (= Program) or ME 2 (drawn only while something shows it).
+    case me(Int)
 
     /// Overlays left off this source (only Program can leave some off).
     var hiddenOverlays: UInt8 { if case .programWithout(let m) = self { return m }; return 0 }
@@ -84,15 +47,11 @@ enum BusSource: Codable, Equatable, Hashable {
         case .multiview, .multiviewID: return "MultiView"
         case .input: return L("입력")
         case .talent: return "Talent Display"
+        case .me(let n): return "ME \(n)"
         }
     }
 }
 
-/// Stinger transition: a media input (ideally with alpha) played over the cut.
-struct StingerConfig: Codable, Equatable {
-    var inputID: UUID?
-    var cutPointMs: Int = 500
-}
 
 struct MultiCorderSettings: Codable, Equatable {
     var folder: String = "~/Movies/HongMix/MultiCorder"
@@ -117,71 +76,22 @@ struct MultiCorderSettings: Codable, Equatable {
 }
 
 /// How an overlay channel animates in/out (Overlay settings window).
-enum OverlayEffect: String, Codable, CaseIterable, Identifiable {
-    case cut, fade, zoom, slide
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .cut: return "Cut"
-        case .fade: return "Fade"
-        case .zoom: return "Zoom"
-        case .slide: return "Slide"
-        }
-    }
-}
-
-struct OverlaySettings: Codable, Equatable {
-    var effect: OverlayEffect = .fade
-    var durationMs: Int = 500
-    var autoCloseSeconds: Double = 0    // 0 = stays until turned off
-    var pip = false                     // Picture-in-Picture (else full screen)
-    var pipX: Float = 0.9               // pan (-2…2)
-    var pipY: Float = 0.9
-    var pipZoom: Float = 0.33
-
-    init() {}
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = OverlaySettings()
-        effect = c.value(.effect, d.effect)
-        durationMs = c.value(.durationMs, d.durationMs)
-        autoCloseSeconds = c.value(.autoCloseSeconds, d.autoCloseSeconds)
-        pip = c.value(.pip, d.pip)
-        pipX = c.value(.pipX, d.pipX)
-        pipY = c.value(.pipY, d.pipY)
-        pipZoom = c.value(.pipZoom, d.pipZoom)
-    }
-}
-
-private struct OverlayState {
-    var id: UUID?
-    var target: Float = 0
-    var alpha: Float = 0
-}
-
-private struct StingerState {
-    var slot: Int
-    var id: UUID
-    var start: CFTimeInterval
-    var cutMs: Int
-    var cutDone = false
-}
 
 /// State shared between the UI (main thread) and the render thread. Guarded by `SwitcherEngine.stateLock`.
 private struct RenderState {
-    var programID: UUID?
-    var previewID: UUID?
-    var transition: TransitionType = .fade
-    var transitionActive = false
-    var transitionStart: CFTimeInterval = 0
-    var transitionDuration: Double = 1.0
-    var manualT: Float? = nil
-    var overlays = [OverlayState](repeating: OverlayState(), count: 8)
-    var overlaySettings = [OverlaySettings](repeating: OverlaySettings(), count: 8)
-    var ftbTarget: Float = 0
-    var ftb: Float = 0
-    var stinger: StingerState? = nil
+    /// Mix/effects banks; [0] = ME 1 (the main switcher), [1] = ME 2 when it is switched on.
+    var mes = [MEState()]
+    /// Master Overlays and Master FTB, above every ME.
+    var master = MasterState()
+    /// Bus (1…7 = A…G) that carries ME 2's audio follow video; nil = none.
+    var me2AudioBus: Int?
+    /// ME 2 monitors on screen (ME 2 window, main-window strip): ME 2 is drawn into `me2Slot` while > 0.
+    var me2Monitors = 0
+
+    func isOnAir(_ id: UUID) -> Bool { mes.contains { $0.isOnAir(id) } || master.isOnAir(id) }
+
+    /// Runs `body` on ME 2 when it exists.
+    mutating func me2(_ body: (inout MEState) -> Void) { if mes.count > 1 { body(&mes[1]) } }
     var busSources: [BusSource] = [.preview, .multiview, .clean]   // Output 2, 3, 4
     var fullscreenSource: BusSource? = nil                         // nil = fullscreen off
     /// Per-monitor display outputs (DisplayMap), slot index → source; nil = slot unused.
@@ -240,6 +150,12 @@ final class SwitcherEngine {
     private(set) var overlayIDs: [UUID?] = Array(repeating: nil, count: overlayCount)
     private(set) var overlayOn: [Bool] = Array(repeating: false, count: overlayCount)
     private(set) var ftbOn = false
+    /// ME 2 as the operator sees it; nil = no second ME (the switcher works as before).
+    private(set) var me2: MEPanel?
+    /// Master Overlays and Master FTB (above ME 1 and ME 2).
+    private(set) var master = MasterPanel()
+    /// Inputs ME 2 has on air (for Auto Play / Auto Restart across MEs).
+    @ObservationIgnored private var me2Air: Set<UUID> = []
     /// AUTO/T-bar state lives in `TransitionUI` (observed by the transition panel only): a transition start
     /// or a T-bar drag used to rebuild every view that observes the engine (~0.3 s, monitors froze).
     private(set) var transitioning: Bool {
@@ -296,7 +212,16 @@ final class SwitcherEngine {
     }
     var multiCorderSettings = MultiCorderSettings()
     var overlaySettings = [OverlaySettings](repeating: OverlaySettings(), count: overlayCount) {
-        didSet { withState { $0.overlaySettings = overlaySettings } }
+        didSet {
+            withState { $0.mes[0].overlaySettings = overlaySettings }
+            // ME 2 channels that still show ME 1's input follow its effect / PIP position too
+            if let p = me2 {
+                for c in 0..<MEPanel.overlayCount where p.overlayIDs[c] != nil && p.overlayIDs[c] == overlayIDs[c]
+                    && p.overlaySettings[c] != overlaySettings[c] {
+                    setME2OverlaySettings(c + 1, overlaySettings[c])
+                }
+            }
+        }
     }
     private(set) var multiCorderOn = false
     /// MultiViews render on every n-th frame (1 = full rate); raised automatically when rendering gets tight.
@@ -377,6 +302,8 @@ final class SwitcherEngine {
 
     let audioMixer = AudioMixer()
     let programSlot = VideoSlot()
+    /// ME 2's Program for its monitors; filled only while an ME 2 monitor is visible.
+    let me2Slot = VideoSlot()
     /// Preview composed like the program (input Position/crop applied) — what the Preview monitor shows.
     let previewSlot = VideoSlot()
     /// Render thread: true when `previewSlot` holds the composed preview (read by the monitor's display thread).
@@ -485,6 +412,8 @@ final class SwitcherEngine {
         GuestCallEngine.shared.inputs = { [weak self] in self?.inputs ?? [] }
         GuestCallEngine.shared.engine = self
         VideoCueEngine.outputs = { [weak self] in self?.inputs.filter { $0 is VideoCueInput }.map(\.id) ?? [] }
+        VideoCueEngine.cueStarted = { [weak self] cue in self?.videoCueStarted(cue) }
+        VideoCueEngine.cueEnded = { [weak self] cue, next in self?.videoCueEnded(cue, next: next) }
     }
 
     private func watch(_ id: UUID, _ publisher: ObservableObjectPublisher, output: Bool = false) {
@@ -652,10 +581,10 @@ final class SwitcherEngine {
         input.start()
         linkVirtualInputs()
         if programID == nil {
-            withState { $0.programID = input.id }
+            withState { $0.mes[0].programID = input.id }
             programID = input.id
         } else if previewID == nil {
-            withState { $0.previewID = input.id }
+            withState { $0.mes[0].previewID = input.id }
             previewID = input.id
         }
         switchEvents.send()
@@ -670,13 +599,13 @@ final class SwitcherEngine {
         stopISO(input.id)
         syncRenderLists()
         withState { s in
-            if s.programID == input.id { s.programID = nil }
-            if s.previewID == input.id { s.previewID = nil }
-            for i in 0..<s.overlays.count where s.overlays[i].id == input.id { s.overlays[i] = OverlayState() }
-            if s.stinger?.id == input.id { s.stinger = nil }
+            for k in s.mes.indices { s.mes[k].forget(input.id) }
+            s.master.forget(input.id)
             s.busSources = s.busSources.map { $0 == .input(input.id) ? .program : $0 }
         }
         busSources = busSources.map { $0 == .input(input.id) ? .program : $0 }
+        // an output that showed this input directly goes back to its bus (Program) instead of sending black
+        for o in outputs where o.config.source == .input(input.id) { o.config.source = nil }
         if programID == input.id { programID = nil }
         if previewID == input.id { previewID = nil }
         for i in 0..<overlayIDs.count where overlayIDs[i] == input.id {
@@ -684,6 +613,8 @@ final class SwitcherEngine {
             overlayOn[i] = false
         }
         for i in 0..<stingers.count where stingers[i].inputID == input.id { stingers[i].inputID = nil }
+        me2?.forget(input.id)
+        master.forget(input.id)
         switchEvents.send()
         DispatchQueue.global(qos: .userInitiated).async { input.stop() }
     }
@@ -737,9 +668,19 @@ final class SwitcherEngine {
         return 0
     }
 
-    private func isLive(_ id: UUID) -> Bool {
-        id == programID || (0..<SwitcherEngine.overlayCount).contains { overlayOn[$0] && overlayIDs[$0] == id }
+    /// What is on air on any ME (main thread): ME 1 Program and overlays, ME 2 Program and overlays, Master Overlays.
+    private var airRoots: [UUID?] {
+        var r: [UUID?] = [programID]
+        for i in 0..<SwitcherEngine.overlayCount where overlayOn[i] { r.append(overlayIDs[i]) }
+        if let m = me2 {
+            r.append(m.programID)
+            for i in 0..<MEPanel.overlayCount where m.overlayOn[i] { r.append(m.overlayIDs[i]) }
+        }
+        for i in 0..<MasterState.overlayCount where master.overlayOn[i] { r.append(master.overlayIDs[i]) }
+        return r
     }
+
+    private func isLive(_ id: UUID) -> Bool { airRoots.contains(id) }
 
     /// Inputs shown through visible layers of `id` (recursively, cycle-safe, `id` itself excluded).
     /// Point every virtual input at its original (cheap: `link` returns at once when nothing changed).
@@ -790,8 +731,7 @@ final class SwitcherEngine {
     /// Live directly, or visible inside a layer of something that is live.
     private func isOnAir(_ id: UUID) -> Bool {
         if isLive(id) { return true }
-        var roots: [UUID?] = [programID]
-        for i in 0..<SwitcherEngine.overlayCount where overlayOn[i] { roots.append(overlayIDs[i]) }
+        let roots = airRoots
         return roots.contains { r in layerSources(of: r).contains { $0.id == id } }
     }
 
@@ -810,8 +750,7 @@ final class SwitcherEngine {
     /// layers of those, Output 2–4, MultiCorder ISO, monitor windows). Unused titles redraw tickers at 6 fps.
     private func syncTitleUse() {
         var used: Set<UUID> = []
-        var roots: [UUID?] = [programID, previewID]
-        for i in 0..<SwitcherEngine.overlayCount where overlayOn[i] { roots.append(overlayIDs[i]) }
+        var roots: [UUID?] = airRoots + [previewID, me2?.previewID]
         for r in roots {
             guard let r else { continue }
             used.insert(r)
@@ -836,9 +775,9 @@ final class SwitcherEngine {
 
     /// Main thread, every media tick: catches layers switched on or added while their parent is on air.
     private func syncOnAirLayers() {
-        var roots: [UUID?] = [programID]
-        for i in 0..<SwitcherEngine.overlayCount where overlayOn[i] { roots.append(overlayIDs[i]) }
+        var roots: [UUID?] = airRoots
         if transitioning || (tbar > 0.001 && tbar < 0.999) { roots.append(previewID) }
+        if me2?.transitioning == true { roots.append(me2?.previewID) }
         var now: Set<UUID> = []
         for r in roots { for c in layerSources(of: r) where !now.contains(c.id) {
             now.insert(c.id)
@@ -865,8 +804,7 @@ final class SwitcherEngine {
     @ObservationIgnored private var freezeFixes: [UUID: CFTimeInterval] = [:]
 
     private func onAirMedia() -> [InputSource] {
-        var roots: [UUID?] = [programID]
-        for i in 0..<SwitcherEngine.overlayCount where overlayOn[i] { roots.append(overlayIDs[i]) }
+        let roots = airRoots
         var seen: Set<UUID> = [], out: [InputSource] = []
         for r in roots {
             guard let i = input(withID: r) else { continue }
@@ -984,15 +922,20 @@ final class SwitcherEngine {
 
     func setPreview(_ id: UUID?) {
         if let t = input(withID: id) as? TitleInput { t.setOffAir(false) }
-        withState { $0.previewID = id }
+        withState { $0.mes[0].previewID = id }
         previewID = id
+        mirrorME2Preview()
         switchEvents.send()
     }
 
-    func cut() {
+    /// CUT on ME 1. `both`: CUT both (ME 2 too, whatever it was doing). With ME 2, the incoming input's
+    /// destination decides where it lands (an Only ME 2 input goes to ME 2 and ME 1 stays).
+    func cut(both: Bool = false) {
         let incoming = previewID
+        let r = both ? SwitchRoute.both(destination(of: incoming)) : route(incoming, from: .me1)
+        guard r.me1 else { me2Take(incoming, r, auto: nil); return }
         afterLayoutExit(to: incoming) { [weak self] in
-            self?.whenIncomingAudioIsReady(incoming) { [weak self] in self?.performCut(to: incoming) }
+            self?.whenIncomingAudioIsReady(incoming) { [weak self] in self?.performCut(to: incoming, route: r) }
         }
     }
 
@@ -1040,16 +983,13 @@ final class SwitcherEngine {
         (input(withID: programID) as? MultiLayoutInput)?.restoreLive()
     }
 
-    private func performCut(to incoming: UUID?) {
+    private func performCut(to incoming: UUID?, route r: SwitchRoute) {
         var newPgm: UUID?, newPvw: UUID?
         withState { s in
-            s.transitionActive = false
-            s.manualT = nil
-            let old = s.programID
-            s.programID = incoming
-            s.previewID = old
-            newPgm = s.programID
-            newPvw = s.previewID
+            s.mes[0].previewID = incoming
+            s.mes[0].cut()
+            newPgm = s.mes[0].programID
+            newPvw = s.mes[0].previewID
         }
         let old = programID
         programID = newPgm
@@ -1058,54 +998,52 @@ final class SwitcherEngine {
         leftLive(old)
         transitioning = false
         tbar = 0
+        me2Along(r, incoming: incoming, auto: nil)
         switchEvents.send()
     }
 
     func cutDirect(_ id: UUID) {
+        let r = route(id, from: .me1)
+        guard r.me1 else { me2Take(id, r, auto: nil); return }
         afterLayoutExit(to: id) { [weak self] in
-            self?.whenIncomingAudioIsReady(id) { [weak self] in self?.performCutDirect(id) }
+            self?.whenIncomingAudioIsReady(id) { [weak self] in self?.performCutDirect(id, route: r) }
         }
     }
 
-    private func performCutDirect(_ id: UUID) {
-        withState { s in
-            s.transitionActive = false
-            s.manualT = nil
-            s.programID = id
-        }
+    private func performCutDirect(_ id: UUID, route r: SwitchRoute) {
+        withState { $0.mes[0].cutDirect(id) }
         let old = programID
         programID = id
         goLive(id)
         leftLive(old)
         transitioning = false
         tbar = 0
+        me2Along(r, incoming: id, auto: nil)
         switchEvents.send()
     }
 
-    func autoTransition(_ type: TransitionType, durationMs: Int) {
+    func autoTransition(_ type: TransitionType, durationMs: Int, both: Bool = false) {
         let d = max(0.05, Double(durationMs) / 1000)
         guard stingerActive == nil, let incoming = previewID else { return }
+        let r = both ? SwitchRoute.both(destination(of: incoming)) : route(incoming, from: .me1)
+        guard r.me1 else { me2Take(incoming, r, auto: (type, durationMs)); return }
         var alreadyTransitioning = false
-        withState { alreadyTransitioning = $0.transitionActive || $0.stinger != nil }
+        withState { alreadyTransitioning = $0.mes[0].transitionActive || $0.mes[0].stinger != nil }
         guard !alreadyTransitioning else { return }
         afterLayoutExit(to: incoming, seconds: d) { [weak self] in
         self?.whenIncomingAudioIsReady(incoming) { [weak self] in
             guard let self, self.previewID == incoming else { return }
             var started = false
             withState { s in
-                guard !s.transitionActive, s.stinger == nil, s.previewID == incoming else { return }
-                s.transition = type
-                s.transitionDuration = d
-                s.transitionStart = CACurrentMediaTime()
-                s.manualT = nil
-                s.transitionActive = true
-                started = true
+                guard s.mes[0].previewID == incoming else { return }
+                started = s.mes[0].startAuto(type, seconds: d, now: CACurrentMediaTime())
             }
             guard started else { return }
             self.layoutAutoSeconds = d          // a MultiLayout coming in moves with the transition
             self.goLive(incoming)
             self.layoutAutoSeconds = nil
             self.transitioning = true
+            self.me2Along(r, incoming: incoming, auto: (type, durationMs))
         }
         }
     }
@@ -1128,24 +1066,29 @@ final class SwitcherEngine {
         var completed = false
         var began = false
         let type = transitionSlots[max(0, min(3, autoSlot))].type
+        if me2 != nil, destination(of: previewID) == .me2Only, v > 0.001 {
+            lastMessage = L("ME 2 전용 입력: T-bar로 ME 1에 올리지 않음")
+            tbar = 0
+            return
+        }
         withState { s in
             if v >= 0.999 {
-                if s.manualT != nil {
-                    let old = s.programID
-                    s.programID = s.previewID
-                    s.previewID = old
+                if s.mes[0].manualT != nil {
+                    let old = s.mes[0].programID
+                    s.mes[0].programID = s.mes[0].previewID
+                    s.mes[0].previewID = old
                     completed = true
                 }
-                s.manualT = nil
-                s.transitionActive = false
+                s.mes[0].manualT = nil
+                s.mes[0].transitionActive = false
             } else if v <= 0.001 {
-                s.manualT = nil
-                s.transitionActive = false
+                s.mes[0].manualT = nil
+                s.mes[0].transitionActive = false
             } else {
-                began = s.manualT == nil
-                s.transition = type
-                s.manualT = v
-                s.transitionActive = true
+                began = s.mes[0].manualT == nil
+                s.mes[0].transition = type
+                s.mes[0].manualT = v
+                s.mes[0].transitionActive = true
             }
         }
         if began { goLive(previewID) }
@@ -1154,6 +1097,7 @@ final class SwitcherEngine {
             syncSwitchState()
             leftLive(old)
             tbar = 0
+            me2Along(route(programID, from: .me1), incoming: programID, auto: nil)
         }
         transitioning = v > 0.001 && v < 0.999
     }
@@ -1166,10 +1110,13 @@ final class SwitcherEngine {
             lastMessage = Lf("Stinger %@: 미디어 입력이 지정되지 않음", "\(slot)")
             return
         }
+        let r = route(previewID, from: .me1)
+        guard r.me1 else { me2Take(previewID, r, auto: nil); return }
+        if me2StingerRestoreLoop?.0 == sid { lastMessage = L("Stinger 입력이 ME 2에서 재생 중"); return }
         var ok = false
         withState { st in
-            guard st.stinger == nil, !st.transitionActive else { return }
-            st.stinger = StingerState(slot: 1, id: sid, start: CACurrentMediaTime(), cutMs: stingers[0].cutPointMs)
+            guard st.mes[0].stinger == nil, !st.mes[0].transitionActive else { return }
+            st.mes[0].stinger = StingerState(slot: 1, id: sid, start: CACurrentMediaTime(), cutMs: stingers[0].cutPointMs)
             ok = true
         }
         guard ok else { return }
@@ -1182,12 +1129,16 @@ final class SwitcherEngine {
         s.playing = true
         stingerActive = slot
         transitioning = true
+        if r.me2, let p = me2 { me2Along(r, incoming: previewID, auto: (p.transition.type, p.transition.durationMs)) }
     }
 
     @ObservationIgnored private var stingerRestoreLoop: (UUID, Bool)?
+    @ObservationIgnored fileprivate var me2StingerRestoreLoop: (UUID, Bool)?
+    @ObservationIgnored fileprivate var me2StingerStoppedAt: CFTimeInterval?
+    @ObservationIgnored fileprivate var me2StingerCutSynced = false
     @ObservationIgnored private var stingerStoppedAt: CFTimeInterval?
     private func finishStinger() {
-        withState { $0.stinger = nil }
+        withState { $0.mes[0].stinger = nil }
         stingerActive = nil
         transitioning = false
         if let (id, loop) = stingerRestoreLoop, let s = input(withID: id) {
@@ -1203,6 +1154,10 @@ final class SwitcherEngine {
     func toggleOverlay(_ channel: Int, _ id: UUID) {
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
+        // Only ME 2 input: the key toggles it on ME 2's overlay (it never goes on ME 1)
+        if let p = me2, destination(of: id) == .me2Only, c < MEPanel.overlayCount, p.overlayOn[c], p.overlayIDs[c] == id {
+            me2OverlayOut(channel); return
+        }
         if overlayOn[c] && overlayIDs[c] == id { overlayOut(channel) } else { overlayIn(channel, id) }
     }
 
@@ -1216,17 +1171,20 @@ final class SwitcherEngine {
     func overlayIn(_ channel: Int, _ id: UUID) {
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
-        let replaced = overlayOn[c] && overlayIDs[c] != id ? overlayIDs[c] : nil
-        withState { s in
-            if s.overlays[c].id != id { s.overlays[c].alpha = 0 }
-            s.overlays[c].id = id
-            s.overlays[c].target = 1
+        // Only ME 2 input (a commercial): an ME 1 overlay key puts it on ME 2's overlay only
+        if me2 != nil, destination(of: id) == .me2Only {
+            if channel <= MEPanel.overlayCount { me2OverlayIn(channel, id) }
+            else { lastMessage = L("ME 2 전용 입력: ME 1 오버레이에 올리지 않음") }
+            return
         }
+        let replaced = overlayOn[c] && overlayIDs[c] != id ? overlayIDs[c] : nil
+        withState { $0.mes[0].overlayIn(c, id) }
         overlayIDs[c] = id
         overlayOn[c] = true
         overlayOnSince[c] = CACurrentMediaTime()
         goLive(id, overlay: true)
         if let r = replaced { leftLive(r, overlay: true) }
+        me2MirrorOverlay(channel, id)
         switchEvents.send()
     }
 
@@ -1234,7 +1192,7 @@ final class SwitcherEngine {
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
         guard overlayOn[c] else { return }
-        withState { $0.overlays[c].target = 0 }
+        withState { $0.mes[0].overlayOut(c) }
         overlayOn[c] = false
         leftLive(overlayIDs[c], overlay: true)
         switchEvents.send()
@@ -1245,8 +1203,8 @@ final class SwitcherEngine {
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
         withState { s in
-            s.overlays[c].target = 0
-            s.overlays[c].alpha = 0
+            s.mes[0].overlays[c].target = 0
+            s.mes[0].overlays[c].alpha = 0
         }
         let was = overlayOn[c]
         overlayOn[c] = false
@@ -1265,17 +1223,14 @@ final class SwitcherEngine {
     func toggleFTB() {
         cancelLayoutExit()
         var on = false
-        withState { s in
-            s.ftbTarget = s.ftbTarget > 0 ? 0 : 1
-            on = s.ftbTarget > 0
-        }
+        withState { on = $0.mes[0].toggleFTB() }
         ftbOn = on
         switchEvents.send()
     }
 
     private func syncSwitchState() {
         stateLock.lock()
-        let p = rs.programID, v = rs.previewID
+        let p = rs.mes[0].programID, v = rs.mes[0].previewID
         stateLock.unlock()
         programID = p
         previewID = v
@@ -1299,6 +1254,15 @@ final class SwitcherEngine {
     func setBusSource(_ bus: Int, _ src: BusSource) {
         guard (2...4).contains(bus) else { return }
         busSources[bus - 2] = src
+    }
+
+    /// An ME 2 monitor appeared (true) or went away (false).
+    func setME2Monitored(_ on: Bool) {
+        // cleared under the lock, so the render thread can't store a frame after the last monitor went away
+        withState { s in
+            s.me2Monitors = max(0, s.me2Monitors + (on ? 1 : -1))
+            if s.me2Monitors == 0 { me2Slot.clear() }
+        }
     }
 
     func setFullscreenSource(_ src: BusSource?) {
@@ -1653,11 +1617,13 @@ final class SwitcherEngine {
         syncOnAirLayers()
         syncTitleUse()
         checkOnAirFreeze()
+        checkME2Return()
+        checkME2Stinger()
         for i in inputs where i.supportsTransport { i.pollPosition() }
         for case let f as FFmpegInput in inputs { f.pollNominalRate() }
         if let slot = stingerActive {
             stateLock.lock()
-            let st = rs.stinger
+            let st = rs.mes[0].stinger
             stateLock.unlock()
             if let st = st, let s = input(withID: st.id) {
                 let elapsed = CACurrentMediaTime() - st.start
@@ -1690,6 +1656,10 @@ final class SwitcherEngine {
             let ac = overlaySettings[c].autoCloseSeconds
             if ac > 0 && nowT - overlayOnSince[c] >= ac { overlayOut(c + 1) }
         }
+        for c in 0..<MasterState.overlayCount where master.overlayOn[c] {
+            let ac = master.overlaySettings[c].autoCloseSeconds
+            if ac > 0 && nowT - masterOnSince[c] >= ac { masterOverlayOut(c + 1) }
+        }
         // MultiCorder "New file every"
         if multiCorderOn && multiCorderSettings.splitMinutes > 0 &&
             nowT - multiCorderStarted >= Double(multiCorderSettings.splitMinutes) * 60 {
@@ -1710,6 +1680,7 @@ final class SwitcherEngine {
     }
     @ObservationIgnored private var programChangeHandled = false
     @ObservationIgnored private var overlayOnSince: [CFTimeInterval] = Array(repeating: 0, count: overlayCount)
+    @ObservationIgnored fileprivate var masterOnSince: [CFTimeInterval] = Array(repeating: 0, count: MasterState.overlayCount)
     @ObservationIgnored private var multiCorderStarted: CFTimeInterval = 0
 
     // MARK: Render loop (render thread)
@@ -2013,10 +1984,8 @@ final class SwitcherEngine {
     private func liveInputIDs(_ ins: [InputSource]) -> Set<UUID> {
         stateLock.lock()
         var ids: Set<UUID> = []
-        if let p = rs.programID { ids.insert(p) }
-        if let p = rs.previewID { ids.insert(p) }
-        for o in rs.overlays where o.alpha > 0 || o.target > 0 { if let id = o.id { ids.insert(id) } }
-        if let s = rs.stinger { ids.insert(s.id) }
+        for m in rs.mes { ids.formUnion(m.visibleIDs()) }
+        ids.formUnion(rs.master.visibleIDs())
         stateLock.unlock()
         for i in ins where ids.contains(i.id) {
             for l in i.layersSnapshot where l.visible { if let id = l.inputID { ids.insert(id) } }
@@ -2054,52 +2023,56 @@ final class SwitcherEngine {
                         rect: rect)
     }
 
+    /// Audio follow video weights for one ME plus the Master Overlays. A MultiLayout on air brings in the
+    /// sound of the inputs in its boxes (an input that was on Program keeps its audio when the switch goes to
+    /// a MultiLayout showing it); a virtual input brings in its original's audio (after the boxes: a box may
+    /// show one).
+    private func audioWeights(_ me: [UUID: Float], master: MasterState, ins: [InputSource]) -> [UUID: Float] {
+        var weights = me
+        for (id, w) in master.airWeights() { weights[id] = max(weights[id] ?? 0, w) }
+        for case let m as MultiLayoutInput in ins {
+            guard let w = weights[m.id], w > 0 else { continue }
+            for b in m.boxAudio { weights[b.input] = max(weights[b.input] ?? 0, w * b.amount) }
+        }
+        for case let v as VirtualInput in ins {
+            if let w = weights[v.id], w > 0, let o = v.originalID { weights[o] = max(weights[o] ?? 0, w) }
+        }
+        return weights
+    }
+
+    /// The GPU layers of one ME: [0] Program, [1] Preview while a transition runs, [2…9] overlays, [10] stinger.
+    private func meLayers(_ m: MEState, master: MasterState, find: (UUID?) -> InputSource?) -> [LayerInput] {
+        var layers = [LayerInput](repeating: LayerInput.empty, count: MetalMixer.layerCount)
+        layers[0] = layer(find(m.programID))
+        layers[1] = m.transitionActive ? layer(find(m.previewID)) : LayerInput.empty
+        for (i, o) in m.overlays.enumerated() where o.alpha > 0 {
+            layers[2 + i] = overlayLayer(find(o.id), alpha: o.alpha, settings: m.overlaySettings[i])
+        }
+        if let sg = m.stinger { layers[10] = layer(find(sg.id)) }
+        for (i, o) in master.overlays.enumerated() where o.alpha > 0 {
+            layers[11 + i] = overlayLayer(find(o.id), alpha: o.alpha, settings: master.overlaySettings[i])
+        }
+        return layers
+    }
+
     private func renderTick(_ tick: Int64) {
         let fmt = renderFormat
         let now = CACurrentMediaTime()
         // 1. Snapshot + advance animated state
         stateLock.lock()
-        var completed = false
-        var t: Float = 0
-        if rs.transitionActive {
-            if let m = rs.manualT {
-                t = m
-            } else {
-                t = Float((now - rs.transitionStart) / rs.transitionDuration)
-                if t >= 1 {
-                    let old = rs.programID
-                    rs.programID = rs.previewID
-                    rs.previewID = old
-                    rs.transitionActive = false
-                    completed = true
-                    t = 0
-                }
-            }
-        }
-        if var sg = rs.stinger, !sg.cutDone, (now - sg.start) * 1000 >= Double(sg.cutMs) {
-            let old = rs.programID
-            rs.programID = rs.previewID
-            rs.previewID = old
-            sg.cutDone = true
-            rs.stinger = sg
-        }
-        for i in 0..<rs.overlays.count {
-            let os = rs.overlaySettings[i]
-            let step: Float = (os.effect == .cut || os.durationMs <= 0) ? 1 : Float(fmt.frameDuration * 1000 / Double(os.durationMs))
-            var o = rs.overlays[i]
-            if o.alpha < o.target { o.alpha = min(o.target, o.alpha + step) }
-            if o.alpha > o.target { o.alpha = max(o.target, o.alpha - step) }
-            rs.overlays[i] = o
-        }
-        let ftbStep = Float(fmt.frameDuration / 1.0)
-        if rs.ftb < rs.ftbTarget { rs.ftb = min(rs.ftbTarget, rs.ftb + ftbStep) }
-        if rs.ftb > rs.ftbTarget { rs.ftb = max(rs.ftbTarget, rs.ftb - ftbStep) }
+        let (t, completed) = rs.mes[0].advance(now: now, frameDuration: fmt.frameDuration)
+        var t2: Float = 0, completed2 = false
+        if rs.mes.count > 1 { (t2, completed2) = rs.mes[1].advance(now: now, frameDuration: fmt.frameDuration) }
+        rs.master.advance(frameDuration: fmt.frameDuration)
         let st = rs
         let ins = renderInputs
         let outs = renderOutputs
         let isos = isoOutputs
         stateLock.unlock()
 
+        if completed2 {
+            DispatchQueue.main.async { self.syncME2() }
+        }
         if completed {
             DispatchQueue.main.async {
                 let old = self.programID
@@ -2114,28 +2087,47 @@ final class SwitcherEngine {
             guard let id = id else { return nil }
             return ins.first { $0.id == id }
         }
-        let pgm = find(st.programID)
-        let pvw = find(st.previewID)
+        let pgm = find(st.mes[0].programID)
+        let pvw = find(st.mes[0].previewID)
 
         // Track what the program renderer actually consumed. Input arrival statistics alone
         // cannot tell a fresh frame from a repeated stale frame during a presentation hitch.
         pgm?.video.markProgramFrameUse()
-        if st.transitionActive { pvw?.video.markProgramFrameUse() }
-        for overlay in st.overlays where overlay.alpha > 0 { find(overlay.id)?.video.markProgramFrameUse() }
-        if let stinger = st.stinger { find(stinger.id)?.video.markProgramFrameUse() }
+        if st.mes[0].transitionActive { pvw?.video.markProgramFrameUse() }
+        for overlay in st.mes[0].overlays where overlay.alpha > 0 { find(overlay.id)?.video.markProgramFrameUse() }
+        if let stinger = st.mes[0].stinger { find(stinger.id)?.video.markProgramFrameUse() }
 
         composeLayers(ins, fmt: fmt)
         tickMarks.append(("state", CACurrentMediaTime()))
-        // 2. Program (Output 1)
-        var layers = [LayerInput](repeating: LayerInput.empty, count: MetalMixer.layerCount)
-        layers[0] = layer(pgm)
-        layers[1] = st.transitionActive ? layer(pvw) : LayerInput.empty
-        for (i, o) in st.overlays.enumerated() where o.alpha > 0 {
-            layers[2 + i] = overlayLayer(find(o.id), alpha: o.alpha, settings: st.overlaySettings[i])
+        // 2. Program (Output 1), and ME 2 in the same GPU pass when something shows it this frame
+        let layers = meLayers(st.mes[0], master: st.master, find: find)
+        let code = st.mes[0].transitionActive ? st.mes[0].transition.shaderCode : 0
+        let liveOuts = outs.filter { $0.hasHandle }
+        var me2Job: MetalMixer.MixJob?
+        if st.mes.count > 1 {
+            let me2 = BusSource.me(2)
+            let neededBusSources = Set(liveOuts.filter { $0.routing.source == nil }.map { $0.routing.bus })
+                .compactMap { (2...4).contains($0) ? st.busSources[$0 - 2] : nil }
+            let shown = liveOuts.contains { $0.routing.source == me2 } || neededBusSources.contains(me2)
+                || st.fullscreenSource == me2 || st.displaySources.contains(me2) || st.me2Monitors > 0
+                || st.multiViews.contains { $0.resolvedSlots.contains(.me2) }
+            if shown {
+                let m = st.mes[1]
+                me2Job = MetalMixer.MixJob(layers: meLayers(m, master: st.master, find: find), t: t2,
+                                           transition: m.transitionActive ? m.transition.shaderCode : 0,
+                                           ftb: m.ftb, masterFtb: st.master.ftb)
+            }
         }
-        if let sg = st.stinger { layers[10] = layer(find(sg.id)) }
-        let code = st.transitionActive ? st.transition.shaderCode : 0
-        let program = mixer?.render(layers: layers, t: t, transition: code, ftb: st.ftb)
+        let programJob = MetalMixer.MixJob(layers: layers, t: t, transition: code, ftb: st.mes[0].ftb, masterFtb: st.master.ftb)
+        let mixed = mixer?.render(batch: me2Job.map { [programJob, $0] } ?? [programJob]) ?? []
+        let program = mixed.first ?? nil
+        let me2Frame = mixed.count > 1 ? mixed[1] : nil
+        if let f = me2Frame, st.me2Monitors > 0 {
+            // re-checked under the lock: the last ME 2 monitor may have closed (and cleared the slot) meanwhile
+            stateLock.lock()
+            if rs.me2Monitors > 0 { me2Slot.store(f) }
+            stateLock.unlock()
+        }
         if let program = program {
             programSlot.store(program)
             busSlots[0].store(program)
@@ -2144,7 +2136,6 @@ final class SwitcherEngine {
 
         tickMarks.append(("program", CACurrentMediaTime()))
         // 3. Output 2–4 (only when something uses them)
-        let liveOuts = outs.filter { $0.hasHandle }
         // outputs with a directly chosen source don't need their bus rendered
         let neededBuses = Set(liveOuts.filter { $0.routing.source == nil }.map { $0.routing.bus })
         var busFrames: [Int: CVPixelBuffer] = [:]
@@ -2164,12 +2155,26 @@ final class SwitcherEngine {
             case .programWithout(let m):
                 // Program with some overlay channels left off (stinger and transition kept)
                 var cl = layers
-                for i in 0..<8 where m & UInt8(1 << i) != 0 { cl[2 + i] = LayerInput.empty }
-                f = m == 0 ? program : mixer?.render(layers: cl, t: t, transition: code, ftb: st.ftb)
+                var hides = false     // a left-off overlay that is showing now: only then a composite of its own
+                for i in 0..<8 where m & UInt8(1 << i) != 0 {
+                    if cl[2 + i].buffer != nil { hides = true }
+                    cl[2 + i] = LayerInput.empty
+                }
+                f = (m == 0 || !hides) ? program : mixer?.render(layers: cl, t: t, transition: code, ftb: st.mes[0].ftb, masterFtb: st.master.ftb)
             case .overlaysAlpha, .overlaysAlphaStraight:
                 var al = layers
                 al[0] = LayerInput.empty; al[1] = LayerInput.empty; al[10] = LayerInput.empty   // A, B and the stinger (10)
-                f = mixer?.render(layers: al, t: 0, transition: 0, ftb: st.ftb, alphaOut: src == .overlaysAlpha ? 1 : 2)
+                f = mixer?.render(layers: al, t: 0, transition: 0, ftb: st.mes[0].ftb, masterFtb: st.master.ftb, alphaOut: src == .overlaysAlpha ? 1 : 2)
+            case .me(let n):
+                // ME 1 is the program; ME 2 is drawn only here, so only when something shows it
+                if n <= 1 { f = program }
+                else if n == 2, let pre = me2Frame { f = pre }
+                else if st.mes.indices.contains(n - 1) {
+                    let m = st.mes[n - 1]
+                    f = mixer?.render(layers: meLayers(m, master: st.master, find: find), t: t2,
+                                      transition: m.transitionActive ? m.transition.shaderCode : 0,
+                                      ftb: m.ftb, masterFtb: st.master.ftb)
+                }
             case .preview:
                 f = mixer?.renderTiles([fullTile(pvw, rect: full)])
             case .input(let id):
@@ -2186,7 +2191,7 @@ final class SwitcherEngine {
                 } else {
                     var mv = st.multiViews[0]
                     if case .multiviewID(let id) = src, let m = st.multiViews.first(where: { $0.id == id }) { mv = m }
-                    f = renderMultiView(mv, ins: ins, st: st, program: program, pvw: pvw, fmt: fmt)
+                    f = renderMultiView(mv, ins: ins, st: st, program: program, me2: me2Frame, pvw: pvw, fmt: fmt)
                     mvLastFrames[src] = f
                 }
             }
@@ -2233,31 +2238,16 @@ final class SwitcherEngine {
         // Tally (NDI sources)
         if tick % 5 == 0 {
             for i in ins {
-                let onOverlay = st.overlays.contains { $0.id == i.id && $0.alpha > 0 }
-                let onPgm = i.id == st.programID || (st.transitionActive && i.id == st.previewID) || onOverlay
-                i.setTally(program: onPgm, preview: i.id == st.previewID)
+                i.setTally(program: st.isOnAir(i.id), preview: st.mes.contains { $0.previewID == i.id })
             }
         }
 
         // 4. Audio
-        var weights: [UUID: Float] = [:]
-        if let a = st.programID { weights[a] = st.transitionActive ? (1 - t) : 1 }
-        if st.transitionActive, let b = st.previewID { weights[b] = max(weights[b] ?? 0, t) }
-        for o in st.overlays where o.alpha > 0 {
-            if let id = o.id { weights[id] = max(weights[id] ?? 0, o.alpha) }
-        }
-        if let sg = st.stinger { weights[sg.id] = 1 }
-        // A MultiLayout on air brings in the sound of the inputs in its boxes, so an input that was on
-        // Program keeps its audio when the switch goes to a MultiLayout showing it (before virtual inputs:
-        // a box may show one).
-        for case let m as MultiLayoutInput in ins {
-            guard let w = weights[m.id], w > 0 else { continue }
-            for b in m.boxAudio { weights[b.input] = max(weights[b.input] ?? 0, w * b.amount) }
-        }
-        // A virtual input has no sound of its own: on air, it brings in its original's audio
-        // (Audio Auto / follow video), as if the original were on air.
-        for case let v as VirtualInput in ins {
-            if let w = weights[v.id], w > 0, let o = v.originalID { weights[o] = max(weights[o] ?? 0, w) }
+        // Master: what ME 1 and the Master Overlays show. ME 2's bus (when chosen): what ME 2 shows.
+        let weights = audioWeights(st.mes[0].airWeights(t: t), master: st.master, ins: ins)
+        var me2Audio: (bus: Int, weights: [UUID: Float])?
+        if st.mes.count > 1, let b = st.me2AudioBus {
+            me2Audio = (b, audioWeights(st.mes[1].airWeights(t: t2), master: st.master, ins: ins))
         }
         audioAccumulator += AudioMixer.rate * fmt.fpsDen
         let frames = audioAccumulator / fmt.fpsNum
@@ -2266,7 +2256,7 @@ final class SwitcherEngine {
         let replayAudioIDs = ReplayEngine.shared.sourceAudioIDs
         let cueRings = ins.compactMap { i in (i as? VideoCueInput).map { (output: $0.id, ring: $0.audio) } }
         VideoCueEngine.shared.pumpAudio(into: cueRings, frames: frames)   // also with no output: the decks never back up
-        let n = audioMixer.mix(inputs: ins, weights: weights, frames: frames, isoIDs: Set(isos.keys).union(replayAudioIDs))
+        let n = audioMixer.mix(inputs: ins, weights: weights, me2: me2Audio, frames: frames, isoIDs: Set(isos.keys).union(replayAudioIDs))
         tickMarks.append(("audio", CACurrentMediaTime()))
         captions.feed(UnsafePointer(audioMixer.bus(captions.feedBus)), frames: n)
         // Instant replay: record the selected cameras (program format) + master audio, feed live angles
@@ -2278,9 +2268,13 @@ final class SwitcherEngine {
                 replayFrames[id]
             }
         }
-        if st.ftb > 0 {
-            let g = 1 - st.ftb
+        // fade to black also fades the sound: ME 2's bus with ME 2's FTB, the rest with ME 1's; Master FTB all
+        let me2FTB: Float = st.mes.count > 1 ? st.mes[1].ftb : 0
+        if st.mes[0].ftb > 0 || st.master.ftb > 0 || (me2Audio != nil && me2FTB > 0) {
             for b in 0..<AudioMixer.busCount {
+                let own = b == me2Audio?.bus ? me2FTB : st.mes[0].ftb
+                let g = (1 - own) * (1 - st.master.ftb)
+                if g == 1 { continue }
                 let p = audioMixer.bus(b)
                 for i in 0..<(n * 2) { p[i] *= g }
             }
@@ -2323,7 +2317,7 @@ final class SwitcherEngine {
     }
 
     private func renderMultiView(_ mv: MultiViewConfig, ins: [InputSource], st: RenderState, program: CVPixelBuffer?,
-                                 pvw: InputSource?, fmt: VideoFormat) -> CVPixelBuffer? {
+                                 me2: CVPixelBuffer?, pvw: InputSource?, fmt: VideoFormat) -> CVPixelBuffer? {
         let rects = mv.layout.rects(width: CGFloat(fmt.width), height: CGFloat(fmt.height))
         let green: (Float, Float, Float) = (0.16, 0.72, 0.24)
         let red: (Float, Float, Float) = (0.86, 0.16, 0.16)
@@ -2333,8 +2327,10 @@ final class SwitcherEngine {
         let targets = mv.cellTargets(inputIDs: ins.map(\.id))
         func tally(_ i: InputSource) -> (Float, Float, Float) {
             guard mv.showTally else { return gray }
-            let live = i.id == st.programID || st.overlays.contains { $0.id == i.id && $0.alpha > 0 }
-            return live ? red : (i.id == st.previewID ? green : gray)
+            // same as before ME 2: Program or a visible overlay (not the incoming input during a transition)
+            let live = st.mes.contains { $0.programID == i.id || $0.overlays.contains { $0.id == i.id && $0.alpha > 0 } }
+                || st.master.isOnAir(i.id)
+            return live ? red : (st.mes.contains { $0.previewID == i.id } ? green : gray)
         }
         let below = mv.showLabels && mv.labelsBelow
         let labelH = MultiViewConfig.labelBarHeight(frameHeight: CGFloat(fmt.height))
@@ -2359,6 +2355,9 @@ final class SwitcherEngine {
             case .talent:
                 t = TileSpec(buffer: TalentFrames.shared.latest, params: LayerParams(), rect: r)
                 t.borderColor = gray
+            case .me2:
+                t = TileSpec(buffer: st.mes.count > 1 ? me2 : nil, params: LayerParams(), rect: r)
+                t.borderColor = mv.showTally ? red : gray
             case .empty, .auto:   // .auto never comes out of cellTargets
                 t = TileSpec(buffer: nil, params: LayerParams(), rect: r)
                 t.borderColor = gray
@@ -2502,6 +2501,8 @@ final class SwitcherEngine {
         p.dataBindings = dataSources.bindings
         p.schedule = scheduler.actions
         p.rundown = rundown.items
+        p.me2 = me2
+        p.master = master
         return p
     }
 
@@ -2519,6 +2520,8 @@ final class SwitcherEngine {
         overlayIDs = Array(repeating: nil, count: SwitcherEngine.overlayCount)
         overlayOn = Array(repeating: false, count: SwitcherEngine.overlayCount)
         ftbOn = false
+        me2 = nil
+        master = MasterPanel()
         stingerActive = nil
         DispatchQueue.global(qos: .userInitiated).async { old.forEach { $0.stop() } }
         _ = setFormat(VideoFormat.preset(id: project.formatID))
@@ -2572,6 +2575,477 @@ final class SwitcherEngine {
         syncRenderLists()
         if let pi = project.programIndex, inputs.indices.contains(pi) { cutDirect(inputs[pi].id) }
         if let vi = project.previewIndex, inputs.indices.contains(vi) { setPreview(inputs[vi].id) }
+        restoreME2(project.me2, master: project.master)
+    }
+}
+
+// MARK: ME 2 and Master Overlays (main thread)
+
+extension SwitcherEngine {
+    /// Switches the second ME on (starting with ME 1's Program and Preview) or off.
+    func setME2Enabled(_ on: Bool) {
+        guard on != (me2 != nil) else { return }
+        if on {
+            var p = MEPanel()
+            p.programID = programID
+            p.previewID = previewID
+            // overlay 1–4 start set up like ME 1's (off)
+            for c in 0..<MEPanel.overlayCount where destination(of: overlayIDs[c]) != .me1Only {
+                p.overlayIDs[c] = overlayIDs[c]
+                p.overlaySettings[c] = overlaySettings[c]
+            }
+            installME2(p)
+        } else {
+            withState { s in s.mes = [s.mes[0]]; s.me2AudioBus = nil }
+            me2 = nil
+        }
+        refreshME2Air()
+        switchEvents.send()
+    }
+
+    private func installME2(_ p: MEPanel) {
+        withState { s in
+            var m = MEState()
+            m.programID = p.programID
+            m.previewID = p.previewID
+            for (i, o) in p.overlaySettings.prefix(MEPanel.overlayCount).enumerated() { m.overlaySettings[i] = o }
+            for (i, id) in p.overlayIDs.prefix(MEPanel.overlayCount).enumerated() {
+                m.overlays[i].id = id
+                m.overlays[i].target = p.overlayOn[i] ? 1 : 0
+                m.overlays[i].alpha = m.overlays[i].target
+            }
+            m.ftbTarget = p.ftbOn ? 1 : 0
+            m.ftb = m.ftbTarget
+            s.mes = [s.mes[0], m]
+            s.me2AudioBus = p.audioBus
+        }
+        me2 = p
+        refreshME2Air()
+    }
+
+    /// Project load: ME 2 and the Master Overlays come back with their inputs, overlays and FTB off.
+    fileprivate func restoreME2(_ saved: MEPanel?, master saved2: MasterPanel?) {
+        func known(_ id: UUID?) -> UUID? { id.flatMap { input(withID: $0) != nil ? $0 : nil } }
+        if var p = saved {
+            p.programID = known(p.programID)
+            p.previewID = known(p.previewID)
+            p.overlayIDs = p.overlayIDs.map(known)
+            p.overlayOn = p.overlayOn.map { _ in false }
+            p.ftbOn = false
+            p.transitioning = false
+            installME2(p)
+        }
+        if var m = saved2 {
+            m.overlayIDs = m.overlayIDs.map(known)
+            m.overlayOn = m.overlayOn.map { _ in false }
+            m.ftbOn = false
+            master = m
+            withState { s in
+                for i in 0..<MasterState.overlayCount where i < m.overlaySettings.count { s.master.overlaySettings[i] = m.overlaySettings[i] }
+                for i in 0..<MasterState.overlayCount where i < m.overlayIDs.count { s.master.overlays[i].id = m.overlayIDs[i] }
+            }
+        }
+    }
+
+    /// Copies ME 2's Program/Preview back from the render state (after a CUT or a finished transition).
+    func syncME2() {
+        guard me2 != nil else { return }
+        var pgm: UUID?, pvw: UUID?, running = false
+        withState { s in
+            guard s.mes.count > 1 else { return }
+            pgm = s.mes[1].programID
+            pvw = s.mes[1].previewID
+            running = s.mes[1].transitionActive || s.mes[1].stinger != nil
+        }
+        me2?.programID = pgm
+        me2?.previewID = pvw
+        me2?.transitioning = running
+        refreshME2Air()
+        mirrorME2Preview()
+        switchEvents.send()
+    }
+
+    func destination(of id: UUID?) -> InputDestination { input(withID: id)?.destination ?? .normal }
+
+    /// Where a switch of `id` on `side` lands. Without ME 2 everything stays on ME 1.
+    fileprivate func route(_ id: UUID?, from side: MESide) -> SwitchRoute {
+        guard let p = me2 else { return SwitchRoute(me1: side == .me1) }
+        return SwitchRoute.decide(destination(of: id), from: side, me2Follows: p.follow)
+    }
+
+    /// ME 2 comes along after ME 1 switched (same input, same transition), then follows or not.
+    fileprivate func me2Along(_ r: SwitchRoute, incoming: UUID?, auto: (TransitionType, Int)?) {
+        guard me2 != nil else { return }
+        if r.me2, let id = incoming {
+            if let a = auto { applyME2Preview(id); applyME2Auto(a.0, durationMs: a.1) } else { applyME2CutDirect(id) }
+        }
+        me2?.follow = r.me2FollowsAfter
+        mirrorME2Preview()
+    }
+
+    /// A switch that ME 1 does not take (Only ME 2 input, or refused): ME 2 alone.
+    fileprivate func me2Take(_ id: UUID?, _ r: SwitchRoute, auto: (TransitionType, Int)?) {
+        if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        guard me2 != nil, r.me2, let id else { return }
+        if let a = auto { applyME2Preview(id); applyME2Auto(a.0, durationMs: a.1) } else { applyME2CutDirect(id) }
+        me2?.follow = r.me2FollowsAfter
+        switchEvents.send()
+    }
+
+    /// While following, ME 2's Preview is ME 1's Preview (not an Only ME 1 input, not during a transition).
+    fileprivate func mirrorME2Preview() {
+        guard let p = me2, p.follow, !p.transitioning, p.previewID != previewID,
+              destination(of: previewID) != .me1Only else { return }
+        applyME2Preview(previewID)
+    }
+
+    /// Only ME 2 clip with "back after the end": when it ends on ME 2, ME 2 follows ME 1 again.
+    fileprivate func checkME2Return() {
+        guard let p = me2, !p.follow, !p.transitioning, let id = p.programID, let i = input(withID: id),
+              i.destination == .me2Only, i.returnAfterEnd, i.supportsTransport, !i.looping, i.duration > 0,
+              i.position >= i.duration - 0.15 else { return }
+        me2Follow()
+    }
+
+    /// Video Cue: GO on a cue with an ME puts the Video Cue input (the first one showing the cue) there.
+    /// The input takes the cue's destination, so later switches route it the same way.
+    fileprivate func videoCueStarted(_ cue: VideoCue) {
+        guard let d = InputDestination(rawValue: cue.me) else { return }
+        let vcs = inputs.filter { $0 is VideoCueInput }
+        guard let vc = vcs.first(where: { cue.shows(on: $0.id) }) ?? vcs.first else { return }
+        vc.destination = d
+        if d == .me2Only {
+            if me2 != nil, me2?.programID != vc.id { me2CutDirect(vc.id) }
+            return
+        }
+        let me2Done = me2 == nil || d != .both || me2?.programID == vc.id
+        if programID == vc.id && me2Done { return }
+        cutDirect(vc.id)
+    }
+
+    /// An "ME 2 only" cue ended: ME 2 follows ME 1 again (unless the next cue plays on ME 2 too).
+    fileprivate func videoCueEnded(_ cue: VideoCue, next: VideoCue?) {
+        guard cue.me == InputDestination.me2Only.rawValue, next?.me != cue.me, let p = me2, !p.follow,
+              input(withID: p.programID) is VideoCueInput else { return }
+        me2Follow()
+    }
+
+    /// "Follow ME 1": ME 2 takes ME 1's Program with its own AUTO and copies ME 1 from then on.
+    func me2Follow() {
+        guard let p = me2 else { return }
+        me2?.follow = true
+        if programID != p.programID, destination(of: programID) != .me1Only, let pgm = programID {
+            applyME2Preview(pgm)
+            applyME2Auto()
+        }
+        mirrorME2Preview()
+        switchEvents.send()
+    }
+
+    /// ME 2 on its own: it stops copying ME 1.
+    func me2Own() {
+        guard me2 != nil else { return }
+        me2?.follow = false
+        switchEvents.send()
+    }
+
+    // Operator actions on ME 2: they take ME 2 off "follow" (an input on Always both switches both MEs)
+
+    func me2SetPreview(_ id: UUID?) {
+        guard me2 != nil else { return }
+        if route(id, from: .me2).refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        me2?.follow = false
+        applyME2Preview(id)
+    }
+
+    /// CUT on ME 2: Preview and Program swap at once.
+    func me2Cut() {
+        guard let p = me2 else { return }
+        let r = route(p.previewID, from: .me2)
+        if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        if r.me1, let id = p.previewID { setPreview(id); cut(both: true); return }
+        me2?.follow = false
+        applyME2Cut()
+    }
+
+    /// Puts `id` straight on ME 2's Program (Preview stays).
+    func me2CutDirect(_ id: UUID) {
+        guard me2 != nil else { return }
+        let r = route(id, from: .me2)
+        if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        if r.me1 { cutDirect(id); return }
+        me2?.follow = false
+        applyME2CutDirect(id)
+    }
+
+    /// AUTO on ME 2 with its own transition (or the one given).
+    func me2Auto(_ type: TransitionType? = nil, durationMs: Int? = nil) {
+        guard let p = me2, let id = p.previewID else { return }
+        let r = route(id, from: .me2)
+        if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        if r.me1 {
+            setPreview(id)
+            autoTransition(type ?? p.transition.type, durationMs: durationMs ?? p.transition.durationMs, both: true)
+            return
+        }
+        me2?.follow = false
+        applyME2Auto(type, durationMs: durationMs)
+    }
+
+    /// The stinger ME 2 uses: its own, or ME 1's Stinger 1.
+    var me2StingerConfig: StingerConfig {
+        if let s = me2?.stinger, s.inputID != nil { return s }
+        return stingers[0]
+    }
+
+    /// STINGER on ME 2: its stinger clip plays over ME 2 and swaps Preview and Program at the cut point.
+    /// An Always both input runs ME 1's stinger (ME 2 comes along); the clip can't play on both MEs at once.
+    func me2Stinger() {
+        guard let p = me2 else { return }
+        let cfg = me2StingerConfig
+        guard let sid = cfg.inputID, let s = input(withID: sid), let pvw = p.previewID else {
+            lastMessage = L("ME 2 Stinger: 미디어 입력이 지정되지 않음"); return
+        }
+        let r = route(pvw, from: .me2)
+        if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        if r.me1 { setPreview(pvw); stinger(1); return }
+        if stingerActive != nil && stingers[0].inputID == sid { lastMessage = L("Stinger 입력이 ME 1에서 재생 중"); return }
+        // the stinger restarts and then stops its clip: never one the hall is watching on ME 1 / a Master Overlay
+        var onAirElsewhere = false
+        withState { onAirElsewhere = $0.mes[0].isOnAir(sid) || $0.master.isOnAir(sid) }
+        if onAirElsewhere { lastMessage = L("ME 2 Stinger: 이 클립은 ME 1에 나가는 중"); return }
+        var ok = false
+        withState { st in
+            st.me2 { m in
+                guard m.stinger == nil, !m.transitionActive else { return }
+                m.stinger = StingerState(slot: 1, id: sid, start: CACurrentMediaTime(), cutMs: cfg.cutPointMs)
+                ok = true
+            }
+        }
+        guard ok else { return }
+        me2?.follow = false
+        // played once, as on ME 1 (a looping clip would stay on top)
+        me2StingerRestoreLoop = (sid, s.looping)
+        if s.looping { s.looping = false }
+        s.video.clear()
+        s.restart()
+        s.playing = true
+        me2StingerCutSynced = false
+        me2StingerStoppedAt = nil
+        me2?.transitioning = true
+        switchEvents.send()
+    }
+
+    func setME2Stinger(_ c: StingerConfig) { me2?.stinger = c }
+
+    /// Main-thread tick: ME 2's Program follows the stinger's cut, and the stinger ends with its clip (as on ME 1).
+    fileprivate func checkME2Stinger() {
+        guard me2StingerRestoreLoop != nil else { return }
+        var st: StingerState?
+        withState { s in if s.mes.count > 1 { st = s.mes[1].stinger } }
+        guard let st, let s = input(withID: st.id) else { finishME2Stinger(); return }
+        let elapsed = CACurrentMediaTime() - st.start
+        if s.playing { me2StingerStoppedAt = nil } else if me2StingerStoppedAt == nil { me2StingerStoppedAt = CACurrentMediaTime() }
+        let atEnd = s.duration > 0 && s.position >= s.duration - 0.06
+        let stoppedLong = me2StingerStoppedAt.map { CACurrentMediaTime() - $0 > (s.duration > 0 ? 1.0 : 0.6) } ?? false
+        if st.cutDone && !me2StingerCutSynced { me2StingerCutSynced = true; syncME2() }
+        if (elapsed > 0.5 && (atEnd || stoppedLong)) || elapsed > 30 {
+            finishME2Stinger()
+            if !st.cutDone { applyME2Cut() }
+        }
+    }
+
+    fileprivate func finishME2Stinger() {
+        withState { $0.me2 { $0.stinger = nil } }
+        if let (id, loop) = me2StingerRestoreLoop, let s = input(withID: id) {
+            if s.supportsTransport && stingerActive == nil { s.playing = false }
+            if s.looping != loop { s.looping = loop }
+        }
+        me2StingerRestoreLoop = nil
+        me2StingerStoppedAt = nil
+        syncME2()
+    }
+
+    /// CUT both / AUTO both: ME 1's Preview on both MEs (an Only ME 1/2 input still stays off the other).
+    func cutBoth() { cut(both: true) }
+    func autoBoth() {
+        let slot = transitionSlots[max(0, min(3, autoSlot))]
+        autoTransition(slot.type, durationMs: slot.durationMs, both: true)
+    }
+
+    // ME 2 state changes without routing (used by the above and by "follow")
+
+    fileprivate func applyME2Preview(_ id: UUID?) {
+        guard me2 != nil else { return }
+        withState { $0.me2 { $0.previewID = id } }
+        me2?.previewID = id
+        switchEvents.send()
+    }
+
+    fileprivate func applyME2Cut() {
+        guard me2 != nil else { return }
+        withState { $0.me2 { $0.cut() } }
+        syncME2()
+    }
+
+    fileprivate func applyME2CutDirect(_ id: UUID) {
+        guard me2 != nil else { return }
+        withState { $0.me2 { $0.cutDirect(id) } }
+        syncME2()
+    }
+
+    fileprivate func applyME2Auto(_ type: TransitionType? = nil, durationMs: Int? = nil) {
+        guard let p = me2, p.previewID != nil else { return }
+        let d = max(0.05, Double(durationMs ?? p.transition.durationMs) / 1000)
+        var started = false
+        withState { $0.me2 { started = $0.startAuto(type ?? p.transition.type, seconds: d, now: CACurrentMediaTime()) } }
+        if started { me2?.transitioning = true; refreshME2Air() }
+    }
+
+    /// Media on ME 2: Auto Play when it goes on air there, Auto Restart / pause only when it is off every ME.
+    fileprivate func refreshME2Air() {
+        var now: Set<UUID> = []
+        if let m = me2 {
+            if let p = m.programID { now.insert(p) }
+            if m.transitioning, let v = m.previewID { now.insert(v) }
+            for i in 0..<MEPanel.overlayCount where m.overlayOn[i] { if let id = m.overlayIDs[i] { now.insert(id) } }
+        }
+        for id in now.subtracting(me2Air) {
+            guard let i = input(withID: id) else { continue }
+            if let t = i as? TitleInput { t.setOffAir(false) }
+            startTransportIfAuto(i)
+        }
+        let gone = me2Air.subtracting(now)
+        me2Air = now
+        for id in gone where !isOnAir(id) {
+            guard let i = input(withID: id), i.supportsTransport else { continue }
+            if i.autoRestart { i.restart() }
+            if i.autoPause { i.playing = false }
+        }
+    }
+
+    func setME2Transition(_ t: TransitionSlot) { me2?.transition = t }
+
+    /// Bus (1…7 = A…G) for ME 2's audio follow video; nil = none (ME 2 has no sound of its own).
+    func setME2AudioBus(_ bus: Int?) {
+        guard me2 != nil else { return }
+        let b = bus.flatMap { (1..<AudioMixer.busCount).contains($0) ? $0 : nil }
+        me2?.audioBus = b
+        withState { $0.me2AudioBus = b }
+    }
+    func setME2Name(_ name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if !n.isEmpty { me2?.name = n }
+    }
+
+    func setME2OverlaySettings(_ channel: Int, _ o: OverlaySettings) {
+        let c = channel - 1
+        guard me2 != nil, (0..<MEPanel.overlayCount).contains(c) else { return }
+        me2?.overlaySettings[c] = o
+        withState { $0.me2 { $0.overlaySettings[c] = o } }
+    }
+
+    /// Overlay 1–4 are set up the same on both MEs: the input ME 1 puts on a channel (and its effect / PIP)
+    /// becomes ME 2's input for that channel too, but on/off stays per ME — ME 2's key turns it on there.
+    /// Not while ME 2 shows something else on that channel, and never for an Only ME 1 input.
+    /// (Master Overlays are the ones that go on and off on both MEs.)
+    fileprivate func me2MirrorOverlay(_ channel: Int, _ id: UUID) {
+        let c = channel - 1
+        guard let p = me2, (0..<MEPanel.overlayCount).contains(c), !p.overlayOn[c],
+              destination(of: id) != .me1Only else { return }
+        setME2OverlaySettings(channel, overlaySettings[c])
+        me2?.overlayIDs[c] = id
+        withState { $0.me2 { $0.overlays[c].id = id } }
+    }
+
+    func me2OverlayIn(_ channel: Int, _ id: UUID) {
+        let c = channel - 1
+        guard me2 != nil, (0..<MEPanel.overlayCount).contains(c), input(withID: id) != nil else { return }
+        withState { $0.me2 { $0.overlayIn(c, id) } }
+        me2?.overlayIDs[c] = id
+        me2?.overlayOn[c] = true
+        refreshME2Air()
+        switchEvents.send()
+    }
+
+    func me2OverlayOut(_ channel: Int) {
+        let c = channel - 1
+        guard let p = me2, (0..<MEPanel.overlayCount).contains(c), p.overlayOn[c] else { return }
+        withState { $0.me2 { $0.overlayOut(c) } }
+        me2?.overlayOn[c] = false
+        refreshME2Air()
+        switchEvents.send()
+    }
+
+    /// Overlay button on ME 2: on with `id` (or the channel's last input), off when it already shows it.
+    func me2ToggleOverlay(_ channel: Int, _ id: UUID?) {
+        let c = channel - 1
+        guard let p = me2, (0..<MEPanel.overlayCount).contains(c) else { return }
+        let target = id ?? p.overlayIDs[c]
+        if p.overlayOn[c] && (id == nil || p.overlayIDs[c] == id) { me2OverlayOut(channel) }
+        else if let t = target, input(withID: t) != nil { me2OverlayIn(channel, t) }
+    }
+
+    func me2ToggleFTB() {
+        guard me2 != nil else { return }
+        var on = false
+        withState { $0.me2 { on = $0.toggleFTB() } }
+        me2?.ftbOn = on
+        switchEvents.send()
+    }
+
+    // Master Overlays (1-based) and Master FTB
+
+    func masterOverlayIn(_ channel: Int, _ id: UUID) {
+        let c = channel - 1
+        guard (0..<MasterState.overlayCount).contains(c), input(withID: id) != nil else { return }
+        let replaced = master.overlayOn[c] && master.overlayIDs[c] != id ? master.overlayIDs[c] : nil
+        withState { s in
+            if s.master.overlays[c].id != id { s.master.overlays[c].alpha = 0 }
+            s.master.overlays[c].id = id
+            s.master.overlays[c].target = 1
+        }
+        master.overlayIDs[c] = id
+        master.overlayOn[c] = true
+        masterOnSince[c] = CACurrentMediaTime()
+        goLive(id, overlay: true)
+        if let r = replaced { leftLive(r, overlay: true) }
+        switchEvents.send()
+    }
+
+    func masterOverlayOut(_ channel: Int) {
+        let c = channel - 1
+        guard (0..<MasterState.overlayCount).contains(c), master.overlayOn[c] else { return }
+        withState { $0.master.overlays[c].target = 0 }
+        master.overlayOn[c] = false
+        leftLive(master.overlayIDs[c], overlay: true)
+        switchEvents.send()
+    }
+
+    /// Master Overlay button: on with `id` (or the channel's last input), off when it already shows it.
+    func toggleMasterOverlay(_ channel: Int, _ id: UUID?) {
+        let c = channel - 1
+        guard (0..<MasterState.overlayCount).contains(c) else { return }
+        let target = id ?? master.overlayIDs[c]
+        if master.overlayOn[c] && (id == nil || master.overlayIDs[c] == id) { masterOverlayOut(channel) }
+        else if let t = target, input(withID: t) != nil { masterOverlayIn(channel, t) }
+    }
+
+    func setMasterOverlaySettings(_ channel: Int, _ o: OverlaySettings) {
+        let c = channel - 1
+        guard (0..<MasterState.overlayCount).contains(c) else { return }
+        master.overlaySettings[c] = o
+        withState { $0.master.overlaySettings[c] = o }
+    }
+
+    func toggleMasterFTB() {
+        var on = false
+        withState { s in
+            s.master.ftbTarget = s.master.ftbTarget > 0 ? 0 : 1
+            on = s.master.ftbTarget > 0
+        }
+        master.ftbOn = on
+        switchEvents.send()
     }
 }
 
@@ -2598,6 +3072,8 @@ struct ProjectFile: Codable {
     var replay: ReplaySettings? = nil
     var videoCue: VideoCueList? = nil
     var guestRoom: GuestRoom? = nil
+    var me2: MEPanel? = nil
+    var master: MasterPanel? = nil
 
     static var autosaveURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!

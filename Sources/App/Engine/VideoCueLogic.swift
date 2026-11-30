@@ -31,6 +31,10 @@ struct VideoCue: Codable, Identifiable, Equatable {
     var goOnAir = false
     /// When the Video Cue input leaves Program while this cue plays: stop it, so the next cue is ready.
     var nextOnLeave = false
+    /// ME 2: where GO puts the Video Cue input — "" = nowhere (as before), else an InputDestination raw value
+    /// ("normal" = Program on ME 1, ME 2 along while it follows; "me1Only"; "me2Only" = stream only, ME 2
+    /// follows ME 1 again when the cue ends; "both").
+    var me = ""
 
     func shows(on output: UUID) -> Bool { !hiddenOn.contains(output) }
 
@@ -41,7 +45,7 @@ struct VideoCue: Codable, Identifiable, Equatable {
 
     private enum K: String, CodingKey { case id, path, name, kind, inPoint, outPoint, fadeIn, fadeOut, endAction, stillSeconds,
                                         fit, zoom, panX, panY, cropL, cropT, cropR, cropB, hiddenOn,
-                                        goOnAir, nextOnLeave }
+                                        goOnAir, nextOnLeave, me }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
@@ -66,6 +70,7 @@ struct VideoCue: Codable, Identifiable, Equatable {
         hiddenOn = (try? c.decode([UUID].self, forKey: .hiddenOn)) ?? []
         goOnAir = (try? c.decode(Bool.self, forKey: .goOnAir)) ?? false
         nextOnLeave = (try? c.decode(Bool.self, forKey: .nextOnLeave)) ?? false
+        me = (try? c.decode(String.self, forKey: .me)) ?? ""
     }
 
     /// Show a still for `s` seconds; a set time with "hold last frame" makes no sense, so that end becomes "to black".

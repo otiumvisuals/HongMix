@@ -190,7 +190,7 @@ struct DisplaySettingsPanel: View {
     @ObservedObject private var windows = OutputWindows.shared
 
     private var sources: [BusSource] {
-        [.program, .clean, .preview] + engine.multiViewSources + [.talent] + engine.inputs.map { .input($0.id) }
+        [.program, .clean, .preview] + (engine.me2 != nil ? [.me(2)] : []) + engine.multiViewSources + [.talent] + engine.inputs.map { .input($0.id) }
     }
 
     private func sourceTitle(_ src: BusSource) -> String {

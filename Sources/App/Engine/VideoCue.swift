@@ -300,10 +300,25 @@ final class VideoCueEngine: ObservableObject {
         }
     }
 
+    /// ME 2: a cue with an ME went on air / ended (set by SwitcherEngine; main thread).
+    static var cueStarted: (VideoCue) -> Void = { _ in }
+    static var cueEnded: (_ ended: VideoCue, _ next: VideoCue?) -> Void = { _, _ in }
+
+    private func liveCue() -> VideoCue? {
+        guard let d = live, let c = deckCue[d], list.cues.indices.contains(c) else { return nil }
+        return list.cues[c]
+    }
+
     private func publish() {
+        let before = liveCue()
         if selected != machine.selected { selected = machine.selected }
         if live != machine.live { live = machine.live }
         if deckCue != machine.deckCue { deckCue = machine.deckCue }
+        let now = liveCue()
+        if now?.id != before?.id {
+            if let b = before, !b.me.isEmpty { VideoCueEngine.cueEnded(b, now) }
+            if let n = now, !n.me.isEmpty { VideoCueEngine.cueStarted(n) }
+        }
     }
 
     // MARK: Render thread
