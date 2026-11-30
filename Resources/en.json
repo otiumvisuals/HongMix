@@ -872,6 +872,7 @@
  "마지막 행 다음에 첫 행으로 (끄면 마지막 행에서 멈춤)": "After the last row, back to the first (off: stop on the last row)",
  "예: 이름: {0}": "e.g. Name: {0}",
  "{0} = 이 열의 값, {열 이름} = 같은 행의 다른 열. 비우면 값 그대로": "{0} = this column's value, {column name} = another column of the same row. Empty = the value as is",
+ "녹화 중지": "Stop recording",
  "빠른 메시지 (Enter = 표시)": "Quick message (Enter = show)",
  "먼저 Add Input → Title → 스코어보드를 추가하세요.": "First add Add Input → Title → Scoreboard.",
  "스코어보드 타이틀을 고르세요.": "Choose a scoreboard title.",
