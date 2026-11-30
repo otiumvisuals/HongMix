@@ -38,7 +38,7 @@ private struct ME2Header: View {
     @Environment(SwitcherEngine.self) var engine
     let panel: MEPanel
     @AppStorage(ME2MultiView.sizeKey) private var cells = 9
-    @State private var name = ""
+    @ViewState private var name = ""
 
     var body: some View {
         HStack(spacing: 10) {
@@ -437,7 +437,7 @@ struct ME2Strip: View {
 /// Settings › ME 2: switch the second ME on or off, and its name, audio bus and transition.
 struct ME2Settings: View {
     @Environment(SwitcherEngine.self) var engine
-    @State private var name = ""
+    @ViewState private var name = ""
 
     var body: some View {
         Form {
