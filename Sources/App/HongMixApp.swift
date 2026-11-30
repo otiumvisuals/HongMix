@@ -72,6 +72,7 @@ struct HongMixApp: App {
                 Menu(L("모듈")) { ModuleMenuItems(engine: engine) }
             }
             CommandGroup(after: .appInfo) {
+                Button(L("Audio Unit 플러그인") + "…") { AUPluginManagerWindow.show() }
                 Button(L("시작 전 점검…")) { StartupCheckWindow.show(engine: engine) }
             }
             CommandMenu("Tools") { ToolsMenuItems() }
