@@ -183,5 +183,19 @@ do {
     check(x.me1 && x.me2 && x.me2FollowsAfter, "CUT both with a Normal input: both, ME 2 follows")
 }
 
+// MEPanel from a project saved before the ME 2 stinger existed: still opens, stinger = ME 1's
+do {
+    let old = #"{"name":"Stream","programID":"6B1C4A5E-2D7F-4E61-9C3A-48F1D2B7A901","overlayIDs":[null,null,null,null],"overlayOn":[false,true,false,false],"overlaySettings":[],"ftbOn":false,"transition":{"type":"merge","durationMs":800},"follow":false,"transitioning":true,"audioBus":2}"#
+    let p = try? JSONDecoder().decode(MEPanel.self, from: old.data(using: .utf8)!)
+    check(p != nil, "old ME 2 panel (no stinger) decodes")
+    check(p?.name == "Stream" && p?.follow == false && p?.audioBus == 2 && p?.transition.type == .merge, "old ME 2 panel keeps its fields")
+    check(p?.overlayOn == [false, true, false, false] && p?.overlaySettings.count == MEPanel.overlayCount, "old ME 2 panel: overlays, settings filled up to 4")
+    check(p?.stinger.inputID == nil && p?.transitioning == false, "old ME 2 panel: no own stinger, not transitioning after opening")
+    var n = MEPanel()
+    n.stinger = StingerConfig(inputID: UUID(), cutPointMs: 1200)
+    let back = try? JSONDecoder().decode(MEPanel.self, from: JSONEncoder().encode(n))
+    check(back?.stinger == n.stinger, "ME 2 stinger survives save / open")
+}
+
 if failures > 0 { print("mixeffects: \(failures) failed"); exit(1) }
 print("mixeffects: all checks passed")

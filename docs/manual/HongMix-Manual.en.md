@@ -984,7 +984,7 @@ ME 2 is off by default and adds no load while it is off. Turn it on in **Setting
 
 ### The ME 2 window
 
-- **ME 2 Preview | controls | ME 2 Program.** CUT, AUTO (right-click: effect and length), Overlay 1–4, FTB, and **CUT both / AUTO both**, **M1 / M2** (Master Overlays) and **M-FTB**.
+- **ME 2 Preview | controls | ME 2 Program.** CUT, AUTO (right-click: effect and length), Overlay 1–4, STINGER (right-click: the clip and cut point; by default ME 1's Stinger 1), FTB, and **CUT both / AUTO both**, **M1 / M2** (Master Overlays) and **M-FTB**.
 - **Follow ME 1 / Own.** While ME 2 follows, it copies every switch made on ME 1. Switching anything on ME 2 itself makes it **Own**; **Follow ME 1** brings it back (ME 2 then takes ME 1's Program with its own AUTO).
 - **Audio.** The bus (A–G) that carries ME 2's sound (audio follow video). Master keeps ME 1's sound, so use this bus for the stream's audio.
 - **MultiView 4 / 9 / 16.** ME 2's own grid of inputs. Click = ME 2 Preview, double-click = straight to ME 2 Program, right-click = which input the cell shows, put it on an ME 2 overlay or Master Overlay, or set its destination. Red = on ME 2's Program, green = ME 2's Preview. The layout is kept on this Mac.

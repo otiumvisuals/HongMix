@@ -48,6 +48,14 @@ enum MixEffectsAPI {
             guard e.me2 != nil else { return done(me2Off) }
             if let i = input { e.setPreview(i.id) }
             e.autoBoth(); return done()
+        case "setme2stinger":   // Value=input (number / name) [,cut point ms], or None = ME 1's Stinger 1
+            guard e.me2 != nil else { return done(me2Off) }
+            let parts = value.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
+            if parts.first?.lowercased() == "none" || parts.isEmpty { e.setME2Stinger(StingerConfig()); return done() }
+            guard let i = APIProcessor.resolveInput(parts[0], e) ?? input else { return done("Input not found") }
+            let cut = parts.count > 1 ? Int(parts[1]) : nil
+            e.setME2Stinger(StingerConfig(inputID: i.id, cutPointMs: cut ?? e.me2?.stinger.cutPointMs ?? 500))
+            return done()
         case "setinputdestination":   // Input=…, Value=Normal|Both|ME1|ME2
             guard let i = input else { return done("Input not found") }
             guard let d = InputDestination.named(value) else { return done("Value=Normal|Both|ME1|ME2") }
@@ -99,7 +107,13 @@ enum MixEffectsAPI {
             }
             return nil
         }
-        if fn.hasPrefix("stinger") { return "ME 2 has no stinger" }
+        if fn.hasPrefix("stinger") {
+            guard fn == "stinger1" else { return "ME 2 has Stinger1 only" }
+            if let i = input { e.me2SetPreview(i.id) }
+            guard e.me2?.previewID != nil else { return "ME 2 has no Preview" }
+            e.me2Stinger()
+            return nil
+        }
         // Transition1…4 (Companion's Transition action): ME 1's effect and duration on that button, run on ME 2
         if fn.hasPrefix("transition"), let n = Int(fn.dropFirst("transition".count)), (1...4).contains(n) {
             if let i = input { e.me2SetPreview(i.id) }
@@ -155,7 +169,9 @@ enum MixEffectsAPI {
             x += "<mix number=\"2\"><preview>\(pvw)</preview><active>\(pgm)</active></mix>"
             x += "<hmME number=\"2\" name=\"\(esc(m.name))\" follow=\"\(tf(m.follow))\" transitioning=\"\(tf(m.transitioning))\""
             let bus = m.audioBus.map { AudioBus.all[$0] } ?? ""
-            x += " fadeToBlack=\"\(tf(m.ftbOn))\" effect=\"\(m.transition.type.label)\" duration=\"\(m.transition.durationMs)\" audioBus=\"\(bus)\">"
+            let sg = e.me2StingerConfig
+            x += " fadeToBlack=\"\(tf(m.ftbOn))\" effect=\"\(m.transition.type.label)\" duration=\"\(m.transition.durationMs)\" audioBus=\"\(bus)\""
+            x += " stingerInput=\"\(e.number(ofID: sg.inputID))\" stingerCut=\"\(sg.cutPointMs)\" stingerOwn=\"\(tf(m.stinger.inputID != nil))\">"
             for c in 0..<MEPanel.overlayCount { x += overlay(c, m.overlayOn[c] ? m.overlayIDs[c] : nil, e) }
             x += "</hmME>"
         }

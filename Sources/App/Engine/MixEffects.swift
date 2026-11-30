@@ -103,6 +103,12 @@ struct OverlayState {
     }
 }
 
+/// Stinger transition: a media input (ideally with alpha) played over the cut.
+struct StingerConfig: Codable, Equatable {
+    var inputID: UUID?
+    var cutPointMs: Int = 500
+}
+
 struct StingerState {
     var slot: Int
     var id: UUID
@@ -288,10 +294,13 @@ struct MEPanel: Codable, Equatable {
     var transitioning = false
     /// Bus (1…7 = A…G) that carries ME 2's audio follow video; nil = none.
     var audioBus: Int?
+    /// ME 2's stinger (media input + cut point); no input = ME 1's Stinger 1.
+    var stinger = StingerConfig()
 
     mutating func forget(_ id: UUID) {
         if programID == id { programID = nil }
         if previewID == id { previewID = nil }
+        if stinger.inputID == id { stinger.inputID = nil }
         for i in 0..<overlayIDs.count where overlayIDs[i] == id { overlayIDs[i] = nil; overlayOn[i] = false }
     }
 }
@@ -367,5 +376,34 @@ struct SwitchRoute: Equatable {
         case .me2Only: return SwitchRoute(me1: false, me2: true, me2FollowsAfter: false)
         default: return SwitchRoute(me1: true, me2: true, me2FollowsAfter: true)
         }
+    }
+}
+
+extension MEPanel {
+    enum CodingKeys: String, CodingKey {
+        case name, programID, previewID, overlayIDs, overlayOn, overlaySettings, ftbOn, transition, follow, transitioning,
+             audioBus, stinger
+    }
+
+    /// Every field optional: a project saved by an older build (without a newer field) still opens.
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? name
+        programID = try c.decodeIfPresent(UUID.self, forKey: .programID)
+        previewID = try c.decodeIfPresent(UUID.self, forKey: .previewID)
+        func fixed<T>(_ a: [T]?, _ fallback: [T]) -> [T] {
+            guard let a else { return fallback }
+            return Array((a + fallback).prefix(MEPanel.overlayCount))
+        }
+        overlayIDs = fixed(try c.decodeIfPresent([UUID?].self, forKey: .overlayIDs), overlayIDs)
+        overlayOn = fixed(try c.decodeIfPresent([Bool].self, forKey: .overlayOn), overlayOn)
+        overlaySettings = fixed(try c.decodeIfPresent([OverlaySettings].self, forKey: .overlaySettings), overlaySettings)
+        ftbOn = try c.decodeIfPresent(Bool.self, forKey: .ftbOn) ?? false
+        transition = try c.decodeIfPresent(TransitionSlot.self, forKey: .transition) ?? transition
+        follow = try c.decodeIfPresent(Bool.self, forKey: .follow) ?? true
+        transitioning = false
+        audioBus = try c.decodeIfPresent(Int.self, forKey: .audioBus)
+        stinger = try c.decodeIfPresent(StingerConfig.self, forKey: .stinger) ?? StingerConfig()
     }
 }

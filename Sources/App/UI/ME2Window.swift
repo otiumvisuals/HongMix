@@ -163,8 +163,14 @@ private struct ME2Controls: View {
                     } assign: { id in engine.me2OverlayIn(ch, id) }
                 }
             }
-            FlatButton(title: "FTB", active: panel.ftbOn, height: 26, fontSize: 12, weight: .bold) { engine.me2ToggleFTB() }
-                .help(L("ME 2만 Fade To Black"))
+            HStack(spacing: 4) {
+                FlatButton(title: "STINGER", height: 26, fontSize: 11, weight: .bold) { engine.me2Stinger() }
+                    .contextMenu { ME2StingerMenu(own: panel.stinger) }
+                    .help(engine.input(withID: engine.me2StingerConfig.inputID).map {
+                        Lf("ME 2 Stinger: %@ · 우클릭: 클립과 컷 지점", $0.name) } ?? L("ME 2 Stinger · 우클릭: 클립 지정"))
+                FlatButton(title: "FTB", active: panel.ftbOn, height: 26, fontSize: 12, weight: .bold) { engine.me2ToggleFTB() }
+                    .help(L("ME 2만 Fade To Black"))
+            }
             Divider()
             Text(L("두 ME 모두")).font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
             HStack(spacing: 4) {
@@ -191,6 +197,30 @@ private struct ME2TransitionMenu: View {
         ForEach([250, 500, 1000, 1500, 2000, 3000], id: \.self) { ms in
             Button((ms == slot.durationMs ? "✓ " : "") + TransitionLength.seconds(ms)) {
                 engine.setME2Transition(TransitionSlot(type: slot.type, durationMs: ms))
+            }
+        }
+    }
+}
+
+/// Right-click on ME 2's STINGER: the clip (or ME 1's Stinger 1) and the cut point.
+private struct ME2StingerMenu: View {
+    @Environment(SwitcherEngine.self) var engine
+    let own: StingerConfig
+
+    var body: some View {
+        Button((own.inputID == nil ? "✓ " : "") + L("ME 1과 같게 (Stinger 1)")) { engine.setME2Stinger(StingerConfig()) }
+        Divider()
+        ForEach(engine.inputs.filter { $0.kind == .media }) { i in
+            Button((own.inputID == i.id ? "✓ " : "") + "\(engine.number(of: i)). \(i.name)") {
+                engine.setME2Stinger(StingerConfig(inputID: i.id, cutPointMs: own.cutPointMs))
+            }
+        }
+        if own.inputID != nil {
+            Divider()
+            ForEach([250, 500, 750, 1000, 1500, 2000], id: \.self) { ms in
+                Button((own.cutPointMs == ms ? "✓ " : "") + Lf("컷 지점 %@ ms", "\(ms)")) {
+                    engine.setME2Stinger(StingerConfig(inputID: own.inputID, cutPointMs: ms))
+                }
             }
         }
     }
@@ -463,6 +493,24 @@ struct ME2Settings: View {
                 Stepper(Lf("길이: %@", TransitionLength.seconds(p.transition.durationMs)),
                         value: Binding(get: { p.transition.durationMs }, set: { engine.setME2Transition(TransitionSlot(type: p.transition.type, durationMs: $0)) }),
                         in: 100...10000, step: 100)
+            }
+            if let p = engine.me2 {
+                Section("Stinger") {
+                    Picker(L("ME 2 Stinger 입력"), selection: Binding(get: { p.stinger.inputID },
+                                                                    set: { engine.setME2Stinger(StingerConfig(inputID: $0, cutPointMs: p.stinger.cutPointMs)) })) {
+                        Text(L("ME 1과 같게 (Stinger 1)")).tag(UUID?.none)
+                        ForEach(engine.inputs.filter { $0.kind == .media }) { i in
+                            Text("\(engine.number(of: i)). \(i.name)").tag(UUID?.some(i.id))
+                        }
+                    }
+                    if p.stinger.inputID != nil {
+                        NumberField("Cut Point", value: Binding(get: { p.stinger.cutPointMs },
+                                                                set: { engine.setME2Stinger(StingerConfig(inputID: p.stinger.inputID, cutPointMs: $0)) }),
+                                    in: 0...10000, unit: "ms", step: 50)
+                    }
+                    Text(L("ME 2의 STINGER 버튼(ME 2 창)이나 Stinger1 Mix=1로 실행합니다. 같은 클립을 두 ME에서 동시에 재생할 수는 없습니다."))
+                        .font(.caption).foregroundColor(.secondary)
+                }
             }
             Section("Master") {
                 Text(L("Master Overlay 1·2는 두 ME 모두 위에, Master FTB는 모든 것을 검게 합니다. 메인 창 아래 ME 2 줄이나 ME 2 창에서 조작합니다 (우클릭 = 입력 지정)."))

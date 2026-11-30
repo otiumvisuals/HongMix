@@ -52,11 +52,6 @@ enum BusSource: Codable, Equatable, Hashable {
     }
 }
 
-/// Stinger transition: a media input (ideally with alpha) played over the cut.
-struct StingerConfig: Codable, Equatable {
-    var inputID: UUID?
-    var cutPointMs: Int = 500
-}
 
 struct MultiCorderSettings: Codable, Equatable {
     var folder: String = "~/Movies/HongMix/MultiCorder"
@@ -1117,6 +1112,7 @@ final class SwitcherEngine {
         }
         let r = route(previewID, from: .me1)
         guard r.me1 else { me2Take(previewID, r, auto: nil); return }
+        if me2StingerRestoreLoop?.0 == sid { lastMessage = L("Stinger 입력이 ME 2에서 재생 중"); return }
         var ok = false
         withState { st in
             guard st.mes[0].stinger == nil, !st.mes[0].transitionActive else { return }
@@ -1137,6 +1133,9 @@ final class SwitcherEngine {
     }
 
     @ObservationIgnored private var stingerRestoreLoop: (UUID, Bool)?
+    @ObservationIgnored fileprivate var me2StingerRestoreLoop: (UUID, Bool)?
+    @ObservationIgnored fileprivate var me2StingerStoppedAt: CFTimeInterval?
+    @ObservationIgnored fileprivate var me2StingerCutSynced = false
     @ObservationIgnored private var stingerStoppedAt: CFTimeInterval?
     private func finishStinger() {
         withState { $0.mes[0].stinger = nil }
@@ -1619,6 +1618,7 @@ final class SwitcherEngine {
         syncTitleUse()
         checkOnAirFreeze()
         checkME2Return()
+        checkME2Stinger()
         for i in inputs where i.supportsTransport { i.pollPosition() }
         for case let f as FFmpegInput in inputs { f.pollNominalRate() }
         if let slot = stingerActive {
@@ -2655,7 +2655,7 @@ extension SwitcherEngine {
             guard s.mes.count > 1 else { return }
             pgm = s.mes[1].programID
             pvw = s.mes[1].previewID
-            running = s.mes[1].transitionActive
+            running = s.mes[1].transitionActive || s.mes[1].stinger != nil
         }
         me2?.programID = pgm
         me2?.previewID = pvw
@@ -2790,6 +2790,76 @@ extension SwitcherEngine {
         }
         me2?.follow = false
         applyME2Auto(type, durationMs: durationMs)
+    }
+
+    /// The stinger ME 2 uses: its own, or ME 1's Stinger 1.
+    var me2StingerConfig: StingerConfig {
+        if let s = me2?.stinger, s.inputID != nil { return s }
+        return stingers[0]
+    }
+
+    /// STINGER on ME 2: its stinger clip plays over ME 2 and swaps Preview and Program at the cut point.
+    /// An Always both input runs ME 1's stinger (ME 2 comes along); the clip can't play on both MEs at once.
+    func me2Stinger() {
+        guard let p = me2 else { return }
+        let cfg = me2StingerConfig
+        guard let sid = cfg.inputID, let s = input(withID: sid), let pvw = p.previewID else {
+            lastMessage = L("ME 2 Stinger: 미디어 입력이 지정되지 않음"); return
+        }
+        let r = route(pvw, from: .me2)
+        if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
+        if r.me1 { setPreview(pvw); stinger(1); return }
+        if stingerActive != nil && stingers[0].inputID == sid { lastMessage = L("Stinger 입력이 ME 1에서 재생 중"); return }
+        var ok = false
+        withState { st in
+            st.me2 { m in
+                guard m.stinger == nil, !m.transitionActive else { return }
+                m.stinger = StingerState(slot: 1, id: sid, start: CACurrentMediaTime(), cutMs: cfg.cutPointMs)
+                ok = true
+            }
+        }
+        guard ok else { return }
+        me2?.follow = false
+        // played once, as on ME 1 (a looping clip would stay on top)
+        me2StingerRestoreLoop = (sid, s.looping)
+        if s.looping { s.looping = false }
+        s.video.clear()
+        s.restart()
+        s.playing = true
+        me2StingerCutSynced = false
+        me2StingerStoppedAt = nil
+        me2?.transitioning = true
+        switchEvents.send()
+    }
+
+    func setME2Stinger(_ c: StingerConfig) { me2?.stinger = c }
+
+    /// Main-thread tick: ME 2's Program follows the stinger's cut, and the stinger ends with its clip (as on ME 1).
+    fileprivate func checkME2Stinger() {
+        guard me2StingerRestoreLoop != nil else { return }
+        var st: StingerState?
+        withState { s in if s.mes.count > 1 { st = s.mes[1].stinger } }
+        guard let st, let s = input(withID: st.id) else { finishME2Stinger(); return }
+        let elapsed = CACurrentMediaTime() - st.start
+        if s.playing { me2StingerStoppedAt = nil } else if me2StingerStoppedAt == nil { me2StingerStoppedAt = CACurrentMediaTime() }
+        let atEnd = s.duration > 0 && s.position >= s.duration - 0.06
+        let stoppedLong = me2StingerStoppedAt.map { CACurrentMediaTime() - $0 > (s.duration > 0 ? 1.0 : 0.6) } ?? false
+        if st.cutDone && !me2StingerCutSynced { me2StingerCutSynced = true; syncME2() }
+        if (elapsed > 0.5 && (atEnd || stoppedLong)) || elapsed > 30 {
+            finishME2Stinger()
+            if !st.cutDone { applyME2Cut() }
+        }
+    }
+
+    fileprivate func finishME2Stinger() {
+        withState { $0.me2 { $0.stinger = nil } }
+        if let (id, loop) = me2StingerRestoreLoop, let s = input(withID: id) {
+            if s.supportsTransport && stingerActive == nil { s.playing = false }
+            if s.looping != loop { s.looping = loop }
+        }
+        me2StingerRestoreLoop = nil
+        me2StingerStoppedAt = nil
+        syncME2()
     }
 
     /// CUT both / AUTO both: ME 1's Preview on both MEs (an Only ME 1/2 input still stays off the other).

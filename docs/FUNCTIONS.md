@@ -164,17 +164,19 @@ ME 2(두 번째 M/E)는 기본으로 꺼져 있습니다. 꺼져 있으면 `Mix=
 | `Fade / Merge / Wipe / … ` | Mix=1, [Input] [Duration] | 그 효과로 ME 2를 전환합니다. |
 | `Transition1~4` | Mix=1, [Input] | ME 1의 전환 버튼 1~4 효과·시간으로 ME 2를 전환합니다 (Companion의 Transition 버튼). |
 | `FadeToBlack` | Mix=1 | ME 2만 FTB. |
+| `Stinger1` | Mix=1, [Input] | ME 2의 스팅어: 클립을 ME 2 위에 재생하고 컷 지점에서 Preview와 Program을 바꿉니다. Always both 입력이면 ME 1의 Stinger 1이 실행되고 ME 2가 따라옵니다. |
+| `SetME2Stinger` | Value=입력[,컷 지점 ms] 또는 None | ME 2의 스팅어 클립. None = ME 1의 Stinger 1과 같게. 같은 클립을 두 ME에서 동시에 재생할 수는 없습니다. |
 | `OverlayInput1~4 / In / Out / Off / Last` | Mix=1 또는 Mix=0,1, [Input] | ME 2의 오버레이 1~4. Input 없이 `…Last`는 그 채널의 입력을 켜고 끕니다. |
 | `MasterOverlay1~2 / In / Out` | [Input] | 두 ME 모두 위에 보이는 Master Overlay. Input이 없으면 그 채널의 마지막 입력. |
 | `MasterFadeToBlack` |  | 모든 ME와 Master Overlay를 검게 (켜기/끄기). |
 
-`Stinger1~4`는 ME 2에서 아직 지원하지 않습니다. ME 1 전용 입력을 `Mix=1`로 보내면 `Input is Only ME 1` 오류입니다.
+ME 2에는 `Stinger1`만 있습니다 (`Stinger2~4` Mix=1은 오류). ME 1 전용 입력을 `Mix=1`로 보내면 `Input is Only ME 1` 오류입니다.
 
 오버레이 동작: ME 1이 오버레이 1~4에 올린 입력과 Overlay 설정(효과·PIP)은 같은 번호의 ME 2 입력이 되지만, 켜고 끄기는 ME마다 따로입니다. Master Overlay는 두 ME에서 함께 켜지고 꺼집니다.
 
 출력 소스: `SetOutputSource Value=출력,ME2`, Output 2~4의 `SetOutput2~4 Value=ME2`. MultiView 칸은 MultiView 창에서 **ME 2 Program**을 고릅니다. 단축키(설정 › 단축키)에는 ME 열이 있어 `Mix=1` / `Mix=0,1`로 보냅니다.
 
-XML 상태: `<mix number="2"><preview/><active/></mix>` (vMix와 같음, Companion이 읽음), `<hmME number name follow transitioning fadeToBlack effect duration audioBus>`와 그 안의 `<overlay>`, `<hmMaster fadeToBlack>`와 그 안의 `<overlay>`.
+XML 상태: `<mix number="2"><preview/><active/></mix>` (vMix와 같음, Companion이 읽음), `<hmME number name follow transitioning fadeToBlack effect duration audioBus stingerInput stingerCut stingerOwn>`와 그 안의 `<overlay>`, `<hmMaster fadeToBlack>`와 그 안의 `<overlay>`.
 
 ## 리플레이·자막
 

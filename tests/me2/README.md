@@ -10,6 +10,8 @@ themselves. Back up `~/Library/Application Support/HongMix/last-session.bmix` fi
   `python3 tests/me2/restore_test.py <tmpdir> check`: ME 2 and the Master Overlays survive a restart.
 
 Needs `ffmpeg` and at least one record output.
+- `python3 tests/me2/stinger_test.py <4 s clip>`: ME 2's stinger (Stinger1 Mix=1, SetME2Stinger): cut point, end,
+  ME 1 untouched, the clip refused on ME 1 while ME 2 plays it, XML.
 - `python3 tests/me2/routing_test.py <4 s clip with audio>`: follow ME 1, destination per input,
   CUT both, back after the end, Auto Play / Auto Restart across MEs.
 - `python3 tests/me2/audio_test.py <quiet tone clip> <tone clip 6 dB louder>`: ME 2's audio follow video on

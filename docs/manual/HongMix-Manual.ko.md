@@ -984,7 +984,7 @@ ME 2는 기본으로 꺼져 있고, 꺼져 있을 때는 부하가 전혀 늘지
 
 ### ME 2 창
 
-- **ME 2 Preview | 조작 | ME 2 Program.** CUT, AUTO (우클릭: 효과와 길이), 오버레이 1~4, FTB, 그리고 **CUT both / AUTO both**, **M1 / M2**(Master Overlay), **M-FTB**.
+- **ME 2 Preview | 조작 | ME 2 Program.** CUT, AUTO (우클릭: 효과와 길이), 오버레이 1~4, STINGER (우클릭: 클립과 컷 지점, 기본은 ME 1의 Stinger 1), FTB, 그리고 **CUT both / AUTO both**, **M1 / M2**(Master Overlay), **M-FTB**.
 - **Follow ME 1 / Own.** 따라가는 동안 ME 2는 ME 1의 모든 전환을 따라 합니다. ME 2에서 직접 전환하면 **Own**이 되고, **Follow ME 1**을 누르면 다시 따라갑니다 (이때 ME 2는 자체 AUTO로 ME 1의 Program을 가져옵니다).
 - **오디오.** ME 2의 소리(비디오 따라감)를 보낼 버스(A~G). Master는 계속 ME 1의 소리이므로 방송 소리는 이 버스를 쓰세요.
 - **MultiView 4 / 9 / 16.** ME 2 전용 입력 격자. 클릭 = ME 2 Preview, 더블클릭 = 바로 ME 2 Program, 우클릭 = 칸에 보여줄 입력, ME 2 오버레이나 Master Overlay에 올리기, ME 대상 지정. 빨강 = ME 2 Program, 초록 = ME 2 Preview. 배치는 이 맥에 저장됩니다.
