@@ -67,6 +67,14 @@ check(h.get("transitioning") == "False", f"after the clip ended: no longer trans
 check(me2()[1] == red, "ME 2 Program stays red")
 check(f("Stinger2", Mix="1").startswith("ERR"), "Stinger2 Mix=1 refused (ME 2 has Stinger1)")
 
+# a clip on ME 1's Program can't be ME 2's stinger (it would restart and stop in the hall)
+me1_pgm = st().findtext("active")
+f("SetME2Stinger", Value=f"{clip},500"); f("CutDirect", Input=clip); time.sleep(0.5)
+f("PreviewInput", Mix="1", Input=blue); time.sleep(0.3)
+r3 = f("Stinger1", Mix="1"); time.sleep(0.3)
+check(me2()[2].get("transitioning") == "False", "clip on ME 1 Program refused as ME 2 stinger")
+f("CutDirect", Input=me1_pgm); time.sleep(0.3)
+
 f("SetME2Stinger", Value="None")
 check(me2()[2].get("stingerOwn") == "False", "SetME2Stinger None: back to ME 1's Stinger 1")
 

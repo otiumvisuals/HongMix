@@ -2810,6 +2810,10 @@ extension SwitcherEngine {
         if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
         if r.me1 { setPreview(pvw); stinger(1); return }
         if stingerActive != nil && stingers[0].inputID == sid { lastMessage = L("Stinger 입력이 ME 1에서 재생 중"); return }
+        // the stinger restarts and then stops its clip: never one the hall is watching on ME 1 / a Master Overlay
+        var onAirElsewhere = false
+        withState { onAirElsewhere = $0.mes[0].isOnAir(sid) || $0.master.isOnAir(sid) }
+        if onAirElsewhere { lastMessage = L("ME 2 Stinger: 이 클립은 ME 1에 나가는 중"); return }
         var ok = false
         withState { st in
             st.me2 { m in
