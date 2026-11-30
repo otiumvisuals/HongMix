@@ -899,6 +899,38 @@ enum APIProcessor {
                 guard e.bottomLayout.canAdd(k) else { return "Already open" }
                 e.bottomLayout.add(k)
             }
+        // HongMix: scoreboard titles (Scoreboard module). Input=title.
+        //   ScoreboardScore Value=A,+1 | B,-1 | A,7 (set) · ScoreboardPeriod Value=+1 | -1 | 3 · ScoreboardReset
+        //   ScoreboardClock Value=start | stop | startstop | reset | set,10:00 | up | down
+        case "scoreboardscore", "scoreboardperiod", "scoreboardclock", "scoreboardreset":
+            guard let t = input as? TitleInput else { return "Input=scoreboard title" }
+            let parts = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            func apply(_ field: String, _ v: String) -> String? {
+                if v.hasPrefix("+") || v.hasPrefix("-"), let d = Int(v) { ScoreboardClocks.add(t, field, d); return nil }
+                guard let n = Int(v), n >= 0 else { return "Value: +N, -N or N" }
+                ScoreboardClocks.setField(t, field, String(n)); return nil
+            }
+            switch fn {
+            case "scoreboardscore":
+                guard parts.count == 2, ["A", "B"].contains(parts[0].uppercased()) else { return "Value=A|B,+N|-N|N" }
+                return apply("Score\(parts[0].uppercased()).Text", parts[1])
+            case "scoreboardperiod": return apply("Period.Text", parts.first ?? "+1")
+            case "scoreboardreset": ScoreboardClocks.shared.resetAll(t)
+            default:
+                let c = ScoreboardClocks.shared
+                switch parts.first?.lowercased() ?? "" {
+                case "start": if !c.clock(t.id).running { c.startStop(t.id) }
+                case "stop": if c.clock(t.id).running { c.startStop(t.id) }
+                case "startstop": c.startStop(t.id)
+                case "reset": c.reset(t.id)
+                case "set":
+                    guard parts.count == 2, let sec = ScoreMath.seconds(parts[1]) else { return "Value=set,10:00" }
+                    c.set(t.id, seconds: sec)
+                case "up": c.setCountUp(t.id, true)
+                case "down": c.setCountUp(t.id, false)
+                default: return "Value=start|stop|startstop|reset|set,10:00|up|down"
+                }
+            }
         case "setmixerwidth":     // HongMix: Value=width in points, empty / auto = automatic
             guard let m = e.bottomLayout.mixer else { return "Audio mixer hidden" }
             e.bottomLayout.update(m.id) { if let v = Double(value) { $0.width = max($0.kind.minWidth, v); $0.auto = false } else { $0.auto = true } }

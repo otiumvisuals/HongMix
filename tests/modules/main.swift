@@ -83,4 +83,12 @@ check(back.modules.map(\.kind) == l.modules.map(\.kind) && back.modules.allSatis
       "default keeps kinds and widths, not the project's inputs")
 ud.removePersistentDomain(forName: suite)
 
+// scoreboard arithmetic
+check(ScoreMath.add("7", 3) == "10" && ScoreMath.add("0", -1) == "0" && ScoreMath.add("HOME", 2) == "2" && ScoreMath.add(" 4 ", -1) == "3", "score add")
+check(ScoreMath.steps("1,2,3") == [1, 2, 3] && ScoreMath.steps(nil) == [1] && ScoreMath.steps("x,0,-2") == [1] && ScoreMath.steps("1,2,3,4,5").count == 4, "steps")
+check(ScoreMath.seconds("10:00") == 600 && ScoreMath.seconds("12") == 720 && ScoreMath.seconds("1:30:00") == 5400
+      && ScoreMath.seconds("a:00") == nil && ScoreMath.seconds("") == nil, "clock time")
+var opt = ModuleConfig(kind: .scoreboard); opt.options["steps"] = "1,2,3"
+check(try! JSONDecoder().decode(ModuleConfig.self, from: JSONEncoder().encode(opt)).options["steps"] == "1,2,3", "module options saved")
+
 if failures == 0 { print("modules test: PASS") } else { print("modules test: \(failures) FAILED"); exit(1) }

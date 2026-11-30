@@ -60,7 +60,7 @@ enum ModuleKind: String, Codable, CaseIterable, Identifiable {
     }
 
     /// Built so far (the others follow; the menu shows only these).
-    var available: Bool { self == .videoCue || self == .audioMixer }
+    var available: Bool { self != .replay && self != .ptz }
 }
 
 struct ModuleConfig: Codable, Equatable, Identifiable {
@@ -71,6 +71,8 @@ struct ModuleConfig: Codable, Equatable, Identifiable {
     var target: UUID? = nil
     /// Audio mixer: just wide enough for its strips (until its divider is dragged; double-click returns to this).
     var auto = false
+    /// Module settings (scoreboard: "steps" = "1" or "1,2,3").
+    var options: [String: String] = [:]
 
     init(kind: ModuleKind) {
         self.kind = kind
@@ -78,7 +80,7 @@ struct ModuleConfig: Codable, Equatable, Identifiable {
         auto = kind == .audioMixer
     }
 
-    private enum K: String, CodingKey { case id, kind, width, target, auto }
+    private enum K: String, CodingKey { case id, kind, width, target, auto, options }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
@@ -86,6 +88,7 @@ struct ModuleConfig: Codable, Equatable, Identifiable {
         width = max(kind.minWidth, (try? c.decode(Double.self, forKey: .width)) ?? kind.defaultWidth)
         target = try? c.decode(UUID.self, forKey: .target)
         auto = (try? c.decode(Bool.self, forKey: .auto)) ?? false
+        options = (try? c.decode([String: String].self, forKey: .options)) ?? [:]
     }
 }
 
@@ -214,5 +217,33 @@ struct BottomRowWidths: Equatable {
         let inputs = inputsFixed.map { min(max($0, inputsMin), max(inputsMin, left)) } ?? max(inputsMin, left)
         let content = inputs + mods.reduce(0, +) + dividers
         return BottomRowWidths(inputs: inputs, modules: mods, contentWidth: max(total, content))
+    }
+}
+
+/// Scoreboard module arithmetic (pure): scores and periods are whole numbers in title text fields.
+enum ScoreMath {
+    /// "7" + 3 → "10"; never below 0; text that is not a number counts as 0.
+    static func add(_ text: String, _ d: Int) -> String {
+        let v = Int(text.trimmingCharacters(in: .whitespaces)) ?? 0
+        return String(max(0, v + d))
+    }
+
+    /// "1,2,3" → [1, 2, 3]; empty or nonsense → [1]. At most 4 buttons.
+    static func steps(_ s: String?) -> [Int] {
+        let v = (s ?? "").split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }.filter { $0 > 0 }
+        return v.isEmpty ? [1] : Array(v.prefix(4))
+    }
+
+    /// "10:00" / "10" (minutes) / "1:30:00" → seconds; nil when not a time.
+    static func seconds(_ s: String) -> Double? {
+        let p = s.split(separator: ":").map { Int($0.trimmingCharacters(in: .whitespaces)) }
+        guard !p.isEmpty, p.allSatisfy({ $0 != nil && $0! >= 0 }) else { return nil }
+        let n = p.map { $0! }
+        switch n.count {
+        case 1: return Double(n[0] * 60)
+        case 2: return Double(n[0] * 60 + n[1])
+        case 3: return Double(n[0] * 3600 + n[1] * 60 + n[2])
+        default: return nil
+        }
     }
 }
