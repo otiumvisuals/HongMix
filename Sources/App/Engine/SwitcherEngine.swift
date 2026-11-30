@@ -263,6 +263,8 @@ final class SwitcherEngine {
         didSet { withState { $0.busSources = busSources } }
     }
     /// User-made MultiViews (layout + what each cell shows). Never empty: the first one is `.multiview`.
+    /// Main window: module columns between the inputs and the mixer, and the mixer width (ModuleLayout.swift).
+    var bottomLayout = BottomLayout()
     var multiViews: [MultiViewConfig] = [.standard()] {
         didSet {
             if multiViews.isEmpty { multiViews = [.standard()] }   // didSet does not run again for this
@@ -2504,6 +2506,7 @@ final class SwitcherEngine {
         p.dataBindings = dataSources.bindings
         p.schedule = scheduler.actions
         p.rundown = rundown.items
+        p.bottomLayout = bottomLayout.modules.isEmpty && bottomLayout.mixerWidth == nil ? nil : bottomLayout
         return p
     }
 
@@ -2544,6 +2547,7 @@ final class SwitcherEngine {
         dataSources.load(project.dataSources ?? [], project.dataBindings ?? [])
         scheduler.load(project.schedule ?? [])
         rundown.load(project.rundown ?? [])
+        bottomLayout = project.bottomLayout ?? BottomLayout()
         // Load Chromium before any input starts: dlopen runs CEF's static initialisers (which hook
         // malloc); camera/audio threads enumerating bundles at that moment can crash in them.
         if Thread.isMainThread, project.inputs.contains(where: { $0.kind == .browser && !$0.browserUseWebKit }) {
@@ -2601,6 +2605,8 @@ struct ProjectFile: Codable {
     /// Video Cue playlists (only with more than one; `videoCue` is the shown one, for older builds).
     var videoCueLists: [VideoCueList]? = nil
     var videoCueShown: Int? = nil
+    /// Module columns + mixer width (nil = none, automatic mixer).
+    var bottomLayout: BottomLayout? = nil
 
     static var autosaveURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!

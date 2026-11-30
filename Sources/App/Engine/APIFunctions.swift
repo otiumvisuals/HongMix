@@ -825,6 +825,20 @@ enum APIProcessor {
         case "setbackupinput":    // HongMix extension: Input=live input, Value=backup input ("" = none)
             guard let i = input else { return needInput() }
             i.backupInputID = value.isEmpty ? nil : resolveInput(value, e)?.id
+        // HongMix: module columns in the main window (ModuleLayout.swift). Value=videoCue|talentCue|scoreboard|replay|ptz
+        case "moduleadd", "moduleclose", "moduletoggle":
+            guard let k = ModuleKind.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(value) == .orderedSame }) else {
+                return "Value=" + ModuleKind.allCases.map(\.rawValue).joined(separator: "|")
+            }
+            let open = e.bottomLayout.modules.last { $0.kind == k }
+            if fn == "moduleclose" || (fn == "moduletoggle" && open != nil) {
+                if let m = open { e.bottomLayout.remove(m.id) }
+            } else {
+                guard e.bottomLayout.canAdd(k) else { return "Already open" }
+                e.bottomLayout.add(k)
+            }
+        case "setmixerwidth":     // HongMix: Value=width in points, empty / auto = automatic
+            e.bottomLayout.mixerWidth = Double(value)
         case "datasourceadd":     // HongMix extension: Value="Name,URL-or-path"
             let parts = value.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count == 2 else { return "Value=Name,URL" }

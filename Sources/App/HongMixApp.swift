@@ -68,6 +68,9 @@ struct HongMixApp: App {
                 Button(L("창 닫기")) { WindowCloser.closeFront() }
                     .keyboardShortcut("w")
             }
+            CommandGroup(after: .sidebar) {
+                Menu(L("모듈")) { ModuleMenuItems(engine: engine) }
+            }
             CommandGroup(after: .appInfo) {
                 Button(L("시작 전 점검…")) { StartupCheckWindow.show(engine: engine) }
             }
@@ -329,6 +332,7 @@ enum ProjectIO {
         let empty = ProjectFile(formatID: engine.format.id, inputs: [], outputs: [], programIndex: nil,
                                 previewIndex: nil, transitions: nil, masterVolume: 1)
         engine.load(project: empty)
+        engine.bottomLayout = BottomLayout.savedDefault()     // "make this my default layout"
     }
 
     static func save(_ engine: SwitcherEngine) {

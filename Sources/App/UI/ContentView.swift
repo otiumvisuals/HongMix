@@ -343,22 +343,11 @@ struct ContentView: View {
                         .onEnded { _ in dragStartFraction = nil })
                     .help(L("드래그해서 입력 영역 크기 조절"))
 
-                    // Inputs (fill the rest) | Audio mixer docked right, same height
-                    HStack(spacing: 0) {
-                        InputGrid(sheet: $sheet)
-                            .frame(maxWidth: inputDockLeft ? nil : .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        if inputDockLeft { Spacer(minLength: 0) }
-                        if mixerDock.visible {
-                            Rectangle().fill(Color.black).frame(width: 1)
-                            AudioMixerPanel(sheet: $sheet, inputStripsCollapsed: $audioInputStripsCollapsed,
-                                            onPopOut: { openWindow(id: "audiomixer") })
-                                .frame(width: lay.mixerWidth)
-                                .frame(maxHeight: .infinity)
-                        }
-                    }
-                    .frame(width: geo.size.width)
-                    .frame(maxHeight: .infinity)
-                    .clipped()
+                    // Inputs (fill the rest) | module columns | audio mixer, with draggable dividers (ModuleDock.swift)
+                    BottomRow(sheet: $sheet, audioInputStripsCollapsed: $audioInputStripsCollapsed,
+                              mixerVisible: mixerDock.visible, autoMixerWidth: lay.mixerWidth, inputDockLeft: inputDockLeft)
+                        .frame(width: geo.size.width)
+                        .frame(maxHeight: .infinity)
                 }
             }
 
