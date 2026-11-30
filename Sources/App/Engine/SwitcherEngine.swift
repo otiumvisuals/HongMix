@@ -90,6 +90,8 @@ private struct RenderState {
     var master = MasterState()
     /// Bus (1…7 = A…G) that carries ME 2's audio follow video; nil = none.
     var me2AudioBus: Int?
+    /// ME 2 monitors on screen (ME 2 window, main-window strip): ME 2 is drawn into `me2Slot` while > 0.
+    var me2Monitors = 0
 
     func isOnAir(_ id: UUID) -> Bool { mes.contains { $0.isOnAir(id) } || master.isOnAir(id) }
 
@@ -296,6 +298,8 @@ final class SwitcherEngine {
 
     let audioMixer = AudioMixer()
     let programSlot = VideoSlot()
+    /// ME 2's Program for its monitors; filled only while an ME 2 monitor is visible.
+    let me2Slot = VideoSlot()
     /// Preview composed like the program (input Position/crop applied) — what the Preview monitor shows.
     let previewSlot = VideoSlot()
     /// Render thread: true when `previewSlot` holds the composed preview (read by the monitor's display thread).
@@ -1229,6 +1233,12 @@ final class SwitcherEngine {
         busSources[bus - 2] = src
     }
 
+    /// An ME 2 monitor appeared (true) or went away (false).
+    func setME2Monitored(_ on: Bool) {
+        withState { $0.me2Monitors = max(0, $0.me2Monitors + (on ? 1 : -1)) }
+        if !on { me2Slot.clear() }
+    }
+
     func setFullscreenSource(_ src: BusSource?) {
         withState { $0.fullscreenSource = src }
     }
@@ -2067,7 +2077,7 @@ final class SwitcherEngine {
             let neededBusSources = Set(liveOuts.filter { $0.routing.source == nil }.map { $0.routing.bus })
                 .compactMap { (2...4).contains($0) ? st.busSources[$0 - 2] : nil }
             let shown = liveOuts.contains { $0.routing.source == me2 } || neededBusSources.contains(me2)
-                || st.fullscreenSource == me2 || st.displaySources.contains(me2)
+                || st.fullscreenSource == me2 || st.displaySources.contains(me2) || st.me2Monitors > 0
             if shown {
                 let m = st.mes[1]
                 me2Job = MetalMixer.MixJob(layers: meLayers(m, master: st.master, find: find), t: t2,
@@ -2079,6 +2089,7 @@ final class SwitcherEngine {
         let mixed = mixer?.render(batch: me2Job.map { [programJob, $0] } ?? [programJob]) ?? []
         let program = mixed.first ?? nil
         let me2Frame = mixed.count > 1 ? mixed[1] : nil
+        if let f = me2Frame, st.me2Monitors > 0 { me2Slot.store(f) }
         if let program = program {
             programSlot.store(program)
             busSlots[0].store(program)

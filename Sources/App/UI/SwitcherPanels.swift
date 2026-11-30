@@ -185,7 +185,7 @@ struct GrooveSlider: View {
 }
 
 /// Effect and length of the selected transition.
-private struct TransitionLength: View {
+struct TransitionLength: View {
     @Environment(SwitcherEngine.self) var engine
 
     var body: some View {
