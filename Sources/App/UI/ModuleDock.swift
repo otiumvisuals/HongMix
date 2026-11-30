@@ -223,6 +223,12 @@ struct ModuleColumn: View {
                 .help(L("모듈 닫기"))
             }
             .padding(.horizontal, 8).frame(height: 26)
+            .contentShape(Rectangle())
+            .contextMenu {      // right-click on the title: move / close
+                ForEach(Array(ModuleMenuBuilder(module: module, index: index, count: count, engine: engine).items().enumerated()), id: \.offset) { _, item in
+                    Button(item.title, action: item.action).disabled(!item.enabled)
+                }
+            }
             Divider().overlay(Color.black.opacity(0.35))
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -233,6 +239,8 @@ struct ModuleColumn: View {
     @ViewBuilder private var content: some View {
         switch module.kind {
         case .videoCue: VideoCueModule()
+        case .talentCue: TalentCueModule()
+        case .scoreboard: ScoreboardModule(module: module)
         default:
             Text(L("곧 제공됩니다")).font(.caption).foregroundColor(.secondary).padding()
         }
@@ -409,5 +417,237 @@ struct VideoCueModule: View {
         }
         .buttonStyle(.plain)
         .help(help)
+    }
+}
+
+// MARK: - Shared bits
+
+extension Color {
+    /// "#RRGGBB" / "#RRGGBBAA" (nil when not a colour).
+    init?(moduleHex s: String) {
+        guard let c = HexColor.parse(s) else { return nil }
+        self.init(.sRGB, red: Double(c.0), green: Double(c.1), blue: Double(c.2), opacity: Double(c.3))
+    }
+}
+
+/// A module key: dark rounded button with white text (as GO / STOP in the Video Cue module).
+private struct ModuleKey: View {
+    let title: String
+    var fill: Color = ReplayKey.neutral
+    var height: CGFloat = 30
+    var size: CGFloat = 12
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: size, weight: .heavy)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.6)
+                .frame(maxWidth: .infinity, minHeight: height).replayKey(fill, radius: 6)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Talent Cue module
+
+/// Compact Talent Cue control: preview, quick message (Enter = show), prepared messages (click = show, again =
+/// hide), the timer in its phase colour with start/pause, reset, ±1 min and presets, blackout. Typing messages
+/// ahead, the look and the moderator link stay in the Talent Cue window.
+struct TalentCueModule: View {
+    @ObservedObject private var cue = TalentCue.shared
+    @ViewState private var quick = ""
+
+    var body: some View {
+        VStack(spacing: 6) {
+            TalentDisplayView(cue: cue)
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .frame(maxHeight: 110)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.white.opacity(0.2)))
+            timer
+            HStack(spacing: 6) {
+                TextField("", text: $quick, prompt: Text(L("빠른 메시지 (Enter = 표시)")))
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit {
+                        if let m = cue.addMessage(quick) { cue.show(m.id); quick = "" }
+                    }
+                if cue.liveMessageID != nil {
+                    Button { cue.hideMessage() } label: { Image(systemName: "eye.slash") }
+                        .buttonStyle(.borderless).help(L("메시지 숨기기"))
+                }
+            }
+            ScrollView {
+                LazyVStack(spacing: 3) {
+                    ForEach(cue.messages) { m in
+                        let live = cue.liveMessageID == m.id
+                        Button { live ? cue.hideMessage() : cue.show(m.id) } label: {
+                            HStack(spacing: 6) {
+                                Circle().fill(Color(moduleHex: m.color) ?? .white).frame(width: 8, height: 8)
+                                Text(m.text).font(.system(size: 12, weight: live ? .bold : .regular)).lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if live { Image(systemName: "eye.fill").font(.system(size: 10)) }
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(live ? Theme.live.opacity(0.55) : Color.white.opacity(0.05)))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            ModuleKey(title: cue.blackout ? L("블랙아웃 해제") : L("블랙아웃"), fill: cue.blackout ? Theme.live : ReplayKey.neutral) {
+                cue.blackout.toggle()
+            }
+        }
+        .padding(8)
+    }
+
+    private var timer: some View {
+        VStack(spacing: 5) {
+            TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+                let t = cue.timer
+                let phase = t.phase(at: ctx.date)
+                let c: String = phase == .normal ? cue.settings.colorNormal : phase == .warning ? cue.settings.colorWarning : cue.settings.colorCritical
+                Text(TalentTimer.format(t.displaySeconds(at: ctx.date)))
+                    .font(.system(size: 30, weight: .bold, design: .monospaced))
+                    .foregroundColor(t.running || t.elapsed(at: ctx.date) > 0 ? (Color(moduleHex: c) ?? .white) : Color.white.opacity(0.35))
+                    .frame(maxWidth: .infinity)
+            }
+            HStack(spacing: 5) {
+                ModuleKey(title: cue.timer.running ? L("일시정지") : L("시작"),
+                          fill: cue.timer.running ? Theme.accent : Color(red: 0.16, green: 0.55, blue: 0.25)) {
+                    cue.timer.running ? cue.pauseTimer() : cue.startTimer()
+                }
+                ModuleKey(title: L("리셋")) { cue.resetTimer() }
+                ModuleKey(title: "−1′") { cue.timer.add(seconds: -60) }
+                ModuleKey(title: "+1′") { cue.timer.add(seconds: 60) }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 36), spacing: 4)], spacing: 4) {
+                ForEach([5, 10, 15, 20, 30, 45, 60], id: \.self) { m in
+                    ModuleKey(title: "\(m)′", height: 22, size: 11) { cue.setTimer(seconds: Double(m * 60)) }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Scoreboard module
+
+/// One scoreboard title: team names, scores with − / + (steps per module), period, game clock, reset.
+/// Pick the title in the module (titles with ScoreA / ScoreB fields first).
+struct ScoreboardModule: View {
+    @Environment(SwitcherEngine.self) var engine
+    @ObservedObject private var clocks = ScoreboardClocks.shared
+    let module: ModuleConfig
+    @ViewState private var clockEntry = ""
+
+    private var titles: [TitleInput] { engine.inputs.compactMap { $0 as? TitleInput } }
+    private var scoreTitles: [TitleInput] { titles.filter { t in t.document.fields.contains { $0.id == "ScoreA.Text" } } }
+    private var title: TitleInput? {
+        titles.first { $0.id == module.target } ?? (module.target == nil ? scoreTitles.first : nil)
+    }
+    private var steps: [Int] { ScoreMath.steps(module.options["steps"]) }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Picker(L("타이틀"), selection: Binding(get: { title?.id }, set: { id in engine.bottomLayout.update(module.id) { $0.target = id } })) {
+                if title == nil { Text(L("선택")).tag(UUID?.none) }
+                ForEach(scoreTitles.isEmpty ? titles : scoreTitles) { t in Text("\(engine.number(of: t)). \(t.name)").tag(UUID?.some(t.id)) }
+            }
+            .labelsHidden()
+            if let t = title {
+                ScoreboardControls(title: t, steps: steps, clockEntry: $clockEntry, moduleID: module.id)
+            } else {
+                Text(titles.isEmpty ? L("먼저 Add Input → Title → 스코어보드를 추가하세요.") : L("스코어보드 타이틀을 고르세요."))
+                    .font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+    }
+}
+
+private struct ScoreboardControls: View {
+    @Environment(SwitcherEngine.self) var engine
+    @ObservedObject var title: TitleInput
+    @ObservedObject private var clocks = ScoreboardClocks.shared
+    let steps: [Int]
+    @Binding var clockEntry: String
+    let moduleID: UUID
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                team("A")
+                team("B")
+            }
+            HStack(spacing: 6) {
+                Text(L("피리어드")).font(.system(size: 10, weight: .bold)).foregroundColor(.secondary)
+                Spacer()
+                ModuleKey(title: "−", height: 26) { ScoreboardClocks.add(title, "Period.Text", -1) }.frame(width: 34)
+                Text(ScoreboardClocks.field(title, "Period.Text")).font(.system(size: 18, weight: .bold).monospacedDigit())
+                    .frame(minWidth: 30)
+                ModuleKey(title: "+", height: 26) { ScoreboardClocks.add(title, "Period.Text", 1) }.frame(width: 34)
+            }
+            clock
+            HStack(spacing: 6) {
+                TextField(L("+ 버튼"), text: Binding(get: { steps.map(String.init).joined(separator: ",") },
+                                                     set: { v in engine.bottomLayout.update(moduleID) { $0.options["steps"] = v } }))
+                    .textFieldStyle(.roundedBorder).frame(width: 70)
+                    .help(L("+ 버튼의 점수 (예: 1 또는 농구 1,2,3)"))
+                ModuleKey(title: L("모두 리셋"), height: 24, size: 11) { clocks.resetAll(title) }
+            }
+        }
+    }
+
+    private func team(_ side: String) -> some View {
+        let nameID = "Team\(side).Text", scoreID = "Score\(side).Text"
+        return VStack(spacing: 5) {
+            TextField("", text: Binding(get: { ScoreboardClocks.field(title, nameID) },
+                                        set: { ScoreboardClocks.setField(title, nameID, $0) }))
+                .textFieldStyle(.roundedBorder).multilineTextAlignment(.center)
+            Text(ScoreboardClocks.field(title, scoreID)).font(.system(size: 34, weight: .heavy).monospacedDigit())
+                .frame(maxWidth: .infinity)
+            HStack(spacing: 4) {
+                ModuleKey(title: "−1", height: 30) { ScoreboardClocks.add(title, scoreID, -1) }
+                ForEach(steps, id: \.self) { s in
+                    ModuleKey(title: "+\(s)", fill: Color(red: 0.16, green: 0.55, blue: 0.25), height: 30) {
+                        ScoreboardClocks.add(title, scoreID, s)
+                    }
+                }
+            }
+        }
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.05)))
+    }
+
+    private var clock: some View {
+        let c = clocks.clock(title.id)
+        return VStack(spacing: 5) {
+            TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+                Text(clocks.text(title.id, at: ctx.date))
+                    .font(.system(size: 26, weight: .bold, design: .monospaced))
+                    .foregroundColor(c.running ? .white : Color.white.opacity(0.6))
+                    .frame(maxWidth: .infinity)
+            }
+            HStack(spacing: 5) {
+                ModuleKey(title: c.running ? L("정지") : L("시작"),
+                          fill: c.running ? Theme.live : Color(red: 0.16, green: 0.55, blue: 0.25)) { clocks.startStop(title.id) }
+                ModuleKey(title: L("리셋")) { clocks.reset(title.id) }
+            }
+            HStack(spacing: 6) {
+                TextField("", text: $clockEntry, prompt: Text(TalentTimer.format(c.duration)))
+                    .textFieldStyle(.roundedBorder).frame(width: 70)
+                    .onSubmit { if let s = ScoreMath.seconds(clockEntry) { clocks.set(title.id, seconds: s); clockEntry = "" } }
+                    .help(L("경기 시간 (예: 10:00 또는 분 단위 12) — Enter"))
+                Toggle(L("올라가기"), isOn: Binding(get: { c.countUp }, set: { clocks.setCountUp(title.id, $0) }))
+                    .toggleStyle(.checkbox).controlSize(.small)
+                Spacer(minLength: 0)
+            }
+            if !title.document.fields.contains(where: { $0.id == ScoreboardClocks.fieldID }) {
+                Text(L("이 타이틀에는 Clock.Text 필드가 없어 시계가 화면에 나오지 않습니다."))
+                    .font(.caption2).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.05)))
     }
 }

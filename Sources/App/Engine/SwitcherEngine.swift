@@ -546,6 +546,7 @@ final class SwitcherEngine {
         startRenderThread()
         watchSystemSleep()
         dataSources.start(engine: self)
+        ScoreboardClocks.shared.engine = self
         captions.engine = self
         midi.start(engine: self)   // MIDI: CoreMIDI client, mappings, LED tally
         ShortcutManager.shared.install(engine: self)

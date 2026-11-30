@@ -1397,6 +1397,12 @@ struct AudioMixerPanel: View {
                 .help(L("오디오 믹서 숨기기"))
                 }
                 .padding(.horizontal, 8).frame(height: 26)
+                .contentShape(Rectangle())
+                .contextMenu {      // right-click on the title: move / hide (as on every module)
+                    ForEach(Array(module.items().enumerated()), id: \.offset) { _, item in
+                        Button(item.title, action: item.action).disabled(!item.enabled)
+                    }
+                }
                 Divider().overlay(Color.black.opacity(0.35))
             }
             HStack(spacing: 6) {
