@@ -267,6 +267,8 @@
  "Output 1 (프로그램)": "Output 1 (Program)",
  "Output — 오버레이 %@ 없이": "Output — without overlay %@",
  "ME 2 전용 입력: T-bar로 ME 1에 올리지 않음": "Only ME 2 input: the T-bar does not take it to ME 1",
+ "클릭: %@ (Preview) 올리기 · 우클릭: 입력 고르기": "Click: put %@ (Preview) on · right-click: choose an input",
+ " (두 ME 모두)": " (both MEs)",
  "클릭: ME 2 미리 화면 켜기/끄기 (켜 두면 ME 2를 계속 그립니다)": "Click: ME 2 picture on/off (while on, ME 2 keeps rendering)",
  "둘 다": "Both",
  "이 단축키가 작동할 ME (vMix Mix). '둘 다'는 오버레이 함수용입니다.": "The ME this shortcut works on (vMix Mix). 'Both' is for overlay functions.",

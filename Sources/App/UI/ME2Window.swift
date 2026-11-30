@@ -157,8 +157,9 @@ private struct ME2Controls: View {
             .help(L("ME 2 AUTO — 우클릭: 효과와 길이"))
             HStack(spacing: 4) {
                 ForEach(1...MEPanel.overlayCount, id: \.self) { ch in
-                    ME2OverlayKey(channel: ch, inputID: panel.overlayIDs[ch - 1], on: panel.overlayOn[ch - 1]) {
-                        engine.me2ToggleOverlay(ch, nil)
+                    ME2OverlayKey(channel: ch, inputID: panel.overlayIDs[ch - 1], on: panel.overlayOn[ch - 1], fallbackID: panel.previewID) {
+                        // an empty key takes ME 2's Preview (like putting the Preview input on an overlay)
+                        engine.me2ToggleOverlay(ch, engine.input(withID: panel.overlayIDs[ch - 1]) == nil ? panel.previewID : nil)
                     } assign: { id in engine.me2OverlayIn(ch, id) }
                 }
             }
@@ -202,6 +203,8 @@ struct ME2OverlayKey: View {
     var label: String? = nil
     let inputID: UUID?
     let on: Bool
+    /// Input a click puts on while the key has none (ME 2 Preview); nil = right-click only.
+    var fallbackID: UUID? = nil
     var height: CGFloat = 26
     let toggle: () -> Void
     let assign: (UUID) -> Void
@@ -212,7 +215,7 @@ struct ME2OverlayKey: View {
         Button(action: toggle) {
             Text(label ?? "\(channel)")
                 .font(.system(size: 11, weight: .heavy).monospacedDigit())
-                .foregroundColor(.white.opacity(input == nil ? 0.45 : 1))
+                .foregroundColor(.white.opacity(input == nil && fallbackID == nil ? 0.45 : 1))
                 .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
                 .background(on ? color : color.opacity(0.22))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
@@ -224,7 +227,16 @@ struct ME2OverlayKey: View {
                 Button("\(engine.number(of: i)). \(i.name)") { assign(i.id) }
             }
         }
-        .help((label ?? "Overlay \(channel)") + " · " + (input.map { $0.name } ?? L("우클릭으로 입력 지정")))
+        .help(helpText(input))
+    }
+
+    private func helpText(_ input: InputSource?) -> String {
+        let title = label ?? "Overlay \(channel)"
+        if let input { return title + " · " + input.name }
+        if let pvw = engine.input(withID: fallbackID) {
+            return title + " · " + Lf("클릭: %@ (Preview) 올리기 · 우클릭: 입력 고르기", pvw.name)
+        }
+        return title + " · " + L("우클릭으로 입력 지정")
     }
 }
 
@@ -458,5 +470,25 @@ struct ME2Settings: View {
         }
         .formStyle(.grouped)
         .textFieldStyle(.roundedBorder)
+    }
+}
+
+/// Right-click on an input tile's overlay number: put this input on ME 2's overlays or a Master Overlay.
+struct ME2TileOverlayMenu: View {
+    @Environment(SwitcherEngine.self) var engine
+    let input: InputSource
+
+    var body: some View {
+        if let p = engine.me2 {
+            ForEach(1...MEPanel.overlayCount, id: \.self) { ch in
+                let on = p.overlayOn[ch - 1] && p.overlayIDs[ch - 1] == input.id
+                Button((on ? "✓ " : "") + Lf("ME 2 오버레이 %@", "\(ch)")) { engine.me2ToggleOverlay(ch, input.id) }
+            }
+            Divider()
+        }
+        ForEach(1...MasterState.overlayCount, id: \.self) { ch in
+            let on = engine.master.overlayOn[ch - 1] && engine.master.overlayIDs[ch - 1] == input.id
+            Button((on ? "✓ " : "") + Lf("Master Overlay %@", "\(ch)") + L(" (두 ME 모두)")) { engine.toggleMasterOverlay(ch, input.id) }
+        }
     }
 }
