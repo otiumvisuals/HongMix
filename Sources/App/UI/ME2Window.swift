@@ -45,7 +45,9 @@ private struct ME2Header: View {
             TextField("ME 2", text: $name)
                 .textFieldStyle(.roundedBorder).frame(width: 140)
                 .onAppear { name = panel.name }
+                .onChange(of: panel.name) { _, n in name = n }
                 .onSubmit { engine.setME2Name(name); name = engine.me2?.name ?? name }
+                .onDisappear { engine.setME2Name(name) }
             ME2FollowToggle(follow: panel.follow)
             Picker(L("오디오"), selection: Binding(get: { panel.audioBus ?? 0 }, set: { engine.setME2AudioBus($0 == 0 ? nil : $0) })) {
                 Text(L("없음")).tag(0)
@@ -93,6 +95,7 @@ private struct ME2Monitors: View {
                 if let pvw {
                     MonitorView(fps: 30, onActiveChange: { [weak pvw] in pvw?.setInputTileVisible($0) },
                                 placement: { [weak pvw] in pvw?.videoAdjust }) { [weak pvw] in pvw?.monitorFrame() }
+                        .id(pvw.id)     // a new input = a new view, so its tile demand is raised and lowered in pairs
                 } else { Color.black }
             }
             ME2Controls(panel: panel).frame(width: 190)
@@ -304,6 +307,7 @@ private struct ME2Cell: View {
                 if let input {
                     MonitorView(fps: 15, onActiveChange: { [weak input] in input?.setInputTileVisible($0) },
                                 placement: { [weak input] in input?.videoAdjust }) { [weak input] in input?.monitorFrame() }
+                        .id(input.id)   // see the Preview monitor
                 } else { Color.black }
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture {
@@ -378,15 +382,22 @@ extension InputDestination {
 struct ME2Strip: View {
     @Environment(SwitcherEngine.self) var engine
     @Environment(\.openWindow) private var openWindow
+    /// Live ME 2 picture in the row: off by default, since it keeps ME 2 rendering while the main window is open.
+    @AppStorage("me2StripThumbnail") private var thumbnail = false
 
     var body: some View {
         if let p = engine.me2 {
             HStack(spacing: 8) {
                 Text(p.name).font(.system(size: 11, weight: .bold)).foregroundColor(Theme.program).lineLimit(1)
                     .frame(maxWidth: 80, alignment: .leading)
-                ME2ProgramView(fps: 15)
-                    .frame(width: 48, height: 27)
-                    .overlay(Rectangle().stroke(Theme.program.opacity(0.7), lineWidth: 1))
+                Group {
+                    if thumbnail { ME2ProgramView(fps: 15) } else { Image(systemName: "eye.slash").font(.system(size: 10)).foregroundColor(.secondary) }
+                }
+                .frame(width: 48, height: 27)
+                .overlay(Rectangle().stroke(Theme.program.opacity(0.7), lineWidth: 1))
+                .contentShape(Rectangle())
+                .onTapGesture { thumbnail.toggle() }
+                .help(L("클릭: ME 2 미리 화면 켜기/끄기 (켜 두면 ME 2를 계속 그립니다)"))
                 Text(engine.input(withID: p.programID)?.name ?? "—").font(.system(size: 10)).foregroundColor(.secondary)
                     .lineLimit(1).frame(maxWidth: 120, alignment: .leading)
                 ME2FollowToggle(follow: p.follow, height: 24)
@@ -423,7 +434,9 @@ struct ME2Settings: View {
             if let p = engine.me2 {
                 TextField(L("이름"), text: $name)
                     .onAppear { name = p.name }
+                    .onChange(of: p.name) { _, n in name = n }
                     .onSubmit { engine.setME2Name(name) }
+                    .onDisappear { engine.setME2Name(name) }
                 Toggle(L("ME 1 따라가기 (Follow)"), isOn: Binding(get: { p.follow }, set: { $0 ? engine.me2Follow() : engine.me2Own() }))
                 Picker(L("오디오 버스"), selection: Binding(get: { p.audioBus ?? 0 }, set: { engine.setME2AudioBus($0 == 0 ? nil : $0) })) {
                     Text(L("없음")).tag(0)

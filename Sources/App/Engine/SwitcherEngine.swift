@@ -1235,8 +1235,11 @@ final class SwitcherEngine {
 
     /// An ME 2 monitor appeared (true) or went away (false).
     func setME2Monitored(_ on: Bool) {
-        withState { $0.me2Monitors = max(0, $0.me2Monitors + (on ? 1 : -1)) }
-        if !on { me2Slot.clear() }
+        // cleared under the lock, so the render thread can't store a frame after the last monitor went away
+        withState { s in
+            s.me2Monitors = max(0, s.me2Monitors + (on ? 1 : -1))
+            if s.me2Monitors == 0 { me2Slot.clear() }
+        }
     }
 
     func setFullscreenSource(_ src: BusSource?) {
@@ -2089,7 +2092,12 @@ final class SwitcherEngine {
         let mixed = mixer?.render(batch: me2Job.map { [programJob, $0] } ?? [programJob]) ?? []
         let program = mixed.first ?? nil
         let me2Frame = mixed.count > 1 ? mixed[1] : nil
-        if let f = me2Frame, st.me2Monitors > 0 { me2Slot.store(f) }
+        if let f = me2Frame, st.me2Monitors > 0 {
+            // re-checked under the lock: the last ME 2 monitor may have closed (and cleared the slot) meanwhile
+            stateLock.lock()
+            if rs.me2Monitors > 0 { me2Slot.store(f) }
+            stateLock.unlock()
+        }
         if let program = program {
             programSlot.store(program)
             busSlots[0].store(program)
