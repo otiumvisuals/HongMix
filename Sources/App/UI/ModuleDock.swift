@@ -55,6 +55,7 @@ struct BottomRow: View {
                             engine.bottomLayout.update(m.id) { if $0.kind == .audioMixer { $0.auto = true } else { $0.width = $0.kind.defaultWidth } }
                         },
                         menu: ModuleMenuBuilder(module: m, index: i, count: layout.modules.count, engine: engine))
+                        .zIndex(1)      // above a neighbour that is wider than its column (the mixer), which would take its clicks
                     Group {
                         if m.kind == .audioMixer {
                             AudioMixerPanel(sheet: $sheet, inputStripsCollapsed: $audioInputStripsCollapsed,
@@ -130,6 +131,7 @@ struct ColumnDivider: NSViewRepresentable {
         private var actions: [() -> Void] = []
 
         override var isFlipped: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // drag right away, also in an inactive window
         override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
 
         override func draw(_ dirty: NSRect) {
