@@ -1,16 +1,15 @@
 import SwiftUI
 import AppKit
 
-/// Main window, bottom row: inputs | module columns | audio mixer, with draggable dividers between them.
+/// Main window, bottom row: inputs | module columns (the audio mixer is one of them), with draggable dividers.
 /// Widths come from BottomRowWidths (ModuleLayout.swift): the inputs take the rest, then the modules shrink,
-/// then the mixer, then the row scrolls sideways.
+/// then the audio mixer, then the row scrolls sideways.
 struct BottomRow: View {
     @Environment(SwitcherEngine.self) var engine
     @Environment(\.openWindow) private var openWindow
     @Binding var sheet: SheetRequest?
     @Binding var audioInputStripsCollapsed: Bool
-    let mixerVisible: Bool
-    /// The mixer's automatic width (just wide enough for its strips) and its minimum.
+    /// The mixer's automatic width (just wide enough for its strips).
     let autoMixerWidth: CGFloat
     let inputDockLeft: Bool
     @ViewState private var dragStart: Double? = nil
@@ -21,15 +20,21 @@ struct BottomRow: View {
 
     private var mixerMin: Double { audioInputStripsCollapsed ? 250 : 340 }
 
+    private func column(_ m: ModuleConfig, maxSide: Double) -> BottomRowWidths.Column {
+        if m.kind == .audioMixer {
+            let want = m.auto ? Double(autoMixerWidth) : m.width
+            return .init(want: min(maxSide, max(mixerMin, want)), min: mixerMin, last: true)
+        }
+        return .init(want: min(m.width, maxSide), min: m.kind.minWidth)
+    }
+
     var body: some View {
         GeometryReader { geo in
             let total = Double(geo.size.width)
             let layout = engine.bottomLayout
             let maxSide = max(mixerMin, total * 0.6)
-            let mixerWant = min(maxSide, max(mixerMin, layout.mixerWidth ?? Double(autoMixerWidth)))
             let w = BottomRowWidths.solve(total: total, inputsMin: inputDockLeft ? Self.dockedInputs : Self.inputsMin,
-                                          modules: layout.modules.map { (min($0.width, maxSide), $0.kind.minWidth) },
-                                          mixer: mixerVisible ? (mixerWant, mixerMin) : nil,
+                                          modules: layout.modules.map { column($0, maxSide: maxSide) },
                                           inputsFixed: inputDockLeft ? Self.dockedInputs : nil)
             let row = HStack(spacing: 0) {
                 InputGrid(sheet: $sheet)
@@ -37,22 +42,30 @@ struct BottomRow: View {
                     .frame(maxHeight: .infinity, alignment: .topLeading)
                 if inputDockLeft { Spacer(minLength: 0) }
                 ForEach(Array(layout.modules.enumerated()), id: \.element.id) { i, m in
-                    ColumnDivider(help: L("드래그해서 모듈 너비 조절 · 더블클릭 = 기본 너비")) { dx in
-                        if dragStart == nil { dragStart = w.modules[i] }
-                        setWidth(m.id, (dragStart ?? m.width) - dx, max: maxSide)
-                    } ended: { dragStart = nil } reset: { setWidth(m.id, m.kind.defaultWidth, max: maxSide) }
-                    ModuleColumn(module: m, index: i, count: layout.modules.count)
-                        .frame(width: CGFloat(w.modules[i]))
-                }
-                if mixerVisible {
-                    ColumnDivider(help: L("드래그해서 오디오 믹서 너비 조절 · 더블클릭 = 자동")) { dx in
-                        if dragStart == nil { dragStart = w.mixer }
-                        engine.bottomLayout.mixerWidth = min(maxSide, max(mixerMin, (dragStart ?? w.mixer) - dx))
-                    } ended: { dragStart = nil } reset: { engine.bottomLayout.mixerWidth = nil }
-                    AudioMixerPanel(sheet: $sheet, inputStripsCollapsed: $audioInputStripsCollapsed,
-                                    onPopOut: { openWindow(id: "audiomixer") })
-                        .frame(width: CGFloat(w.mixer))
-                        .frame(maxHeight: .infinity)
+                    ColumnDivider(
+                        help: m.kind == .audioMixer ? L("드래그해서 오디오 믹서 너비 조절 · 더블클릭 = 자동 · 우클릭 = 메뉴")
+                                                     : L("드래그해서 모듈 너비 조절 · 더블클릭 = 기본 너비 · 우클릭 = 메뉴"),
+                        changed: { dx in
+                            if dragStart == nil { dragStart = w.modules[i] }
+                            let v = min(maxSide, max(column(m, maxSide: maxSide).min, (dragStart ?? m.width) - dx))
+                            engine.bottomLayout.update(m.id) { $0.width = v; $0.auto = false }
+                        },
+                        ended: { dragStart = nil },
+                        reset: {
+                            engine.bottomLayout.update(m.id) { if $0.kind == .audioMixer { $0.auto = true } else { $0.width = $0.kind.defaultWidth } }
+                        },
+                        menu: ModuleMenuBuilder(module: m, index: i, count: layout.modules.count, engine: engine))
+                    Group {
+                        if m.kind == .audioMixer {
+                            AudioMixerPanel(sheet: $sheet, inputStripsCollapsed: $audioInputStripsCollapsed,
+                                            onPopOut: { openWindow(id: "audiomixer") })
+                        } else {
+                            ModuleColumn(module: m, index: i, count: layout.modules.count)
+                        }
+                    }
+                    .frame(width: CGFloat(w.modules[i]))
+                    .frame(maxHeight: .infinity)
+                    .clipped()
                 }
             }
             if w.contentWidth > total + 0.5 {
@@ -63,42 +76,97 @@ struct BottomRow: View {
         }
         .clipped()
     }
+}
 
-    private func setWidth(_ id: UUID, _ v: Double, max: Double) {
-        guard let i = engine.bottomLayout.modules.firstIndex(where: { $0.id == id }) else { return }
-        let m = engine.bottomLayout.modules[i]
-        engine.bottomLayout.modules[i].width = Swift.min(max, Swift.max(m.kind.minWidth, v))
+/// The items of a column's menu (its header's ⋯ and a right-click on the divider to its left).
+struct ModuleMenuBuilder {
+    let module: ModuleConfig
+    let index: Int
+    let count: Int
+    let engine: SwitcherEngine
+
+    func items() -> [(title: String, enabled: Bool, action: () -> Void)] {
+        let id = module.id, e = engine
+        var out: [(String, Bool, () -> Void)] = [
+            (L("왼쪽으로"), index > 0, { e.bottomLayout.move(id, by: -1) }),
+            (L("오른쪽으로"), index < count - 1, { e.bottomLayout.move(id, by: 1) }),
+        ]
+        if module.kind == .audioMixer {
+            out.append((L("오디오 믹서 너비 자동"), !module.auto, { e.bottomLayout.update(id) { $0.auto = true } }))
+            out.append((L("오디오 믹서 숨기기"), true, { e.bottomLayout.remove(id) }))
+        } else {
+            out.append((L("모듈 닫기"), true, { e.bottomLayout.remove(id) }))
+        }
+        return out
     }
 }
 
-/// A 7-point wide divider between columns: drag sideways, double-click to reset.
-struct ColumnDivider: View {
+/// A 7-point wide divider between columns, as an AppKit view: drag sideways, double-click to reset, right-click for
+/// the column's menu. (A SwiftUI drag gesture here did not get the mouse reliably.)
+struct ColumnDivider: NSViewRepresentable {
     let help: String
     let changed: (Double) -> Void
     let ended: () -> Void
     let reset: () -> Void
-    @ViewState private var lastClick = Date.distantPast
+    let menu: ModuleMenuBuilder
 
-    var body: some View {
-        ZStack {
-            Rectangle().fill(Color.black).frame(width: 1)
-            Capsule().fill(Color.white.opacity(0.18)).frame(width: 3, height: 40)
+    func makeNSView(context: Context) -> DividerView { DividerView() }
+
+    func updateNSView(_ v: DividerView, context: Context) {
+        v.changed = changed; v.ended = ended; v.reset = reset; v.menuItems = menu.items
+        v.toolTip = help
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: DividerView, context: Context) -> CGSize? {
+        CGSize(width: BottomRowWidths.divider, height: proposal.height ?? 100)
+    }
+
+    final class DividerView: NSView {
+        var changed: (Double) -> Void = { _ in }
+        var ended: () -> Void = {}
+        var reset: () -> Void = {}
+        var menuItems: () -> [(title: String, enabled: Bool, action: () -> Void)] = { [] }
+        private var startX: CGFloat?
+        private var actions: [() -> Void] = []
+
+        override var isFlipped: Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+
+        override func draw(_ dirty: NSRect) {
+            NSColor.black.setFill()
+            NSRect(x: bounds.midX - 0.5, y: 0, width: 1, height: bounds.height).fill()
+            NSColor.white.withAlphaComponent(0.18).setFill()
+            NSBezierPath(roundedRect: NSRect(x: bounds.midX - 1.5, y: bounds.midY - 20, width: 3, height: 40), xRadius: 1.5, yRadius: 1.5).fill()
         }
-        .frame(width: CGFloat(BottomRowWidths.divider))
-        .frame(maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-        // one gesture: a drag resizes, two short clicks within 0.35 s reset (a separate double-tap gesture
-        // held the drag back until it gave up)
-        .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { g in if abs(g.translation.width) >= 1 { changed(Double(g.translation.width)) } }
-            .onEnded { g in
-                ended()
-                guard abs(g.translation.width) < 2 else { return }
-                let now = Date()
-                if now.timeIntervalSince(lastClick) < 0.35 { reset(); lastClick = .distantPast } else { lastClick = now }
-            })
-        .help(help)
+
+        override func mouseDown(with e: NSEvent) {
+            if e.clickCount >= 2 { startX = nil; reset(); return }
+            startX = e.locationInWindow.x
+        }
+        override func mouseDragged(with e: NSEvent) {
+            guard let s = startX else { return }
+            changed(Double(e.locationInWindow.x - s))
+        }
+        override func mouseUp(with e: NSEvent) {
+            if startX != nil { ended() }
+            startX = nil
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let m = NSMenu()
+            actions = []
+            for item in menuItems() {
+                let mi = NSMenuItem(title: item.title, action: item.enabled ? #selector(run(_:)) : nil, keyEquivalent: "")
+                mi.target = self
+                mi.tag = actions.count
+                mi.isEnabled = item.enabled
+                actions.append(item.action)
+                m.addItem(mi)
+            }
+            m.autoenablesItems = false
+            return m
+        }
+        @objc private func run(_ sender: NSMenuItem) { if actions.indices.contains(sender.tag) { actions[sender.tag]() } }
     }
 }
 
@@ -117,11 +185,11 @@ struct ModuleColumn: View {
                 Text(module.kind.title).font(.system(size: 10, weight: .bold)).foregroundColor(.secondary).lineLimit(1)
                 Spacer(minLength: 4)
                 Menu {
-                    Button(L("왼쪽으로")) { engine.bottomLayout.move(module.id, by: -1) }.disabled(index == 0)
-                    Button(L("오른쪽으로")) { engine.bottomLayout.move(module.id, by: 1) }.disabled(index == count - 1)
+                    ForEach(Array(ModuleMenuBuilder(module: module, index: index, count: count, engine: engine).items().enumerated()), id: \.offset) { _, item in
+                        Button(item.title, action: item.action).disabled(!item.enabled)
+                    }
                     Divider()
                     Button(L("창으로 열기")) { openWindowForModule() }
-                    Button(L("모듈 닫기")) { engine.bottomLayout.remove(module.id) }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.system(size: 11))
                 }
@@ -160,7 +228,7 @@ struct ModuleColumn: View {
         case .talentCue: openWindow(id: "talentcue")
         case .replay: openWindow(id: "replay")
         case .ptz: openWindow(id: "ptz")
-        case .scoreboard: break
+        case .scoreboard, .audioMixer: break
         }
     }
 }
@@ -171,17 +239,17 @@ struct ModuleMenuItems: View {
 
     var body: some View {
         ForEach(ModuleKind.allCases.filter(\.available)) { k in
-            Button {
-                engine.bottomLayout.add(k)
-            } label: {
-                Label(k.title, systemImage: k.symbol)
+            if k.allowsSeveral {
+                Button { engine.bottomLayout.add(k) } label: { Label(k.title, systemImage: k.symbol) }
+            } else {
+                // once-only modules: a checkmark, choosing it again closes it
+                Toggle(isOn: Binding(get: { !engine.bottomLayout.canAdd(k) }, set: { _ in engine.bottomLayout.toggle(k) })) {
+                    Label(k.title, systemImage: k.symbol)
+                }
             }
-            .disabled(!engine.bottomLayout.canAdd(k))
         }
         Divider()
         Button(L("이 배치를 새 프로젝트의 기본으로")) { engine.bottomLayout.saveAsDefault() }
-        Button(L("오디오 믹서 너비 자동")) { engine.bottomLayout.mixerWidth = nil }
-            .disabled(engine.bottomLayout.mixerWidth == nil)
     }
 }
 
