@@ -320,13 +320,8 @@ private struct ME2Cell: View {
                     MonitorView(fps: 15, onActiveChange: { [weak input] in input?.setInputTileVisible($0) },
                                 placement: { [weak input] in input?.videoAdjust }) { [weak input] in input?.monitorFrame() }
                         .id(input.id)   // see the Preview monitor
+                        .allowsHitTesting(false)   // the click goes to the cell, not the monitor's AppKit view
                 } else { Color.black }
-                Color.clear.contentShape(Rectangle())
-                    .onTapGesture {
-                        guard let input else { return }
-                        if (NSApp.currentEvent?.clickCount ?? 1) >= 2 { engine.me2CutDirect(input.id) }
-                        else { engine.me2SetPreview(input.id) }
-                    }
             }
             HStack(spacing: 4) {
                 Text(input.map { "\(engine.number(of: $0)). \($0.name)" } ?? L("비어 있음"))
@@ -342,6 +337,12 @@ private struct ME2Cell: View {
             .background(onPgm ? Theme.program : (onPvw ? Theme.preview : Color.black.opacity(0.5)))
         }
         .frame(height: height)
+        .contentShape(Rectangle())
+        // click = ME 2 Preview, double-click = straight to ME 2 Program (the first click already previewed it)
+        .onTapGesture {
+            guard let input else { return }
+            if NSApp.safeClickCount >= 2 { engine.me2CutDirect(input.id) } else { engine.me2SetPreview(input.id) }
+        }
         .overlay(Rectangle().stroke(onPgm ? Theme.program : (onPvw ? Theme.preview : Color.white.opacity(0.2)), lineWidth: onPgm || onPvw ? 2 : 1))
         .contextMenu {
             Menu(L("이 칸에 보여줄 입력")) {

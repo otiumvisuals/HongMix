@@ -1116,7 +1116,7 @@ struct InputBox: View {
             .background(AppSkin.isMono ? Theme.panelDark : headerColor)
             .contentShape(Rectangle())
             .onTapGesture {
-                if (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
+                if NSApp.safeClickCount >= 2 {
                     sheet = doubleClickSheet
                 } else if input.collapsed || input.folded {
                     engine.setPreview(input.id)
@@ -1184,7 +1184,7 @@ struct InputBox: View {
             Color.clear.contentShape(Rectangle())
                 .onTapGesture {
                     engine.setPreview(input.id)
-                    if (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
+                    if NSApp.safeClickCount >= 2 {
                         sheet = doubleClickSheet
                     }
                 }

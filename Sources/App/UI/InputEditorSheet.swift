@@ -895,7 +895,7 @@ struct InputEditorSheet: View {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         fill(p)
-                        if (NSApp.currentEvent?.clickCount ?? 1) >= 2 { commit() }
+                        if NSApp.safeClickCount >= 2 { commit() }
                     }
                     .contextMenu {
                         Button(L("칸에 채우기")) { fill(p) }

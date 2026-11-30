@@ -340,6 +340,13 @@ private struct CueInspector: View {
                     }
                     Toggle(L("Video Cue 입력이 Program으로 가면 이 큐 시작"), isOn: $c.goOnAir)
                     Toggle(L("Program에서 빠지면 멈추고 다음 큐 준비"), isOn: $c.nextOnLeave)
+                    Picker(L("GO 하면 Video Cue 입력을"), selection: $c.me) {
+                        Text(L("전환하지 않음")).tag("")
+                        Text(L("Program에 (ME 1, 따라가는 ME 2도)")).tag(InputDestination.normal.rawValue)
+                        Text(L("ME 1에만 (홀)")).tag(InputDestination.me1Only.rawValue)
+                        Text(L("ME 2에만 (방송, 끝나면 ME 2는 다시 ME 1을 따라감)")).tag(InputDestination.me2Only.rawValue)
+                        Text(L("두 ME 모두")).tag(InputDestination.both.rawValue)
+                    }
                     if playing {
                         Text(L("재생 중인 큐의 시작·끝·페이드 변경은 다음 GO부터, 화면 설정은 바로 적용됩니다.")).font(.caption).foregroundColor(.secondary)
                     }

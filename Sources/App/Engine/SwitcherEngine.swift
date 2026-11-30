@@ -417,6 +417,8 @@ final class SwitcherEngine {
         GuestCallEngine.shared.inputs = { [weak self] in self?.inputs ?? [] }
         GuestCallEngine.shared.engine = self
         VideoCueEngine.outputs = { [weak self] in self?.inputs.filter { $0 is VideoCueInput }.map(\.id) ?? [] }
+        VideoCueEngine.cueStarted = { [weak self] cue in self?.videoCueStarted(cue) }
+        VideoCueEngine.cueEnded = { [weak self] cue, next in self?.videoCueEnded(cue, next: next) }
     }
 
     private func watch(_ id: UUID, _ publisher: ObservableObjectPublisher, output: Bool = false) {
@@ -2106,6 +2108,7 @@ final class SwitcherEngine {
                 .compactMap { (2...4).contains($0) ? st.busSources[$0 - 2] : nil }
             let shown = liveOuts.contains { $0.routing.source == me2 } || neededBusSources.contains(me2)
                 || st.fullscreenSource == me2 || st.displaySources.contains(me2) || st.me2Monitors > 0
+                || st.multiViews.contains { $0.resolvedSlots.contains(.me2) }
             if shown {
                 let m = st.mes[1]
                 me2Job = MetalMixer.MixJob(layers: meLayers(m, master: st.master, find: find), t: t2,
@@ -2182,7 +2185,7 @@ final class SwitcherEngine {
                 } else {
                     var mv = st.multiViews[0]
                     if case .multiviewID(let id) = src, let m = st.multiViews.first(where: { $0.id == id }) { mv = m }
-                    f = renderMultiView(mv, ins: ins, st: st, program: program, pvw: pvw, fmt: fmt)
+                    f = renderMultiView(mv, ins: ins, st: st, program: program, me2: me2Frame, pvw: pvw, fmt: fmt)
                     mvLastFrames[src] = f
                 }
             }
@@ -2308,7 +2311,7 @@ final class SwitcherEngine {
     }
 
     private func renderMultiView(_ mv: MultiViewConfig, ins: [InputSource], st: RenderState, program: CVPixelBuffer?,
-                                 pvw: InputSource?, fmt: VideoFormat) -> CVPixelBuffer? {
+                                 me2: CVPixelBuffer?, pvw: InputSource?, fmt: VideoFormat) -> CVPixelBuffer? {
         let rects = mv.layout.rects(width: CGFloat(fmt.width), height: CGFloat(fmt.height))
         let green: (Float, Float, Float) = (0.16, 0.72, 0.24)
         let red: (Float, Float, Float) = (0.86, 0.16, 0.16)
@@ -2346,6 +2349,9 @@ final class SwitcherEngine {
             case .talent:
                 t = TileSpec(buffer: TalentFrames.shared.latest, params: LayerParams(), rect: r)
                 t.borderColor = gray
+            case .me2:
+                t = TileSpec(buffer: st.mes.count > 1 ? me2 : nil, params: LayerParams(), rect: r)
+                t.borderColor = mv.showTally ? red : gray
             case .empty, .auto:   // .auto never comes out of cellTargets
                 t = TileSpec(buffer: nil, params: LayerParams(), rect: r)
                 t.borderColor = gray
@@ -2692,6 +2698,29 @@ extension SwitcherEngine {
         guard let p = me2, !p.follow, !p.transitioning, let id = p.programID, let i = input(withID: id),
               i.destination == .me2Only, i.returnAfterEnd, i.supportsTransport, !i.looping, i.duration > 0,
               i.position >= i.duration - 0.15 else { return }
+        me2Follow()
+    }
+
+    /// Video Cue: GO on a cue with an ME puts the Video Cue input (the first one showing the cue) there.
+    /// The input takes the cue's destination, so later switches route it the same way.
+    fileprivate func videoCueStarted(_ cue: VideoCue) {
+        guard let d = InputDestination(rawValue: cue.me) else { return }
+        let vcs = inputs.filter { $0 is VideoCueInput }
+        guard let vc = vcs.first(where: { cue.shows(on: $0.id) }) ?? vcs.first else { return }
+        vc.destination = d
+        if d == .me2Only {
+            if me2 != nil, me2?.programID != vc.id { me2CutDirect(vc.id) }
+            return
+        }
+        let me2Done = me2 == nil || d != .both || me2?.programID == vc.id
+        if programID == vc.id && me2Done { return }
+        cutDirect(vc.id)
+    }
+
+    /// An "ME 2 only" cue ended: ME 2 follows ME 1 again (unless the next cue plays on ME 2 too).
+    fileprivate func videoCueEnded(_ cue: VideoCue, next: VideoCue?) {
+        guard cue.me == InputDestination.me2Only.rawValue, next?.me != cue.me, let p = me2, !p.follow,
+              input(withID: p.programID) is VideoCueInput else { return }
         me2Follow()
     }
 
