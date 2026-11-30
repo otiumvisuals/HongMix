@@ -241,6 +241,8 @@ struct ModuleColumn: View {
         case .videoCue: VideoCueModule()
         case .talentCue: TalentCueModule()
         case .scoreboard: ScoreboardModule(module: module)
+        case .replay: ReplayModule()
+        case .ptz: PTZModule(module: module)
         default:
             Text(L("곧 제공됩니다")).font(.caption).foregroundColor(.secondary).padding()
         }
@@ -649,5 +651,167 @@ private struct ScoreboardControls: View {
         }
         .padding(6)
         .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color.white.opacity(0.05)))
+    }
+}
+
+// MARK: - Replay module
+
+/// Compact Instant Replay: recording, deck A / B / both, CAM 1–4, IN / OUT, transport, speeds, recent clips,
+/// → Program. Settings, sources and export stay in the Replay window.
+struct ReplayModule: View {
+    @Environment(SwitcherEngine.self) var engine
+    @ObservedObject private var replay = ReplayEngine.shared
+    @ViewState private var message: String? = nil
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                ModuleKey(title: replay.recording ? L("녹화 중지") : L("녹화 시작"), fill: replay.recording ? Theme.live : ReplayKey.neutral,
+                          height: 26, size: 11) {
+                    if replay.recording { replay.stopRecording() } else { message = replay.startRecording() }
+                }
+                ReplayLive { live in
+                    Text(replay.recording ? "● " + TalentTimer.format(live.status.bufferedSeconds) : "—")
+                        .font(.system(size: 11, weight: .bold).monospacedDigit())
+                        .foregroundColor(replay.recording ? Theme.live : .secondary)
+                        .frame(width: 70, alignment: .trailing)
+                }
+            }
+            HStack(spacing: 4) {
+                ForEach([("A", Set([0])), ("B", Set([1])), ("A+B", Set([0, 1]))], id: \.0) { name, set in
+                    ModuleKey(title: name, fill: replay.selected == set ? Theme.accent : ReplayKey.neutral, height: 24, size: 11) {
+                        replay.selected = set
+                    }
+                }
+            }
+            ReplayLive { live in
+                let ch = live.channels[replay.selected.min() ?? 0]
+                VStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        ForEach(0..<ReplaySettings.maxCameras, id: \.self) { k in
+                            ModuleKey(title: "CAM \(k + 1)", fill: ch.camera == k ? ReplayColors.cams[k % ReplayColors.cams.count] : ReplayKey.neutral, height: 28, size: 11) {
+                                replay.setCamera(k)
+                            }
+                            .opacity(replay.settings.slots[k] == nil ? 0.4 : 1)
+                        }
+                    }
+                    Text(ch.live ? "LIVE" : String(format: "−%.1f s · %d%%", ch.behindLive, Int((ch.speed * 100).rounded())))
+                        .font(.system(size: 20, weight: .bold, design: .monospaced))
+                        .foregroundColor(ch.live ? Theme.live : .white)
+                }
+            }
+            HStack(spacing: 4) {
+                ModuleKey(title: replay.pendingIn == nil ? "IN" : "IN ●", fill: replay.pendingIn == nil ? ReplayKey.neutral : Theme.accent) { replay.markIn() }
+                ModuleKey(title: "OUT") { replay.markOut() }
+            }
+            HStack(spacing: 4) {
+                ModuleKey(title: "−2s") { replay.jump(seconds: -2) }
+                ModuleKey(title: "▶︎ ❚❚", fill: Theme.quickPlay) { replay.playPause() }
+                ModuleKey(title: "+2s") { replay.jump(seconds: 2) }
+                ModuleKey(title: "LIVE", fill: Theme.live) { replay.goLive() }
+            }
+            HStack(spacing: 4) {
+                ForEach([0.25, 0.5, 0.75, 1.0], id: \.self) { v in
+                    ModuleKey(title: "\(Int(v * 100))%", height: 24, size: 11) { replay.setSpeed(v) }
+                }
+            }
+            ScrollView {
+                LazyVStack(spacing: 3) {
+                    ForEach(replay.events.reversed().prefix(12)) { e in
+                        Button { replay.playEvent(e) } label: {
+                            HStack(spacing: 6) {
+                                Text("#\(e.number)").font(.system(size: 11, weight: .bold).monospacedDigit()).frame(width: 34, alignment: .leading)
+                                Text(e.name.isEmpty ? "CAM \(e.camera + 1)" : e.name).font(.system(size: 12)).lineLimit(1)
+                                Spacer()
+                                Text(TalentTimer.format(Double(e.outFrame - e.inFrame) / max(1, replay.frameRate)))
+                                    .font(.system(size: 11).monospacedDigit()).foregroundColor(.secondary)
+                            }
+                            .padding(.horizontal, 6).padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color.white.opacity(0.05)))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            ModuleKey(title: L("→ Program"), fill: Theme.quickPlay, height: 32) { message = replay.replayToProgram() }
+            if let message { Text(message).font(.caption2).foregroundColor(.orange).lineLimit(2) }
+        }
+        .padding(8)
+    }
+}
+
+// MARK: - PTZ module
+
+/// One PTZ camera: picker (follows Preview unless switched off), joystick, zoom, speed, home, presets.
+/// Camera address and preset editing stay in the PTZ window / the input's settings.
+struct PTZModule: View {
+    @Environment(SwitcherEngine.self) var engine
+    let module: ModuleConfig
+
+    private var cameras: [InputSource] {
+        let live = engine.inputs.filter { $0.isLiveSource }
+        return live.filter { $0.config.ptz != nil || $0.kind == .ndi } + live.filter { $0.config.ptz == nil && $0.kind != .ndi }
+    }
+    private var follow: Bool { module.options["follow"] != "0" }
+    private var current: InputSource? { cameras.first { $0.id == module.target } ?? cameras.first }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Picker("", selection: Binding(get: { current?.id }, set: { id in engine.bottomLayout.update(module.id) { $0.target = id } })) {
+                if cameras.isEmpty { Text(L("PTZ로 쓸 수 있는 입력 없음")).tag(UUID?.none) }
+                ForEach(cameras) { i in Text("\(engine.number(of: i)). \(i.name)").tag(UUID?.some(i.id)) }
+            }
+            .labelsHidden()
+            Toggle(L("Preview 따라가기"), isOn: Binding(get: { follow }, set: { v in engine.bottomLayout.update(module.id) { $0.options["follow"] = v ? "1" : "0" } }))
+                .toggleStyle(.checkbox).controlSize(.small).frame(maxWidth: .infinity, alignment: .leading)
+            if let input = current {
+                PTZModuleBody(ptz: PTZManager.shared.controller(for: input)).id(input.id)
+            } else {
+                Text(L("Camera·NDI·SRT·캡처카드 입력을 추가한 뒤, 입력 ⚙ › PTZ에서 카메라를 연결하세요."))
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .onAppear { PTZManager.shared.attach(engine: engine) }
+        .onChange(of: engine.previewID) { _, id in
+            guard follow, let id, let i = engine.input(withID: id), i.isLiveSource, id != module.target else { return }
+            engine.bottomLayout.update(module.id) { $0.target = id }
+        }
+    }
+}
+
+private struct PTZModuleBody: View {
+    @ObservedObject var ptz: PTZController
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Circle().fill(ptz.isConnected ? Color.green : (ptz.cameraError != nil ? Color.orange : Color.secondary)).frame(width: 7, height: 7)
+                Text(ptz.statusText).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                Spacer()
+            }
+            GeometryReader { g in
+                PTZJoystick(ptz: ptz).frame(width: min(g.size.width, 160), height: min(g.size.width, 160))
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(height: 160)
+            PTZZoomRocker(ptz: ptz).frame(height: 26)
+            HStack(spacing: 6) {
+                Image(systemName: "tortoise").font(.system(size: 10)).foregroundColor(.secondary)
+                Slider(value: $ptz.config.panTiltSpeed, in: 0.05...1).controlSize(.small)
+                Image(systemName: "hare").font(.system(size: 10)).foregroundColor(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 60), spacing: 4)], spacing: 4) {
+                ModuleKey(title: L("홈"), height: 26, size: 11) { ptz.home() }
+                ForEach(ptz.config.presets) { p in
+                    ModuleKey(title: p.name.isEmpty ? "\(p.number)" : "\(p.number) \(p.name)",
+                              fill: ptz.activePreset == p.number ? Theme.quickPlay : ReplayKey.neutral, height: 26, size: 11) {
+                        ptz.recallPreset(p.number)
+                    }
+                }
+            }
+        }
     }
 }

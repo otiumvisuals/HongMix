@@ -60,7 +60,7 @@ enum ModuleKind: String, Codable, CaseIterable, Identifiable {
     }
 
     /// Built so far (the others follow; the menu shows only these).
-    var available: Bool { self != .replay && self != .ptz }
+    var available: Bool { true }
 }
 
 struct ModuleConfig: Codable, Equatable, Identifiable {
