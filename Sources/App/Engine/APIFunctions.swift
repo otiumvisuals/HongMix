@@ -838,7 +838,8 @@ enum APIProcessor {
                 e.bottomLayout.add(k)
             }
         case "setmixerwidth":     // HongMix: Value=width in points, empty / auto = automatic
-            e.bottomLayout.mixerWidth = Double(value)
+            guard let m = e.bottomLayout.mixer else { return "Audio mixer hidden" }
+            e.bottomLayout.update(m.id) { if let v = Double(value) { $0.width = max($0.kind.minWidth, v); $0.auto = false } else { $0.auto = true } }
         case "datasourceadd":     // HongMix extension: Value="Name,URL-or-path"
             let parts = value.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count == 2 else { return "Value=Name,URL" }
