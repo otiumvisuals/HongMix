@@ -314,7 +314,7 @@ struct VideoCueModule: View {
                     Button { cue.showList(k) } label: {
                         Text(cue.listName(k)).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                             .padding(.horizontal, 8).frame(height: 22)
-                            .replayKey(k == cue.shown ? Theme.accent : ReplayKey.neutral, radius: 4)
+                            .replayKey(k == cue.shown ? Theme.accent : ReplayKey.neutral, radius: Theme.radius)
                     }
                     .buttonStyle(.plain)
                 }
@@ -352,7 +352,7 @@ struct VideoCueModule: View {
     private func groupHeader(_ g: CueGroup) -> some View {
         HStack(spacing: 6) {
             Button { cue.goGroup(g.id) } label: {
-                Image(systemName: "play.fill").font(.system(size: 9)).frame(width: 22, height: 18)
+                Image(systemName: "play.fill").font(.system(size: 9)).foregroundColor(.white).frame(width: 22, height: 18)
                     .replayKey(HexColor.parse(g.color).map { Color(red: $0.0, green: $0.1, blue: $0.2) } ?? ReplayKey.neutral, radius: 3)
             }
             .buttonStyle(.plain)
@@ -372,9 +372,9 @@ struct VideoCueModule: View {
                 if pausable { cue.togglePause() } else { cue.select(i); cue.go() }
             } label: {
                 Image(systemName: pausable ? (cue.livePaused ? "play.fill" : "pause.fill") : "play.fill")
-                    .font(.system(size: 13)).foregroundColor(live ? .white : Theme.preview)
+                    .font(.system(size: 13)).foregroundColor(live ? .white : Color(red: 0.80, green: 0.83, blue: 1.0))
                     .frame(width: 34, height: 28)
-                    .replayKey(live && cue.livePaused ? Theme.accent : ReplayKey.neutral, radius: 5)
+                    .replayKey(live && cue.livePaused ? Theme.accent : ReplayKey.neutral, radius: Theme.radius)
             }
             .buttonStyle(.plain)
             CueThumbnail(path: c.path, height: 28)
@@ -384,7 +384,7 @@ struct VideoCueModule: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 4).padding(.vertical, 2)
-        .background(RoundedRectangle(cornerRadius: 5).fill(live ? Theme.live.opacity(0.55) : (next ? Theme.preview.opacity(0.22) : Color.white.opacity(0.04))))
+        .background(RoundedRectangle(cornerRadius: Theme.radius).fill(live ? Theme.live.opacity(0.55) : (next ? Theme.preview.opacity(0.22) : Color.white.opacity(0.04))))
         .contentShape(Rectangle())
         .onTapGesture { cue.select(i) }
     }
@@ -394,7 +394,7 @@ struct VideoCueModule: View {
             Button { cue.go() } label: {
                 Text("GO").font(.system(size: 18, weight: .heavy)).foregroundColor(.white)
                     .frame(maxWidth: .infinity, minHeight: 36)
-                    .replayKey(Color(red: 0.16, green: 0.55, blue: 0.25), radius: 6)
+                    .replayKey(Theme.quickPlay, radius: Theme.radius)
             }
             .buttonStyle(.plain)
             .disabled(!cue.list.cues.indices.contains(cue.selected))
@@ -402,7 +402,7 @@ struct VideoCueModule: View {
             small("chevron.down", L("다음 큐 선택")) { cue.next() }
             Button { cue.stop() } label: {
                 Text("STOP").font(.system(size: 12, weight: .heavy)).foregroundColor(.white)
-                    .frame(width: 54, height: 36).replayKey(ReplayKey.neutral, radius: 6)
+                    .frame(width: 54, height: 36).replayKey(ReplayKey.neutral, radius: Theme.radius)
             }
             .buttonStyle(.plain)
             .help(L("현재 큐를 페이드아웃"))
@@ -413,7 +413,7 @@ struct VideoCueModule: View {
     private func small(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 12, weight: .bold)).foregroundColor(.white)
-                .frame(width: 34, height: 36).replayKey(ReplayKey.neutral, radius: 6)
+                .frame(width: 34, height: 36).replayKey(ReplayKey.neutral, radius: Theme.radius)
         }
         .buttonStyle(.plain)
         .help(help)
@@ -440,7 +440,7 @@ private struct ModuleKey: View {
     var body: some View {
         Button(action: action) {
             Text(title).font(.system(size: size, weight: .heavy)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity, minHeight: height).replayKey(fill, radius: 6)
+                .frame(maxWidth: .infinity, minHeight: height).replayKey(fill, radius: Theme.radius)
         }
         .buttonStyle(.plain)
     }
@@ -460,7 +460,7 @@ struct TalentCueModule: View {
             TalentDisplayView(cue: cue)
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 .frame(maxHeight: 110)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.white.opacity(0.2)))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Color.white.opacity(0.2)))
             timer
             HStack(spacing: 6) {
                 TextField("", text: $quick, prompt: Text(L("빠른 메시지 (Enter = 표시)")))
@@ -486,7 +486,7 @@ struct TalentCueModule: View {
                                 if live { Image(systemName: "eye.fill").font(.system(size: 10)) }
                             }
                             .padding(.horizontal, 8).padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 5).fill(live ? Theme.live.opacity(0.55) : Color.white.opacity(0.05)))
+                            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(live ? Theme.live.opacity(0.55) : Color.white.opacity(0.05)))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -513,7 +513,7 @@ struct TalentCueModule: View {
             }
             HStack(spacing: 5) {
                 ModuleKey(title: cue.timer.running ? L("일시정지") : L("시작"),
-                          fill: cue.timer.running ? Theme.accent : Color(red: 0.16, green: 0.55, blue: 0.25)) {
+                          fill: cue.timer.running ? Theme.accent : Theme.quickPlay) {
                     cue.timer.running ? cue.pauseTimer() : cue.startTimer()
                 }
                 ModuleKey(title: L("리셋")) { cue.resetTimer() }
@@ -609,14 +609,14 @@ private struct ScoreboardControls: View {
             HStack(spacing: 4) {
                 ModuleKey(title: "−1", height: 30) { ScoreboardClocks.add(title, scoreID, -1) }
                 ForEach(steps, id: \.self) { s in
-                    ModuleKey(title: "+\(s)", fill: Color(red: 0.16, green: 0.55, blue: 0.25), height: 30) {
+                    ModuleKey(title: "+\(s)", fill: Theme.quickPlay, height: 30) {
                         ScoreboardClocks.add(title, scoreID, s)
                     }
                 }
             }
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.05)))
+        .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color.white.opacity(0.05)))
     }
 
     private var clock: some View {
@@ -630,7 +630,7 @@ private struct ScoreboardControls: View {
             }
             HStack(spacing: 5) {
                 ModuleKey(title: c.running ? L("정지") : L("시작"),
-                          fill: c.running ? Theme.live : Color(red: 0.16, green: 0.55, blue: 0.25)) { clocks.startStop(title.id) }
+                          fill: c.running ? Theme.live : Theme.quickPlay) { clocks.startStop(title.id) }
                 ModuleKey(title: L("리셋")) { clocks.reset(title.id) }
             }
             HStack(spacing: 6) {
@@ -648,6 +648,6 @@ private struct ScoreboardControls: View {
             }
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.05)))
+        .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color.white.opacity(0.05)))
     }
 }
