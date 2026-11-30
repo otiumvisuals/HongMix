@@ -1002,6 +1002,17 @@ enum APIProcessor {
         case "showinputproperties":   // HongMix extension: Input=… Value=tab (0 General … 3 Position … 6 Layers)
             guard let i = input else { return needInput() }
             ContentView.apiShowProperties?(i, Int(value) ?? 0)
+        case "testhittest":            // HongMix test hook: Value=title,x,y — the view under that point (class names, deepest first)
+            let p = value.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
+            guard p.count >= 3, let x = Double(p[1]), let y = Double(p[2]),
+                  let w = NSApp.windows.first(where: { $0.isVisible && $0.title.localizedCaseInsensitiveContains(p[0]) }),
+                  let frameView = w.contentView?.superview else { return "Value=title,x,y" }
+            let cv = w.contentView!
+            let pt = cv.convert(NSPoint(x: x, y: cv.isFlipped ? y : cv.bounds.height - y), to: nil)
+            var v = frameView.hitTest(frameView.convert(pt, from: nil))
+            var names: [String] = []
+            while let cur = v, names.count < 6 { names.append(String(describing: type(of: cur))); v = cur.superview }
+            return "HIT " + names.joined(separator: " < ")
         case "clickwindow", "dragwindow":
             // HongMix test hook: Value=title|sheet,x,y[,x2,y2] — a click (or a drag to x2,y2) sent to that window
             // from inside the app (points from the content's top-left). Never moves the real pointer.
