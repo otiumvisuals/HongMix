@@ -1530,7 +1530,8 @@ struct AudioMixerPanel: View {
             .scrollIndicators(.visible)   // always show: the last strips can be off-screen
             .frame(maxHeight: .infinity)
         }
-        .background(Theme.panel)
+        // in the module row: no own fill, so the window's (hardware) background shows, as behind Video Cue
+        .background(module == nil ? Theme.panel : Color.clear)
     }
 }
 

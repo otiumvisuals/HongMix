@@ -134,7 +134,18 @@ struct ColumnDivider: NSViewRepresentable {
 
         override var isFlipped: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // drag right away, also in an inactive window
+        // the resize cursor via a tracking area: a cursor rect alone was overruled by the SwiftUI host view
         override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .mouseEnteredAndExited, .mouseMoved,
+                                                                   .activeAlways, .inVisibleRect], owner: self))
+        }
+        override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
+        override func mouseEntered(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
+        override func mouseMoved(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
+        override func mouseExited(with event: NSEvent) { if startX == nil { NSCursor.arrow.set() } }
 
         override func draw(_ dirty: NSRect) {
             NSColor.black.setFill()
@@ -148,6 +159,7 @@ struct ColumnDivider: NSViewRepresentable {
             startX = e.locationInWindow.x
         }
         override func mouseDragged(with e: NSEvent) {
+            NSCursor.resizeLeftRight.set()
             guard let s = startX else { return }
             changed(Double(e.locationInWindow.x - s))
         }
