@@ -649,6 +649,13 @@ struct InputGrid: View {
                         .font(.system(size: 10, weight: .bold)).foregroundColor(.secondary)
                     Text("\(shown.count)").font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundColor(.secondary)
                     Spacer()
+                    Menu {
+                        ModuleMenuItems(engine: engine)
+                    } label: {
+                        Label(L("모듈"), systemImage: "plus.rectangle.on.rectangle").font(.system(size: 10, weight: .semibold))
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help(L("모듈 추가: 입력과 오디오 믹서 사이의 빠른 조작 열 (Video Cue · Talent Cue · 스코어보드 · Replay · PTZ)"))
                     Button {
                         compactInputTiles.toggle()
                         engine.inputs.forEach { $0.collapsed = compactInputTiles }
