@@ -299,6 +299,7 @@ struct VideoCueWindow: View {
             }
             .buttonStyle(.plain)
             .help(live && c.kind != .still && cue.liveRunning ? (cue.livePaused ? L("계속 재생") : L("일시정지")) : L("이 큐 바로 시작"))
+            CueThumbnail(path: c.path, height: 22)
             Button { setCue(c.id) { $0.endAction = $0.endAction == .loop ? .hold : .loop } } label: {
                 Image(systemName: "repeat").font(.system(size: 11, weight: .bold))
                     .foregroundColor(c.endAction == .loop ? .white : .secondary)

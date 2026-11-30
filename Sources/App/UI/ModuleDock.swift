@@ -77,6 +77,7 @@ struct ColumnDivider: View {
     let changed: (Double) -> Void
     let ended: () -> Void
     let reset: () -> Void
+    @ViewState private var lastClick = Date.distantPast
 
     var body: some View {
         ZStack {
@@ -87,10 +88,16 @@ struct ColumnDivider: View {
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
         .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-        .gesture(TapGesture(count: 2).onEnded { reset() })
-        .simultaneousGesture(DragGesture(minimumDistance: 1)
-            .onChanged { g in changed(Double(g.translation.width)) }
-            .onEnded { _ in ended() })
+        // one gesture: a drag resizes, two short clicks within 0.35 s reset (a separate double-tap gesture
+        // held the drag back until it gave up)
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { g in if abs(g.translation.width) >= 1 { changed(Double(g.translation.width)) } }
+            .onEnded { g in
+                ended()
+                guard abs(g.translation.width) < 2 else { return }
+                let now = Date()
+                if now.timeIntervalSince(lastClick) < 0.35 { reset(); lastClick = .distantPast } else { lastClick = now }
+            })
         .help(help)
     }
 }
@@ -278,6 +285,7 @@ struct VideoCueModule: View {
                     .replayKey(live && cue.livePaused ? Theme.accent : ReplayKey.neutral, radius: 5)
             }
             .buttonStyle(.plain)
+            CueThumbnail(path: c.path, height: 28)
             Text("\(i + 1)").font(.system(size: 11, weight: .bold).monospacedDigit()).foregroundColor(.secondary)
                 .frame(width: 22, alignment: .trailing)
             Text(c.displayName).font(.system(size: 12, weight: live ? .bold : .regular)).lineLimit(1)
