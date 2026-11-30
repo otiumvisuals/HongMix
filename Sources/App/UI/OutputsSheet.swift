@@ -759,6 +759,10 @@ struct OrientationControls: View {
                 Toggle(L("좌우 반전"), isOn: $orientation.flipH)
                 Toggle(L("상하 반전"), isOn: $orientation.flipV)
             }
+        }
+    }
+}
+
 /// Settings › Video: canvas (resolution) and frame rate, as two choices; "Custom…" for any size.
 struct CanvasPicker: View {
     @Environment(SwitcherEngine.self) var engine
