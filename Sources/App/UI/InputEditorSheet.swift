@@ -27,6 +27,7 @@ struct InputEditorSheet: View {
         case replay = "Instant Replay"
         case videoCue = "Video Cue"
         case multiLayout = "MultiLayout"
+        case clock = "Clock"
 
         var id: String { rawValue }
         var available: Bool {
@@ -53,6 +54,7 @@ struct InputEditorSheet: View {
             case .replay: return "gobackward"
             case .videoCue: return "play.rectangle.on.rectangle"
             case .multiLayout: return "rectangle.3.group"
+            case .clock: return "clock"
             }
         }
         static func of(_ k: InputKind) -> Category {
@@ -73,6 +75,7 @@ struct InputEditorSheet: View {
             case .virtualSet: return .virtualSet
             case .multiLayout: return .multiLayout
             case .videoCall: return .videoCall
+            case .clock: return .clock
             }
         }
     }
@@ -156,6 +159,7 @@ struct InputEditorSheet: View {
         case .virtualSet: return "Virtual Set"
         case .multiLayout: return "MultiLayout"
         case .videoCall: return "Guest"
+        case .clock: return "Clock"
         }
     }
 
@@ -178,6 +182,7 @@ struct InputEditorSheet: View {
         case .virtualSet: return .virtualSet
         case .multiLayout: return .multiLayout
         case .videoCall: return .videoCall
+        case .clock: return .clock
         default: return .media
         }
     }
@@ -257,6 +262,8 @@ struct InputEditorSheet: View {
                 Text(L("큐 목록 재생 입력입니다. 큐 목록, GO/STOP, 페이드는 Video Cue 창(아래쪽 버튼)에서 다룹니다. 소리는 오디오 믹서의 채널로 나오니 버스로 보내 별도 출력에 연결할 수 있습니다."))
                     .font(.caption).foregroundColor(.secondary)
             }
+        case .clock:
+            ClockSettingsForm(settings: Binding(get: { cfg.clock ?? ClockSettings() }, set: { cfg.clock = $0 }))
         case .photos: photosSection
         case .powerpoint: pdfSection
         case .virtualSet: virtualSetSection
@@ -1036,6 +1043,9 @@ struct InputEditorSheet: View {
         case .videoCall:
             if editing == nil { c.browserURL = GuestCallEngine.blankPage }
             if !nameEdited { c.name = "Guest \(c.guestSlot)" }
+        case .clock:
+            if c.clock == nil { c.clock = ClockSettings() }
+            if editing == nil { c.neverOnAir = true }       // a clock is for the MultiView / monitors by default
         default: break
         }
         if let e = editing {

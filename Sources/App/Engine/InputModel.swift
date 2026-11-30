@@ -7,6 +7,7 @@ enum InputKind: String, Codable, CaseIterable {
     case videoCue                           // VideoCue.swift
     case multiLayout                        // MultiLayout.swift
     case videoCall                          // GuestCall.swift (a browser input showing one VDO.Ninja guest)
+    case clock                              // ClockInput.swift
 
     var label: String {
         switch self {
@@ -28,6 +29,7 @@ enum InputKind: String, Codable, CaseIterable {
         case .virtualSet: return L("가상 세트")
         case .multiLayout: return "MultiLayout"
         case .videoCall: return "Video Call"
+        case .clock: return L("시계")
         }
     }
 
@@ -51,6 +53,7 @@ enum InputKind: String, Codable, CaseIterable {
         case .virtualSet: return "person.crop.rectangle"
         case .multiLayout: return "rectangle.3.group"
         case .videoCall: return "phone.connection"
+        case .clock: return "clock"
         }
     }
 }
@@ -471,6 +474,10 @@ struct InputConfig: Codable, Identifiable, Equatable {
     var audioFX = AudioFX()
     // recording
     var multiCorder: Bool = false
+    /// Never on air: not to Preview / Program, no overlay or layer; still in a MultiView and on monitors (a clock).
+    var neverOnAir: Bool = false
+    /// Clock input settings (ClockFace.swift).
+    var clock: ClockSettings? = nil
     /// Show this input using the compact thumbnail tile layout.
     var collapsed: Bool = false
     /// Fully fold an input card to its title bar while leaving the switcher input available.
@@ -517,6 +524,8 @@ struct InputConfig: Codable, Identifiable, Equatable {
         self.kind = kind
         self.name = name
         collapsed = kind == .audio          // audio-only inputs start collapsed (no empty picture box)
+        neverOnAir = kind == .clock         // a clock is for the MultiView / monitors, not for Program
+        if kind == .clock { clock = ClockSettings() }
         if kind == .pdfSlides { slides.transition = .cut }   // presentations: Cut by default
     }
 
@@ -572,6 +581,8 @@ struct InputConfig: Codable, Identifiable, Equatable {
         channel1 = c.value(.channel1, d.channel1)
         channel2 = c.value(.channel2, d.channel2)
         multiCorder = c.value(.multiCorder, d.multiCorder)
+        neverOnAir = c.value(.neverOnAir, k == .clock)
+        clock = c.value(.clock, d.clock)
         collapsed = c.value(.collapsed, d.collapsed)
         folded = c.value(.folded, d.folded)
         lossMode = c.value(.lossMode, d.lossMode)
@@ -714,6 +725,8 @@ class InputSource: ObservableObject, Identifiable {
     // picture / recording
     @Published var adjust: VideoAdjust { didSet { syncVideoParams() } }
     @Published var multiCorder: Bool
+    /// Never on air (Input settings › General): Preview / Program / overlays / layers refuse it.
+    @Published var neverOnAir: Bool
     @Published var collapsed: Bool = false
     @Published var folded: Bool = false
     @Published var lossMode: Int = 2 { didSet { applyLossSubstitute() } }
@@ -931,6 +944,7 @@ class InputSource: ObservableObject, Identifiable {
         self.returnAfterEnd = config.returnAfterEnd
         self.adjust = config.adjust
         self.multiCorder = config.multiCorder
+        self.neverOnAir = config.neverOnAir
         self.collapsed = config.collapsed
         self.folded = config.folded
         self.lossMode = config.lossMode
@@ -1039,6 +1053,7 @@ class InputSource: ObservableObject, Identifiable {
         c.returnAfterEnd = returnAfterEnd
         c.adjust = adjust
         c.multiCorder = multiCorder
+        c.neverOnAir = neverOnAir
         c.collapsed = collapsed
         c.folded = folded
         c.lossMode = lossMode
@@ -1094,6 +1109,7 @@ class InputSource: ObservableObject, Identifiable {
         case .virtualSet: return VirtualSetInput(config: config)
         case .multiLayout: return MultiLayoutInput(config: config)
         case .videoCall: return BrowserInput(config: config)
+        case .clock: return ClockInput(config: config)
         }
     }
 }

@@ -580,7 +580,9 @@ final class SwitcherEngine {
         syncRenderLists()
         input.start()
         linkVirtualInputs()
-        if programID == nil {
+        if input.neverOnAir {
+            // a clock for the MultiView: never put on Program / Preview by itself
+        } else if programID == nil {
             withState { $0.mes[0].programID = input.id }
             programID = input.id
         } else if previewID == nil {
@@ -920,7 +922,24 @@ final class SwitcherEngine {
 
     // MARK: Switching (main thread)
 
+    /// An input set to "never on air" (a clock for the MultiView): refused for Preview, Program and overlays.
+    func refusedOffAir(_ id: UUID?) -> Bool {
+        guard let i = input(withID: id), i.neverOnAir else { return false }
+        lastMessage = Lf("%@: 방송에 내보내지 않는 입력입니다 (MultiView·모니터 전용)", i.name)
+        return true
+    }
+
+    /// "Never on air" on / off. Turned on, the input leaves Preview (ME 1 and ME 2); Program is left alone (that
+    /// would cut away live) — the next switch takes it off.
+    func setNeverOnAir(_ input: InputSource, _ on: Bool) {
+        input.neverOnAir = on
+        guard on else { return }
+        if previewID == input.id { withState { $0.mes[0].previewID = nil }; previewID = nil; switchEvents.send() }
+        if me2?.previewID == input.id { withState { $0.me2 { $0.previewID = nil } }; me2?.previewID = nil; switchEvents.send() }
+    }
+
     func setPreview(_ id: UUID?) {
+        if refusedOffAir(id) { return }
         if let t = input(withID: id) as? TitleInput { t.setOffAir(false) }
         withState { $0.mes[0].previewID = id }
         previewID = id
@@ -1003,6 +1022,7 @@ final class SwitcherEngine {
     }
 
     func cutDirect(_ id: UUID) {
+        if refusedOffAir(id) { return }
         let r = route(id, from: .me1)
         guard r.me1 else { me2Take(id, r, auto: nil); return }
         afterLayoutExit(to: id) { [weak self] in
@@ -1054,7 +1074,7 @@ final class SwitcherEngine {
     }
 
     func quickPlay(_ id: UUID) {
-        if id == programID { return }
+        if id == programID || refusedOffAir(id) { return }
         setPreview(id)
         transition(slot: 1)
     }
@@ -1169,6 +1189,7 @@ final class SwitcherEngine {
     }
 
     func overlayIn(_ channel: Int, _ id: UUID) {
+        if refusedOffAir(id) { return }
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
         // Only ME 2 input (a commercial): an ME 1 overlay key puts it on ME 2's overlay only
@@ -2755,7 +2776,7 @@ extension SwitcherEngine {
     // Operator actions on ME 2: they take ME 2 off "follow" (an input on Always both switches both MEs)
 
     func me2SetPreview(_ id: UUID?) {
-        guard me2 != nil else { return }
+        guard me2 != nil, !refusedOffAir(id) else { return }
         if route(id, from: .me2).refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
         me2?.follow = false
         applyME2Preview(id)
@@ -2773,7 +2794,7 @@ extension SwitcherEngine {
 
     /// Puts `id` straight on ME 2's Program (Preview stays).
     func me2CutDirect(_ id: UUID) {
-        guard me2 != nil else { return }
+        guard me2 != nil, !refusedOffAir(id) else { return }
         let r = route(id, from: .me2)
         if r.refused { lastMessage = L("ME 1 전용 입력: ME 2에 올리지 않음"); return }
         if r.me1 { cutDirect(id); return }
@@ -2962,6 +2983,7 @@ extension SwitcherEngine {
     }
 
     func me2OverlayIn(_ channel: Int, _ id: UUID) {
+        if refusedOffAir(id) { return }
         let c = channel - 1
         guard me2 != nil, (0..<MEPanel.overlayCount).contains(c), input(withID: id) != nil else { return }
         withState { $0.me2 { $0.overlayIn(c, id) } }
@@ -3000,6 +3022,7 @@ extension SwitcherEngine {
     // Master Overlays (1-based) and Master FTB
 
     func masterOverlayIn(_ channel: Int, _ id: UUID) {
+        if refusedOffAir(id) { return }
         let c = channel - 1
         guard (0..<MasterState.overlayCount).contains(c), input(withID: id) != nil else { return }
         let replaced = master.overlayOn[c] && master.overlayIDs[c] != id ? master.overlayIDs[c] : nil

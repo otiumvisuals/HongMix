@@ -187,6 +187,10 @@ XML 상태: `<mix number="2"><preview/><active/></mix>` (vMix와 같음, Compani
 | `ReplaySetSource` | Input, Value=CAM 1~4 | 입력을 리플레이 카메라 슬롯에 지정합니다. |
 | `VideoCueGo / VideoCueStop / VideoCuePanic` |  | Video Cue: 다음 큐 시작(크로스페이드) · 현재 큐 페이드아웃 · 즉시 검은 화면과 무음. |
 | `VideoCueNext / VideoCuePrevious / VideoCueSelect` | VideoCueSelect: Value=큐 번호(1부터) | 다음 GO로 시작할 큐를 고릅니다. |
+| `ClockStart / ClockStop / ClockStartStop / ClockReset` | Input=시계 입력 | 시계 입력의 타이머(카운트다운·카운트업·스톱워치)를 시작·정지·리셋합니다. |
+| `SetClockCountdown` | Input=시계, Value=mm:ss·초 또는 `to HH:mm` | 카운트다운 시간(또는 그 시각까지)으로 바꾸고 리셋합니다. |
+| `SetNeverOnAir` | Input, Value=On·Off | 방송에 내보내지 않음: Preview·Program·오버레이·레이어 거부, MultiView·모니터에는 보임 (시계는 기본 On). XML: `hmNeverOnAir`, 시계는 `hmClock`·`hmClockRunning`. |
+| `AddInput` | Value=Clock\|clock·countdown·countup·stopwatch | 시계 입력 추가 (기본: 빨간색, 화면의 75%, Mac 설정에 따라 24시간 또는 AM/PM). |
 | `VideoCueAdd` | Value=파일 경로 | 큐 목록 끝에 영상·이미지·오디오 파일을 추가합니다. |
 | `VideoCuePause` |  | 재생 중인 큐를 일시정지 / 계속 재생합니다. |
 | `VideoCueList / VideoCueListAdd` | Value=목록 번호·이름 / 새 이름 | 보이는 큐 목록(탭)을 바꾸거나 새로 만듭니다. GO는 보이는 목록에서 재생하고, 다른 목록의 큐는 계속 재생됩니다. |
