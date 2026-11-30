@@ -2394,7 +2394,7 @@ final class SwitcherEngine {
             }
             t.labelBelow = below
             t.borderWidth = bw
-            if !mv.showLabels { t.label = nil }
+            if !mv.labelShown(idx) { t.label = nil }
             tiles.append(t)
         }
         return mixer?.renderTiles(tiles)
