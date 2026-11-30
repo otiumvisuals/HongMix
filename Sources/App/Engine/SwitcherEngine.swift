@@ -2492,6 +2492,9 @@ final class SwitcherEngine {
         p.replay = ReplayEngine.shared.settings
         p.videoCue = VideoCueEngine.shared.list
         p.guestRoom = GuestCallEngine.shared.room
+        let vcLists = VideoCueEngine.shared.allLists
+        p.videoCueLists = vcLists.count > 1 ? vcLists : nil      // one list: as before (older builds read videoCue)
+        p.videoCueShown = vcLists.count > 1 ? VideoCueEngine.shared.shown : nil
         p.busSources = busSources
         p.multiViews = multiViews
         p.stingers = stingers
@@ -2529,7 +2532,7 @@ final class SwitcherEngine {
         if let b = project.busSettings, b.count == AudioMixer.busCount { busSettings = b }
         ducking = project.ducking ?? DuckSettings()
         if let r = project.replay { ReplayEngine.shared.settings = r }
-        VideoCueEngine.shared.load(project.videoCue ?? VideoCueList())
+        VideoCueEngine.shared.load(project.videoCue ?? VideoCueList(), lists: project.videoCueLists, shown: project.videoCueShown ?? 0)
         GuestCallEngine.shared.load(project.guestRoom)
         masterVolume = project.masterVolume ?? masterVolume
         if let s = project.stingers, let first = s.first { stingers = [first] }
@@ -3074,6 +3077,9 @@ struct ProjectFile: Codable {
     var guestRoom: GuestRoom? = nil
     var me2: MEPanel? = nil
     var master: MasterPanel? = nil
+    /// Video Cue playlists (only with more than one; `videoCue` is the shown one, for older builds).
+    var videoCueLists: [VideoCueList]? = nil
+    var videoCueShown: Int? = nil
 
     static var autosaveURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
