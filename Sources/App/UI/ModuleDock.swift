@@ -59,7 +59,9 @@ struct BottomRow: View {
                     Group {
                         if m.kind == .audioMixer {
                             AudioMixerPanel(sheet: $sheet, inputStripsCollapsed: $audioInputStripsCollapsed,
-                                            onPopOut: { openWindow(id: "audiomixer") })
+                                            onPopOut: { openWindow(id: "audiomixer") },
+                                            module: ModuleMenuBuilder(module: m, index: i, count: layout.modules.count, engine: engine))
+                                .background(Color.black.opacity(0.12))
                         } else {
                             ModuleColumn(module: m, index: i, count: layout.modules.count)
                         }

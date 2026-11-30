@@ -1357,6 +1357,8 @@ struct AudioMixerPanel: View {
     @Binding var inputStripsCollapsed: Bool
     /// Docked mixer only: opens it as a separate window
     var onPopOut: (() -> Void)? = nil
+    /// In the main window's module row: the same header as the other modules (⋯ menu, open as window, hide).
+    var module: ModuleMenuBuilder? = nil
     @ViewState private var showAudioOutputs = false
     @AppStorage("audioMetersCollapsed") private var metersCollapsed = false
     /// What the input faders control: 0 = the channel (Master), 1…7 = that bus's own level per input (sends on faders)
@@ -1367,19 +1369,31 @@ struct AudioMixerPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 HStack(spacing: 6) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(Theme.accent)
-                    Text(inputStripsCollapsed ? "Audio" : "Audio Mixer")
-                        .font(.system(size: 11, weight: .bold))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                    if module != nil {      // module look (as Video Cue)
+                        Image(systemName: ModuleKind.audioMixer.symbol)
+                            .font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary)
+                        Text(inputStripsCollapsed ? "Audio" : "Audio Mixer")
+                            .font(.system(size: 10, weight: .bold)).foregroundColor(.secondary)
+                            .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    } else {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(Theme.accent)
+                        Text(inputStripsCollapsed ? "Audio" : "Audio Mixer")
+                            .font(.system(size: 11, weight: .bold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
                 if !inputStripsCollapsed {
-                    Slider(value: Bindable(engine).headphonesVolume, in: 0...1)
-                        .controlSize(.mini)
-                        .frame(width: 54)
-                        .help(L("헤드폰 볼륨"))
+                    // headphone (monitor) volume: an icon in front, it read as an unlabeled slider
+                    HStack(spacing: 3) {
+                        Image(systemName: "headphones").font(.system(size: 9, weight: .semibold)).foregroundColor(.secondary)
+                        Slider(value: Bindable(engine).headphonesVolume, in: 0...1)
+                            .controlSize(.mini)
+                            .frame(width: 54)
+                    }
+                    .help(L("헤드폰 볼륨"))
                 }
                 Spacer(minLength: 4)
                 if !inputStripsCollapsed && !engine.visibleBuses.isEmpty {
@@ -1431,7 +1445,7 @@ struct AudioMixerPanel: View {
                 .toggleStyle(.button)
                 .controlSize(.small)
                 .help(L("헤드폰 모니터. Solo가 켜져 있으면 Solo 신호를 듣습니다."))
-                if let onPopOut {
+                if let onPopOut, module == nil {
                     Button(action: onPopOut) {
                         Image(systemName: "macwindow.badge.plus")
                             .font(.system(size: 11, weight: .semibold))
@@ -1449,11 +1463,41 @@ struct AudioMixerPanel: View {
                 }
                 .buttonStyle(.plain)
                 .help(inputStripsCollapsed ? L("오디오 입력 채널 펼치기") : L("오디오 입력 채널 접기"))
+                if let module {
+                    // the module controls, as on every module: ⋯ menu, open as window, hide
+                    Menu {
+                        ForEach(Array(module.items().enumerated()), id: \.offset) { _, item in
+                            Button(item.title, action: item.action).disabled(!item.enabled)
+                        }
+                        if let onPopOut {
+                            Divider()
+                            Button(L("창으로 열기"), action: onPopOut)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.system(size: 11))
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help(L("모듈 메뉴"))
+                    if let onPopOut {
+                        Button(action: onPopOut) { Image(systemName: "macwindow").font(.system(size: 10, weight: .semibold)) }
+                            .buttonStyle(.borderless)
+                            .help(L("Audio Mixer를 별도 창으로 열기 (창을 닫으면 다시 여기로)"))
+                    }
+                    Button { module.engine.bottomLayout.remove(module.module.id) } label: {
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                    }
+                    .buttonStyle(.borderless)
+                    .help(L("오디오 믹서 숨기기"))
+                }
             }
             .padding(.horizontal, 8)
-            .frame(height: 30)
-            .background(LinearGradient(colors: [Theme.panelDark, Theme.panel], startPoint: .top, endPoint: .bottom))
-            .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+            .frame(height: module == nil ? 30 : 26)
+            .background(module == nil ? AnyShapeStyle(LinearGradient(colors: [Theme.panelDark, Theme.panel], startPoint: .top, endPoint: .bottom))
+                                      : AnyShapeStyle(Color.clear))
+            .overlay(alignment: .bottom) {
+                if module == nil { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+                else { Divider().overlay(Color.black.opacity(0.35)) }
+            }
             .sheet(isPresented: $showAudioOutputs) { AudioOutputsSheet().environment(engine) }
 
             ScrollView(.horizontal, showsIndicators: true) {
