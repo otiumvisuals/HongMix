@@ -1170,7 +1170,7 @@ final class SwitcherEngine {
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
         // Only ME 2 input (a commercial): an ME 1 overlay key puts it on ME 2's overlay only
         if me2 != nil, destination(of: id) == .me2Only {
-            if channel <= MEPanel.overlayCount { me2MirrorOverlay(channel, id) }
+            if channel <= MEPanel.overlayCount { me2OverlayIn(channel, id) }
             else { lastMessage = L("ME 2 전용 입력: ME 1 오버레이에 올리지 않음") }
             return
         }
@@ -1192,7 +1192,6 @@ final class SwitcherEngine {
         withState { $0.mes[0].overlayOut(c) }
         overlayOn[c] = false
         leftLive(overlayIDs[c], overlay: true)
-        me2MirrorOverlay(channel, nil)
         switchEvents.send()
     }
 
@@ -1206,7 +1205,7 @@ final class SwitcherEngine {
         }
         let was = overlayOn[c]
         overlayOn[c] = false
-        if was { leftLive(overlayIDs[c], overlay: true); me2MirrorOverlay(channel, nil) }
+        if was { leftLive(overlayIDs[c], overlay: true) }
         switchEvents.send()
     }
 
@@ -1653,6 +1652,10 @@ final class SwitcherEngine {
             let ac = overlaySettings[c].autoCloseSeconds
             if ac > 0 && nowT - overlayOnSince[c] >= ac { overlayOut(c + 1) }
         }
+        for c in 0..<MasterState.overlayCount where master.overlayOn[c] {
+            let ac = master.overlaySettings[c].autoCloseSeconds
+            if ac > 0 && nowT - masterOnSince[c] >= ac { masterOverlayOut(c + 1) }
+        }
         // MultiCorder "New file every"
         if multiCorderOn && multiCorderSettings.splitMinutes > 0 &&
             nowT - multiCorderStarted >= Double(multiCorderSettings.splitMinutes) * 60 {
@@ -1673,6 +1676,7 @@ final class SwitcherEngine {
     }
     @ObservationIgnored private var programChangeHandled = false
     @ObservationIgnored private var overlayOnSince: [CFTimeInterval] = Array(repeating: 0, count: overlayCount)
+    @ObservationIgnored fileprivate var masterOnSince: [CFTimeInterval] = Array(repeating: 0, count: MasterState.overlayCount)
     @ObservationIgnored private var multiCorderStarted: CFTimeInterval = 0
 
     // MARK: Render loop (render thread)
@@ -2573,6 +2577,11 @@ extension SwitcherEngine {
             var p = MEPanel()
             p.programID = programID
             p.previewID = previewID
+            // overlay 1–4 start set up like ME 1's (off)
+            for c in 0..<MEPanel.overlayCount where destination(of: overlayIDs[c]) != .me1Only {
+                p.overlayIDs[c] = overlayIDs[c]
+                p.overlaySettings[c] = overlaySettings[c]
+            }
             installME2(p)
         } else {
             withState { s in s.mes = [s.mes[0]]; s.me2AudioBus = nil }
@@ -2827,19 +2836,17 @@ extension SwitcherEngine {
         withState { $0.me2 { $0.overlaySettings[c] = o } }
     }
 
-    /// ME 1's overlay 1–4 copied to ME 2's overlay with the same number (same input and settings), so both
-    /// MEs show the same overlays unless ME 2 is changed by hand. Off only when ME 2 still shows ME 1's input
-    /// on that channel; an Only ME 1 input is not copied.
-    fileprivate func me2MirrorOverlay(_ channel: Int, _ id: UUID?) {
+    /// Overlay 1–4 are set up the same on both MEs: the input ME 1 puts on a channel (and its effect / PIP)
+    /// becomes ME 2's input for that channel too, but on/off stays per ME — ME 2's key turns it on there.
+    /// Not while ME 2 shows something else on that channel, and never for an Only ME 1 input.
+    /// (Master Overlays are the ones that go on and off on both MEs.)
+    fileprivate func me2MirrorOverlay(_ channel: Int, _ id: UUID) {
         let c = channel - 1
-        guard let p = me2, (0..<MEPanel.overlayCount).contains(c) else { return }
-        if let id {
-            guard destination(of: id) != .me1Only else { return }
-            setME2OverlaySettings(channel, overlaySettings[c])
-            me2OverlayIn(channel, id)
-        } else if p.overlayOn[c], p.overlayIDs[c] == overlayIDs[c] {
-            me2OverlayOut(channel)
-        }
+        guard let p = me2, (0..<MEPanel.overlayCount).contains(c), !p.overlayOn[c],
+              destination(of: id) != .me1Only else { return }
+        setME2OverlaySettings(channel, overlaySettings[c])
+        me2?.overlayIDs[c] = id
+        withState { $0.me2 { $0.overlays[c].id = id } }
     }
 
     func me2OverlayIn(_ channel: Int, _ id: UUID) {
@@ -2891,6 +2898,7 @@ extension SwitcherEngine {
         }
         master.overlayIDs[c] = id
         master.overlayOn[c] = true
+        masterOnSince[c] = CACurrentMediaTime()
         goLive(id, overlay: true)
         if let r = replaced { leftLive(r, overlay: true) }
         switchEvents.send()

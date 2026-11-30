@@ -267,6 +267,8 @@
  "Output 1 (프로그램)": "Output 1 (Program)",
  "Output — 오버레이 %@ 없이": "Output — without overlay %@",
  "ME 2 전용 입력: T-bar로 ME 1에 올리지 않음": "Only ME 2 input: the T-bar does not take it to ME 1",
+ "Master Overlay %@ (두 ME 모두)": "Master Overlay %@ (both MEs)",
+ "ME 2의 같은 번호 오버레이도 이 설정을 씁니다 (켜고 끄기는 ME마다 따로).": "ME 2's overlay with the same number uses these settings too (on/off is per ME).",
  "ME 2 전용 입력: ME 1 오버레이에 올리지 않음": "Only ME 2 input: it does not go on an ME 1 overlay",
  "클릭: %@ (Preview) 올리기 · 우클릭: 입력 고르기": "Click: put %@ (Preview) on · right-click: choose an input",
  " (두 ME 모두)": " (both MEs)",
