@@ -217,7 +217,16 @@ final class SwitcherEngine {
     }
     var multiCorderSettings = MultiCorderSettings()
     var overlaySettings = [OverlaySettings](repeating: OverlaySettings(), count: overlayCount) {
-        didSet { withState { $0.mes[0].overlaySettings = overlaySettings } }
+        didSet {
+            withState { $0.mes[0].overlaySettings = overlaySettings }
+            // ME 2 channels that still show ME 1's input follow its effect / PIP position too
+            if let p = me2 {
+                for c in 0..<MEPanel.overlayCount where p.overlayIDs[c] != nil && p.overlayIDs[c] == overlayIDs[c]
+                    && p.overlaySettings[c] != overlaySettings[c] {
+                    setME2OverlaySettings(c + 1, overlaySettings[c])
+                }
+            }
+        }
     }
     private(set) var multiCorderOn = false
     /// MultiViews render on every n-th frame (1 = full rate); raised automatically when rendering gets tight.
@@ -1142,6 +1151,10 @@ final class SwitcherEngine {
     func toggleOverlay(_ channel: Int, _ id: UUID) {
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
+        // Only ME 2 input: the key toggles it on ME 2's overlay (it never goes on ME 1)
+        if let p = me2, destination(of: id) == .me2Only, c < MEPanel.overlayCount, p.overlayOn[c], p.overlayIDs[c] == id {
+            me2OverlayOut(channel); return
+        }
         if overlayOn[c] && overlayIDs[c] == id { overlayOut(channel) } else { overlayIn(channel, id) }
     }
 
@@ -1155,6 +1168,12 @@ final class SwitcherEngine {
     func overlayIn(_ channel: Int, _ id: UUID) {
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
+        // Only ME 2 input (a commercial): an ME 1 overlay key puts it on ME 2's overlay only
+        if me2 != nil, destination(of: id) == .me2Only {
+            if channel <= MEPanel.overlayCount { me2MirrorOverlay(channel, id) }
+            else { lastMessage = L("ME 2 전용 입력: ME 1 오버레이에 올리지 않음") }
+            return
+        }
         let replaced = overlayOn[c] && overlayIDs[c] != id ? overlayIDs[c] : nil
         withState { $0.mes[0].overlayIn(c, id) }
         overlayIDs[c] = id
@@ -1162,6 +1181,7 @@ final class SwitcherEngine {
         overlayOnSince[c] = CACurrentMediaTime()
         goLive(id, overlay: true)
         if let r = replaced { leftLive(r, overlay: true) }
+        me2MirrorOverlay(channel, id)
         switchEvents.send()
     }
 
@@ -1172,6 +1192,7 @@ final class SwitcherEngine {
         withState { $0.mes[0].overlayOut(c) }
         overlayOn[c] = false
         leftLive(overlayIDs[c], overlay: true)
+        me2MirrorOverlay(channel, nil)
         switchEvents.send()
     }
 
@@ -1185,7 +1206,7 @@ final class SwitcherEngine {
         }
         let was = overlayOn[c]
         overlayOn[c] = false
-        if was { leftLive(overlayIDs[c], overlay: true) }
+        if was { leftLive(overlayIDs[c], overlay: true); me2MirrorOverlay(channel, nil) }
         switchEvents.send()
     }
 
@@ -2804,6 +2825,21 @@ extension SwitcherEngine {
         guard me2 != nil, (0..<MEPanel.overlayCount).contains(c) else { return }
         me2?.overlaySettings[c] = o
         withState { $0.me2 { $0.overlaySettings[c] = o } }
+    }
+
+    /// ME 1's overlay 1–4 copied to ME 2's overlay with the same number (same input and settings), so both
+    /// MEs show the same overlays unless ME 2 is changed by hand. Off only when ME 2 still shows ME 1's input
+    /// on that channel; an Only ME 1 input is not copied.
+    fileprivate func me2MirrorOverlay(_ channel: Int, _ id: UUID?) {
+        let c = channel - 1
+        guard let p = me2, (0..<MEPanel.overlayCount).contains(c) else { return }
+        if let id {
+            guard destination(of: id) != .me1Only else { return }
+            setME2OverlaySettings(channel, overlaySettings[c])
+            me2OverlayIn(channel, id)
+        } else if p.overlayOn[c], p.overlayIDs[c] == overlayIDs[c] {
+            me2OverlayOut(channel)
+        }
     }
 
     func me2OverlayIn(_ channel: Int, _ id: UUID) {
