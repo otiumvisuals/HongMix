@@ -8,6 +8,7 @@ enum InputKind: String, Codable, CaseIterable {
     case multiLayout                        // MultiLayout.swift
     case videoCall                          // GuestCall.swift (a browser input showing one VDO.Ninja guest)
     case clock                              // ClockInput.swift
+    case omt                                // OMT (Open Media Transport), Inputs.swift
 
     var label: String {
         switch self {
@@ -15,6 +16,7 @@ enum InputKind: String, Codable, CaseIterable {
         case .media: return L("미디어 파일")
         case .stream: return L("스트림 (SRT/RTMP/URL)")
         case .ndi: return "NDI"
+        case .omt: return "OMT"
         case .decklink: return "DeckLink"
         case .color: return L("컬러/컬러바")
         case .image: return L("이미지")
@@ -39,6 +41,7 @@ enum InputKind: String, Codable, CaseIterable {
         case .media: return "film"
         case .stream: return "antenna.radiowaves.left.and.right"
         case .ndi: return "network"
+        case .omt: return "point.3.connected.trianglepath.dotted"
         case .decklink: return "cable.connector"
         case .color: return "paintpalette"
         case .image: return "photo"
@@ -428,6 +431,8 @@ struct InputConfig: Codable, Identifiable, Equatable {
     // ndi
     var ndiSource: String = ""
     var ndiLowBandwidth: Bool = false
+    // omt: a discovered name ("HOST (Source)") or omt://host:port
+    var omtSource: String = ""
     // decklink
     var deckLinkIndex: Int = 0
     // camera
@@ -554,6 +559,7 @@ struct InputConfig: Codable, Identifiable, Equatable {
         rate = c.value(.rate, d.rate)
         ndiSource = c.value(.ndiSource, d.ndiSource)
         ndiLowBandwidth = c.value(.ndiLowBandwidth, d.ndiLowBandwidth)
+        omtSource = c.value(.omtSource, d.omtSource)
         deckLinkIndex = c.value(.deckLinkIndex, d.deckLinkIndex)
         cameraID = c.value(.cameraID, d.cameraID)
         audioDeviceID = c.value(.audioDeviceID, d.audioDeviceID)
@@ -836,7 +842,7 @@ class InputSource: ObservableObject, Identifiable {
     var linkAlive: Bool { false }
 
     /// Inputs that carry a live signal (files, titles, colours, images never "lose signal").
-    var isLiveSource: Bool { [.stream, .ndi, .camera, .decklink, .screen].contains(kind) }
+    var isLiveSource: Bool { [.stream, .ndi, .omt, .camera, .decklink, .screen].contains(kind) }
 
     /// Called ~20×/s on the main thread. Returns +1 when the signal was just lost, -1 when it just returned.
     func checkSignal(now: CFTimeInterval) -> Int {
@@ -1095,6 +1101,7 @@ class InputSource: ObservableObject, Identifiable {
         case .camera: return CameraInput(config: config)
         case .media, .stream: return FFmpegInput(config: config)
         case .ndi: return NDIInput(config: config)
+        case .omt: return OMTInput(config: config)
         case .decklink: return DeckLinkInput(config: config)
         case .color: return ColorInput(config: config)
         case .image: return ImageInput(config: config)
