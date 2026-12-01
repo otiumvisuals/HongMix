@@ -121,7 +121,7 @@ private final class BackstageController {
         guard budget.allow(at: Date()) else { return }       // keep the Talent screen; stop restarting
         // HongMix.app is three folders up: …/HongMix.app/Contents/Helpers/HongMix Backstage.app
         let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {    // the process is already gone: no need to wait long
             let c = NSWorkspace.OpenConfiguration()
             c.activates = true
             NSWorkspace.shared.openApplication(at: app, configuration: c)

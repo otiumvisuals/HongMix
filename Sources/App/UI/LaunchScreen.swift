@@ -44,7 +44,11 @@ final class LaunchModel: ObservableObject {
         guard !started else { return }
         started = true
         let t0 = CACurrentMediaTime()
-        let pace = 0.55                       // deliberate boot cadence; full sequence is at least 5 seconds
+        // deliberate boot cadence; full sequence is at least 5 seconds — but not after a crash: the stage screens
+        // hold the last picture (Backstage) until the monitor outputs open, so get there as soon as the live
+        // sources are back (that wait stays: no "no signal" on stage)
+        let quick = FailoverChannel.previousRunCrashed
+        let pace = quick ? 0.05 : 0.55
 
         func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f) }
 
@@ -72,11 +76,11 @@ final class LaunchModel: ObservableObject {
                                      off ? L("원격 제어 꺼짐 (설정 › 네트워크)") : ok ? (tcp ? L("HTTP 8088 · TCP 8099 대기 중") : L("HTTP 8088 대기 중 · TCP 8099 사용 불가"))
                                         : L("HTTP 8088 사용 불가"))
                             self.set(5, .running)
-                            let minTotal = 5.0
+                            let minTotal = quick ? 0 : 5.0
                             let wait = max(pace, minTotal - (CACurrentMediaTime() - t0))
                             after(wait) {
                                 self.set(5, .done, String(format: L("%.2f fps · 렌더 %.1f ms"), engine.format.fps, max(engine.renderMs, 0.1)))
-                                after(0.55) { self.dismiss() }
+                                after(quick ? 0 : 0.55) { self.dismiss() }
                             }
                         }
                     }
