@@ -363,6 +363,19 @@ final class SwitcherEngine {
     /// Fired on the main thread whenever program/preview/overlay/output state changes (TCP subscriptions).
     let switchEvents = PassthroughSubject<Void, Never>()
 
+    /// Off: a change to an input that is on air (position, crop, colour …) shows in Preview first and goes
+    /// live with the next take or "Apply changes" (Wirecast-style). On (default): changes are live at once.
+    var changesDirectLive: Bool = UserDefaults.standard.object(forKey: "changesDirectLive") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(changesDirectLive, forKey: "changesDirectLive")
+            if changesDirectLive { applyHeldChanges() }
+        }
+    }
+    /// Inputs whose changes wait for a take (for the "Apply changes" key).
+    var heldChangeCount: Int { inputs.filter { $0.heldAdjust != nil }.count }
+    func applyHeldChanges() { for i in inputs { i.applyHeld() } }
+    @ObservationIgnored private var heldSub: AnyCancellable?
+
     private let stateLock = NSLock()
     @ObservationIgnored private var rs = RenderState()
     @ObservationIgnored private var renderInputs: [InputSource] = []      // stateLock
@@ -462,6 +475,15 @@ final class SwitcherEngine {
 
     func startEngine() {
         guard !running else { return }
+        InputSource.holdOnAir = { [weak self] i in
+            guard let self, !self.changesDirectLive else { return false }
+            return self.isOnAir(i.id)
+        }
+        // an input no longer on air shows its new look the next time it goes live anyway
+        heldSub = switchEvents.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self else { return }
+            for i in self.inputs where i.heldAdjust != nil && !self.isOnAir(i.id) { i.applyHeld() }
+        }
         // Do not let the first watchdog sample after an engine restart compare against
         // the previous run's last tick; that interval is downtime, not a UI stall.
         uiLastTick = CACurrentMediaTime()
@@ -957,6 +979,7 @@ final class SwitcherEngine {
     /// destination decides where it lands (an Only ME 2 input goes to ME 2 and ME 1 stays).
     func cut(both: Bool = false) {
         let incoming = previewID
+        input(withID: incoming)?.applyHeld()
         let r = both ? SwitchRoute.both(destination(of: incoming)) : route(incoming, from: .me1)
         guard r.me1 else { me2Take(incoming, r, auto: nil); return }
         afterLayoutExit(to: incoming) { [weak self] in
@@ -1051,6 +1074,7 @@ final class SwitcherEngine {
     func autoTransition(_ type: TransitionType, durationMs: Int, both: Bool = false) {
         let d = max(0.05, Double(durationMs) / 1000)
         guard stingerActive == nil, let incoming = previewID else { return }
+        input(withID: incoming)?.applyHeld()
         let r = both ? SwitchRoute.both(destination(of: incoming)) : route(incoming, from: .me1)
         guard r.me1 else { me2Take(incoming, r, auto: (type, durationMs)); return }
         var alreadyTransitioning = false
@@ -1136,6 +1160,7 @@ final class SwitcherEngine {
             lastMessage = Lf("Stinger %@: 미디어 입력이 지정되지 않음", "\(slot)")
             return
         }
+        input(withID: previewID)?.applyHeld()
         let r = route(previewID, from: .me1)
         guard r.me1 else { me2Take(previewID, r, auto: nil); return }
         if me2StingerRestoreLoop?.0 == sid { lastMessage = L("Stinger 입력이 ME 2에서 재생 중"); return }
@@ -1198,6 +1223,7 @@ final class SwitcherEngine {
         if refusedOffAir(id) { return }
         let c = channel - 1
         guard (0..<SwitcherEngine.overlayCount).contains(c) else { return }
+        input(withID: id)?.applyHeld()
         // Only ME 2 input (a commercial): an ME 1 overlay key puts it on ME 2's overlay only
         if me2 != nil, destination(of: id) == .me2Only {
             if channel <= MEPanel.overlayCount { me2OverlayIn(channel, id) }
@@ -1865,7 +1891,7 @@ final class SwitcherEngine {
         guard let i = input else { return LayerInput.empty }
         let c = i.composed
         return LayerInput(buffer: c ?? i.video.latest(),
-                          params: i.videoAdjust.layerParams(premultiplied: c != nil || i.alphaPremultiplied, mixAlpha: mixAlpha))
+                          params: i.airAdjust.layerParams(premultiplied: c != nil || i.alphaPremultiplied, mixAlpha: mixAlpha))
     }
 
     /// Overlay channel layer: Picture-in-Picture placement and the in/out effect.
@@ -2059,10 +2085,12 @@ final class SwitcherEngine {
         return l
     }
 
-    private func fullTile(_ input: InputSource?, rect: CGRect) -> TileSpec {
+    /// `air`: the look on air (an output showing this input); otherwise the newest (Preview, MultiView).
+    private func fullTile(_ input: InputSource?, rect: CGRect, air: Bool = false) -> TileSpec {
         let c = input?.composed
+        let a = air ? input?.airAdjust : input?.videoAdjust
         return TileSpec(buffer: c ?? input?.video.latest(),
-                        params: input?.videoAdjust.layerParams(premultiplied: c != nil || (input?.alphaPremultiplied ?? false)) ?? LayerParams(),
+                        params: a?.layerParams(premultiplied: c != nil || (input?.alphaPremultiplied ?? false)) ?? LayerParams(),
                         rect: rect)
     }
 
@@ -2222,7 +2250,7 @@ final class SwitcherEngine {
             case .preview:
                 f = mixer?.renderTiles([fullTile(pvw, rect: full)])
             case .input(let id):
-                f = mixer?.renderTiles([fullTile(find(id), rect: full)])
+                f = mixer?.renderTiles([fullTile(find(id), rect: full, air: true)])
             case .talent:
                 f = nil
             case .multiview, .multiviewID:
