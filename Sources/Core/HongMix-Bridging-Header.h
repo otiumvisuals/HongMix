@@ -6,3 +6,4 @@
 #include "mc_sony.h"
 #include "mc_hang.h"
 #include "mc_enctest.h"
+#include "mc_failover.h"
