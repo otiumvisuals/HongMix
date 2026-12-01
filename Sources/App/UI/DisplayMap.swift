@@ -192,7 +192,7 @@ final class DisplayMap: ObservableObject {
         for (k, w) in windows where assignments[k]?.source != .talent && assignments[k]?.pin == .allDesktops {
             under[k] = engine.displaySlots[w.slot]
         }
-        UnderlayFeed.shared.setTargets(under)
+        UnderlayFeed.shared.setTargets("map", under)
         BackstageLink.setUnderlays(Array(under.keys))
         objectWillChange.send()
     }
