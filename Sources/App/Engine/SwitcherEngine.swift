@@ -978,10 +978,18 @@ final class SwitcherEngine {
         switchEvents.send()
     }
 
+    /// On take: Preview shows an input whose changes wait and that is on air only as an overlay / layer,
+    /// not as Program. Then CUT / AUTO update that overlay and Program stays (nothing else to take).
+    private func overlayUpdateOnly(_ id: UUID?) -> InputSource? {
+        guard !changesDirectLive, let id, id != programID, let i = input(withID: id), i.heldAdjust != nil, isOnAir(id) else { return nil }
+        return i
+    }
+
     /// CUT on ME 1. `both`: CUT both (ME 2 too, whatever it was doing). With ME 2, the incoming input's
     /// destination decides where it lands (an Only ME 2 input goes to ME 2 and ME 1 stays).
     func cut(both: Bool = false) {
         let incoming = previewID
+        if !both, let i = overlayUpdateOnly(incoming) { i.applyHeld(); return }
         input(withID: incoming)?.applyHeld()
         let r = both ? SwitchRoute.both(destination(of: incoming)) : route(incoming, from: .me1)
         guard r.me1 else { me2Take(incoming, r, auto: nil); return }
@@ -1077,6 +1085,7 @@ final class SwitcherEngine {
     func autoTransition(_ type: TransitionType, durationMs: Int, both: Bool = false) {
         let d = max(0.05, Double(durationMs) / 1000)
         guard stingerActive == nil, let incoming = previewID else { return }
+        if let i = overlayUpdateOnly(incoming) { i.animateHeld(seconds: d); return }
         input(withID: incoming)?.applyHeld()
         let r = both ? SwitchRoute.both(destination(of: incoming)) : route(incoming, from: .me1)
         guard r.me1 else { me2Take(incoming, r, auto: (type, durationMs)); return }
