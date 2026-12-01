@@ -104,6 +104,10 @@ void mc_audio_ring_reset_diagnostics(mc_audio_ring *ring);
 /* FFmpeg errors (av_log level <= AV_LOG_ERROR) to `sink`, from any thread; NULL restores the default. */
 void mc_log_set_sink(void (*sink)(const char *line));
 
+/* Joins recording parts (same streams) into one file without re-encoding; each part follows the previous one.
+   0 = done, -1 = failed (message in err). */
+int mc_concat_files(const char *const *inputs, int n, const char *output, char *err, int errlen);
+
 /* Clock-drift compensating reader for live inputs (one per input, mixer thread only).
    Reads `frames` frames from a circular stereo buffer (`available` queued at `read_index`) at a
    slowly adapted ratio that keeps the queue near `target` frames. Returns frames produced
