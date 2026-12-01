@@ -1,0 +1,52 @@
+// Shared monitor frame (mc_shared_frame): a reader never gets half a frame while a writer keeps writing.
+//   cc -std=gnu11 -O2 -ISources/Core tests/shared_frame_test.c Sources/Core/mc_failover.c -lpthread \
+//      -o /tmp/shared_frame_test && /tmp/shared_frame_test
+#include "mc_failover.h"
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+enum { W = 1920, H = 1080, STRIDE = W * 4, N = 200 };
+static mc_shared_frame *f;
+static atomic_int done;
+
+static void *writer(void *arg) {
+    (void)arg;
+    uint8_t *buf = malloc((size_t)H * STRIDE);
+    for (int i = 1; i <= N; i++) { memset(buf, i & 0xFF, (size_t)H * STRIDE); mc_shared_frame_write(f, buf, W, H, STRIDE); usleep(5000); }   /* HongMix: 5 a second; 200 a second here */
+    free(buf);
+    atomic_store(&done, 1);
+    return NULL;
+}
+
+int main(void) {
+    char path[] = "/tmp/hm_shared_frame_XXXXXX";
+    int fd = mkstemp(path); close(fd); unlink(path);
+    f = mc_shared_frame_open(path);
+    if (!f) { printf("FAIL: open\n"); return 1; }
+    uint8_t *dst = malloc((size_t)H * STRIDE);
+    uint32_t w, h, st, seq, last = 0;
+    if (mc_shared_frame_read(f, dst, (size_t)H * STRIDE, &w, &h, &st, &seq)) { printf("FAIL: read before any write\n"); return 1; }
+    pthread_t t; pthread_create(&t, NULL, writer, NULL);
+    int reads = 0, torn = 0;
+    while (!atomic_load(&done) || reads == 0) {
+        if (!mc_shared_frame_read(f, dst, (size_t)H * STRIDE, &w, &h, &st, &seq)) continue;
+        reads++;
+        uint8_t v = dst[0];
+        for (size_t i = 0; i < (size_t)H * STRIDE; i += 4093) if (dst[i] != v) { torn++; break; }
+        if (dst[(size_t)H * STRIDE - 1] != v) torn++;
+        if (seq < last) torn++;
+        last = seq;
+    }
+    pthread_join(t, NULL);
+    // after the writer stopped (a crashed HongMix): the last frame is still there
+    int ok = mc_shared_frame_read(f, dst, (size_t)H * STRIDE, &w, &h, &st, &seq) && dst[0] == (N & 0xFF) && w == W && h == H;
+    mc_shared_frame_close(f); unlink(path);
+    printf("reads %d, torn %d, last frame after writer stopped: %s\n", reads, torn, ok ? "ok" : "WRONG");
+    if (torn || !ok || reads < 10) { printf("FAIL\n"); return 1; }
+    printf("PASS\n");
+    return 0;
+}

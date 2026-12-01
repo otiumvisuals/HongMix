@@ -22,7 +22,12 @@ enum Backstage {
     static var pidURL: URL { dir.appendingPathComponent("backstage.pid") }
     /// Written only by HongMix: its pid and the monitors showing the Talent Display.
     static var mainURL: URL { dir.appendingPathComponent("backstage-main.json") }
-    struct MainInfo: Codable, Equatable { var pid: Int32; var screens: [String] }
+    struct MainInfo: Codable, Equatable {
+        var pid: Int32
+        var screens: [String]
+        /// Monitors with an output: Backstage keeps their last picture underneath (UnderlayWindows).
+        var underlays: [String]? = nil
+    }
 
     /// The helper bundle inside HongMix.app (nil when not built, e.g. an Xcode build).
     static var helperApp: URL? {
@@ -62,8 +67,10 @@ private final class BackstageController {
     private let freeze = FreezeWatch()           // 2.8.4: a frozen HongMix is restarted too (option)
     private var tick: Timer?
     private let failover = FailoverWatch()
+    private let underlays = UnderlayWindows()
 
     func start() {
+        failover.onTakeover = { [weak self] in self?.underlays.refresh() }
         failover.start()
         try? "\(getpid())".write(to: Backstage.pidURL, atomically: true, encoding: .utf8)
         signal(SIGTERM, SIG_DFL)
@@ -98,6 +105,7 @@ private final class BackstageController {
             windows[k] = w
         }
         for (k, w) in windows { if let s = MonitorIdentity.screen(forKey: k), w.frame != s.frame { w.setFrame(s.frame, display: true) } }
+        underlays.reconcile(main.underlays ?? [])     // also refreshes their pictures (twice a second)
         // watch the HongMix that wrote its pid last
         if main.pid != 0 && main.pid != watchedPID { watch(main.pid) }
         if watchedPID != 0 && exitSource != nil {
@@ -156,6 +164,14 @@ enum BackstageLink {
 
     /// DisplayMap: the monitors showing the Talent Display.
     static func setScreens(_ keys: [String]) { mapScreens = keys; publishScreens() }
+
+    /// DisplayMap: the monitors with an output whose last picture Backstage keeps underneath.
+    static func setUnderlays(_ keys: [String]) {
+        let k = keys.sorted()
+        guard k != (info.underlays ?? []) else { return }
+        info.underlays = k
+        writeInfo()
+    }
 
     /// Display output (FullscreenOutput) filling a monitor with the Talent Display; nil = not.
     static func setFullscreenScreen(_ key: String?) { fullscreenScreen = key; publishScreens() }
