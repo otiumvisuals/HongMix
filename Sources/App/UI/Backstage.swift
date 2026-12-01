@@ -153,9 +153,17 @@ enum BackstageLink {
     /// DisplayMap: the monitors showing the Talent Display.
     static func setScreens(_ keys: [String]) { mapScreens = keys; publishScreens() }
 
+    private static var mapUnderlays: [String] = []
+    private static var fullscreenUnderlay: String?
+
     /// DisplayMap: the monitors with an output whose last picture Backstage keeps underneath.
-    static func setUnderlays(_ keys: [String]) {
-        let k = keys.sorted()
+    static func setUnderlays(_ keys: [String]) { mapUnderlays = keys; publishUnderlays() }
+
+    /// Display output filling another monitor than the switcher's: its last picture is kept underneath too.
+    static func setFullscreenUnderlay(_ key: String?) { fullscreenUnderlay = key; publishUnderlays() }
+
+    private static func publishUnderlays() {
+        let k = Array(Set(mapUnderlays + (fullscreenUnderlay.map { [$0] } ?? []))).sorted()
         guard k != (info.underlays ?? []) else { return }
         info.underlays = k
         writeInfo()
@@ -183,6 +191,9 @@ enum BackstageLink {
         if let d = try? Data(contentsOf: Backstage.mainURL), let old = try? JSONDecoder().decode(Backstage.MainInfo.self, from: d) {
             info.screens = old.screens
             mapScreens = old.screens
+            // the same for the monitor underlays: they keep the last picture until our windows are open again
+            info.underlays = old.underlays
+            mapUnderlays = old.underlays ?? []
         }
         writeInfo()
         guard Backstage.enabled else { stop(); return }
