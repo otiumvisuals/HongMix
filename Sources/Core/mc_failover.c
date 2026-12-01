@@ -1,5 +1,8 @@
 #include "mc_failover.h"
 #include <fcntl.h>
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
+#include <stdio.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -60,4 +63,20 @@ void mc_failover_read(mc_failover *f, mc_failover_snapshot *o) {
     o->outputs_running = (int)atomic_load(&f->outputs_running);
     memcpy(o->build, f->build, sizeof o->build);
     o->build[sizeof o->build - 1] = 0;
+}
+
+void mc_failover_self_uuid(char out[37]) {
+    out[0] = 0;
+    const struct mach_header_64 *h = (const struct mach_header_64 *)_dyld_get_image_header(0);
+    if (!h || h->magic != MH_MAGIC_64) return;
+    const struct load_command *lc = (const struct load_command *)(h + 1);
+    for (uint32_t i = 0; i < h->ncmds; i++) {
+        if (lc->cmd == LC_UUID) {
+            const uint8_t *u = ((const struct uuid_command *)lc)->uuid;
+            snprintf(out, 37, "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
+                     u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]);
+            return;
+        }
+        lc = (const struct load_command *)((const uint8_t *)lc + lc->cmdsize);
+    }
 }

@@ -12,6 +12,9 @@ typedef struct mc_failover mc_failover;
 /* Maps (and creates when missing) the header at `path`. NULL on failure. */
 mc_failover *mc_failover_open(const char *path);
 uint64_t mc_failover_now_ns(void);
+/* This executable's Mach-O UUID as text (36 chars + NUL): the same for HongMix and its helper copy of one
+   build, different for every build. */
+void mc_failover_self_uuid(char out[37]);
 
 /* HongMix side */
 void mc_failover_hello(mc_failover *f, int32_t pid, const char *build);   /* at launch: pid, build, goodbye cleared */
