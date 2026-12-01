@@ -176,6 +176,14 @@ final class DisplayMap: ObservableObject {
         }
         // monitors showing the Talent Display: Backstage keeps drawing them if HongMix crashes
         BackstageLink.setScreens(windows.keys.filter { assignments[$0]?.source == .talent }.sorted())
+        // the other monitor outputs: Backstage keeps their last picture underneath if HongMix goes away
+        // (only "always on this monitor": an underlay is on every desktop)
+        var under: [String: VideoSlot] = [:]
+        for (k, w) in windows where assignments[k]?.source != .talent && assignments[k]?.pin == .allDesktops {
+            under[k] = engine.displaySlots[w.slot]
+        }
+        UnderlayFeed.shared.setTargets(under)
+        BackstageLink.setUnderlays(Array(under.keys))
         objectWillChange.send()
     }
 
