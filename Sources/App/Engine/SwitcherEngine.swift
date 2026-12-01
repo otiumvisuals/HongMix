@@ -1762,6 +1762,7 @@ final class SwitcherEngine {
             let t0 = CACurrentMediaTime()
             tickMarks.removeAll(keepingCapacity: true)
             autoreleasepool { renderTick(tick) }
+            FailoverChannel.frame(UInt64(bitPattern: tick) &+ 1)    // the Output Helper watches this count
             let t1 = CACurrentMediaTime()
             let ms = (t1 - t0) * 1000
             if ms > frameNs / 1_000_000 * 0.7 { noteStress() }
@@ -2502,6 +2503,7 @@ final class SwitcherEngine {
     private func monitorTick(droppedTotal: Int) {
         srtMonitor.sample(self, blackbox: blackbox)
         let onAir = outputs.contains { $0.running } || multiCorderOn
+        FailoverChannel.outputs(onAir)
         if onAir { blackbox.tick(program: programSlot.latest()) }
         if onAir && droppedTotal > lastDropForBlackbox {
             blackbox.record(.frameDrop, Lf("렌더러 프레임 드롭 %@개", "\(droppedTotal - lastDropForBlackbox)"))
@@ -2573,6 +2575,10 @@ final class SwitcherEngine {
     }
 
     func load(project: ProjectFile) {
+        // outputs stop and the render loop may pause: tell the Output Helper first, so it raises no alarm
+        FailoverChannel.outputs(false)
+        FailoverChannel.pause(seconds: 15)
+        defer { FailoverChannel.endPause() }
         for o in outputs { o.stop() }
         stopMultiCorder()
         outputs.removeAll()

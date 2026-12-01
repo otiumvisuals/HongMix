@@ -49,6 +49,7 @@ struct HongMixApp: App {
                     AppLog.info("HongMix \(AppInfo.version) (\(AppInfo.build)) started · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
                     mc_ndi_set_extra_ips(UserDefaults.standard.string(forKey: "ndiExtraIPs") ?? "")
                     engine.startEngine()
+                    FailoverChannel.hello()
                     ProjectIO.restoreLastSession(into: engine)
                     ProjectIO.startAutosave(engine)
                     LaunchModel.shared.onFinished = { [engine] in AfterLaunch.run(engine) }
@@ -281,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Backstage keeps the Talent screen up and starts HongMix again.
         if !ProjectIO.terminatingFromSignal { BackstageLink.stop() }
         AppLog.info("HongMix quits")
+        FailoverChannel.goodbye()
         guard let engine = engine else { return }
         ProjectIO.autosave(engine)
         DisplayMap.shared.closeAll()
@@ -365,6 +367,8 @@ enum ProjectIO {
             if alert.runModal() != .alertFirstButtonReturn { return }
         }
         autosave(engine)
+        AppLog.info("HongMix quits")
+        FailoverChannel.goodbye()
         DisplayMap.shared.closeAll()
         OutputWindows.shared.closeAll()
         engine.shutdown()

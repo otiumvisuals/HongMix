@@ -34,6 +34,7 @@ enum Backstage {
 
     /// Entry point of the Backstage process.
     static func run() {
+        AppLog.process = "helper"
         UserDefaults.standard.addSuite(named: mainBundleID)    // read HongMix's settings (language, remote control, token)
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -54,8 +55,10 @@ private final class BackstageController {
     private var exitSource: DispatchSourceProcess?
     private var budget = RelaunchBudget()
     private var tick: Timer?
+    private let failover = FailoverWatch()
 
     func start() {
+        failover.start()
         try? "\(getpid())".write(to: Backstage.pidURL, atomically: true, encoding: .utf8)
         signal(SIGTERM, SIG_DFL)
         let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.reconcile() }

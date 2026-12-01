@@ -19,6 +19,9 @@ enum AppLog {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"; return f
     }()
 
+    /// Shown on every line: "app" or "helper" (Backstage sets it).
+    static var process = "app"
+
     static func info(_ s: String) { write("INFO ", s) }
     static func warn(_ s: String) { write("WARN ", s) }
     static func error(_ s: String) { write("ERROR", s) }
@@ -43,11 +46,12 @@ enum AppLog {
         if handle == nil {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
-            handle = try? FileHandle(forWritingTo: url)
-            _ = try? handle?.seekToEnd()
+            // O_APPEND: HongMix and its helper (Backstage) write the same file; each line lands whole at the end
+            let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+            if fd >= 0 { handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true) }
         }
         guard let h = handle else { return }
-        try? h.write(contentsOf: Data("\(stamp.string(from: t)) \(level) \(s)\n".utf8))
+        try? h.write(contentsOf: Data("\(stamp.string(from: t)) \(level) [\(process)] \(s)\n".utf8))
         if let size = try? h.offset(), size > maxBytes {
             try? h.close(); handle = nil
             let old = folder.appendingPathComponent("hongmix.1.log")
