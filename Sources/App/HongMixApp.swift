@@ -439,6 +439,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         EncoderTestRun.shared.stopForWork()
         PTZManager.shared.stopAll()
         FailoverChannel.goodbye()
+        UserDefaults.standard.set(false, forKey: FullscreenOutput.showingKey)   // quit on purpose: no reopen
         guard let engine = engine else { return }
         ProjectIO.autosave(engine)
         DisplayMap.shared.closeAll()
@@ -455,6 +456,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// then the pre-show check.
 enum AfterLaunch {
     static func run(_ engine: SwitcherEngine) {
+        // the Display output was open when HongMix crashed: open it again (before DisplayMap, so Backstage's
+        // underlay for it never drops in between)
+        if UserDefaults.standard.bool(forKey: FullscreenOutput.showingKey) { FullscreenOutput.shared.show(engine: engine) }
         DisplayMap.shared.start(engine: engine)
         OutputWindows.shared.start(engine: engine)
         SwitcherCloseButton.shared.install()
@@ -639,6 +643,7 @@ enum ProjectIO {
         if !terminatingFromSignal { BackstageLink.stop() }
         AppLog.info("HongMix quits")
         FailoverChannel.goodbye()
+        UserDefaults.standard.set(false, forKey: FullscreenOutput.showingKey)   // quit on purpose: no reopen
         DisplayMap.shared.closeAll()
         OutputWindows.shared.closeAll()
         engine.shutdown()
