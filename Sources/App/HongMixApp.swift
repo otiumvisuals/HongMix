@@ -60,6 +60,7 @@ struct HongMixApp: App {
                     AppLog.info("HongMix \(AppInfo.version) (\(AppInfo.build)) started · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
                     mc_ndi_set_extra_ips(UserDefaults.standard.string(forKey: "ndiExtraIPs") ?? "")
                     engine.startEngine()
+                    FailoverChannel.hello()
                     ProjectIO.restoreLastSession(into: engine)
                     if NDIStagger.active {      // 2.9.5: Backstage saw two crashes within 30 s
                         AppLog.error("Crash loop: restarted with NDI inputs connecting one by one")
@@ -420,6 +421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !ProjectIO.terminatingFromSignal { BackstageLink.stop() }
         AppLog.info("HongMix quits")
         PTZManager.shared.stopAll()
+        FailoverChannel.goodbye()
         guard let engine = engine else { return }
         ProjectIO.autosave(engine)
         DisplayMap.shared.closeAll()
@@ -567,6 +569,8 @@ enum ProjectIO {
         RecoveryWriter.shared.quitting()
         RecoveryWriter.shared.markClean()
         if !terminatingFromSignal { BackstageLink.stop() }
+        AppLog.info("HongMix quits")
+        FailoverChannel.goodbye()
         DisplayMap.shared.closeAll()
         OutputWindows.shared.closeAll()
         engine.shutdown()

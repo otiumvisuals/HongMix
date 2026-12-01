@@ -2520,6 +2520,7 @@ final class SwitcherEngine {
             autoreleasepool { renderTick(tick) }
             SwitcherEngine.renderFrames &+= 1           // heartbeat for Backstage's frozen check (Recovery.swift)
             while SwitcherEngine.testFreezeRender { usleep(100_000) }    // SnapshotView "freezetest" only
+            FailoverChannel.frame(UInt64(bitPattern: tick) &+ 1)    // the Output Helper watches this count
             let t1 = CACurrentMediaTime()
             let ms = (t1 - t0) * 1000
             if ms > frameNs / 1_000_000 * 0.7 { noteStress() }
@@ -3555,6 +3556,7 @@ final class SwitcherEngine {
     private func monitorTick(droppedTotal: Int) {
         srtMonitor.sample(self, blackbox: blackbox)
         let onAir = outputs.contains { $0.running } || multiCorderOn
+        FailoverChannel.outputs(onAir)
         if onAir { blackbox.tick(program: programSlot.latest()) }
         if onAir && droppedTotal > lastDropForBlackbox {
             blackbox.record(.frameDrop, Lf("렌더러 프레임 드롭 %@개", "\(droppedTotal - lastDropForBlackbox)"))
@@ -3676,6 +3678,10 @@ final class SwitcherEngine {
         if Thread.isMainThread, ChromiumLoad.loaded, project.inputs.contains(where: { $0.kind == .browser && !$0.browserUseWebKit }) {
             _ = mc_web_init()
         }
+        // outputs stop and the render loop may pause: tell the Output Helper first, so it raises no alarm
+        FailoverChannel.outputs(false)
+        FailoverChannel.pause(seconds: 15)
+        defer { FailoverChannel.endPause() }
         for o in outputs { o.stop() }
         stopMultiCorder()
         outputs.removeAll()
