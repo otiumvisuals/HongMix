@@ -227,10 +227,13 @@ struct CueMachine {
     /// The playlist a deck's cue came from (to play its group on after a switch to another playlist).
     private var listToken = UUID()
     private var deckSource: [(token: UUID, cues: [VideoCue], through: Set<UUID>)?] = [nil, nil]
+    /// Cues GO passes over (their file failed the media check): never black on air for an unusable file.
+    var skip: (VideoCue) -> Bool = { _ in false }
 
     init(cues: [VideoCue]) { self.cues = cues }
 
     mutating func go() -> [DeckCommand] {
+        while cues.indices.contains(selected), skip(cues[selected]) { selected += 1 }
         guard cues.indices.contains(selected) else { return [] }
         let out = start(cues[selected], source: (listToken, cues, playThrough))
         selected += 1
@@ -313,9 +316,11 @@ struct CueMachine {
         guard let c = deckCue[deck], let g = c.group, let src = deckSource[deck] else { return nil }
         let current = src.token == listToken
         let list = current ? cues : src.cues
-        guard (current ? playThrough : src.through).contains(g), let i = list.firstIndex(where: { $0.id == c.id }),
-              list.indices.contains(i + 1), list[i + 1].group == g else { return nil }
-        return (list[i + 1], current ? i + 1 : nil)
+        guard (current ? playThrough : src.through).contains(g), let i = list.firstIndex(where: { $0.id == c.id }) else { return nil }
+        var j = i + 1
+        while list.indices.contains(j), list[j].group == g, skip(list[j]) { j += 1 }   // unusable files are passed over
+        guard list.indices.contains(j), list[j].group == g else { return nil }
+        return (list[j], current ? j : nil)
     }
 
     /// Seconds before its out point at which the live cue on `deck` must start fading out (end action "black").
