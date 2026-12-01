@@ -2449,6 +2449,7 @@ final class SwitcherEngine {
         srtMonitor.sample(self, blackbox: blackbox)
         let onAir = outputs.contains { $0.running } || multiCorderOn
         FailoverChannel.outputs(onAir)
+        CrashResume.note(self)
         if onAir { blackbox.tick(program: programSlot.latest()) }
         if onAir && droppedTotal > lastDropForBlackbox {
             blackbox.record(.frameDrop, Lf("렌더러 프레임 드롭 %@개", "\(droppedTotal - lastDropForBlackbox)"))

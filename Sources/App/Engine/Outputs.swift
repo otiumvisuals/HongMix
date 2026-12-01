@@ -391,6 +391,10 @@ final class OutputChannel: ObservableObject, Identifiable {
         didSet { syncRouting() }
     }
     @Published private(set) var running = false
+    /// Set before a start after a crash: continue this recording in a "_partN" file (CrashResume).
+    var resumeChain: [String]?
+    /// This recording's files since a crash resume (first + parts); empty for a normal recording.
+    private(set) var crashChain: [String] = []
     @Published private(set) var state: Int32 = Int32(MC_STATE_IDLE)
     @Published private(set) var message: String = "" {
         didSet { if message != oldValue, !message.isEmpty { AppLog.info("Output \(config.name): \(message)") } }
@@ -687,6 +691,18 @@ final class OutputChannel: ObservableObject, Identifiable {
         } catch {
             return .failure(RecordFileError(message: Lf("녹화 폴더를 만들 수 없음: %@", "\(folder)")))
         }
+        if let chain = resumeChain, let firstFile = chain.first {
+            // after a crash: "<first>_part2.<ext>" next to the first file, joined to it when this recording stops
+            resumeChain = nil
+            let ext = (firstFile as NSString).pathExtension
+            let base = (firstFile as NSString).deletingPathExtension
+            var n = chain.count + 1
+            var path = "\(base)_part\(n).\(ext)"
+            while FileManager.default.fileExists(atPath: path) { n += 1; path = "\(base)_part\(n).\(ext)" }
+            crashChain = chain + [path]
+            return .success((path, ext == "ts" ? "mpegts" : (ext == "mp4" ? "mp4" : "mov")))
+        }
+        crashChain = []
         let df = DateFormatter()
         df.dateFormat = "yyyyMMdd_HHmmss"
         var ext = c.recordContainer
@@ -717,15 +733,20 @@ final class OutputChannel: ObservableObject, Identifiable {
         dlOut = nil
         lock.unlock()
         generation += 1   // callbacks still queued from this encoder are now stale
+        // a recording resumed after a crash: join its parts once the last file is closed
+        let chain = config.kind == .record && crashChain.count > 1 && crashChain.last == lastFile ? crashChain : []
+        crashChain = []
         // Closing can take a moment (flush + trailer); do it off the main thread for streams,
         // but synchronously enough that the handles are gone before we report "stopped".
         if let f = f, waitForClose {
             mc_output_close(f)
             box?.release()
+            if !chain.isEmpty { CrashResume.recordingStopped(chain) }
         } else if let f = f {
             DispatchQueue.global(qos: .userInitiated).async {
                 mc_output_close(f)   // joins the output thread → no more callbacks
                 box?.release()
+                if !chain.isEmpty { DispatchQueue.main.async { CrashResume.recordingStopped(chain) } }
             }
         } else {
             box?.release()

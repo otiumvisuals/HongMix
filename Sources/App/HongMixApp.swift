@@ -51,6 +51,8 @@ struct HongMixApp: App {
                     engine.startEngine()
                     FailoverChannel.hello()
                     ProjectIO.restoreLastSession(into: engine)
+                    if FailoverChannel.previousRunCrashed { CrashResume.resume(engine) } else { CrashResume.clearRun() }
+                    CrashResume.runJoins()
                     ProjectIO.startAutosave(engine)
                     LaunchModel.shared.onFinished = { [engine] in AfterLaunch.run(engine) }
                     LaunchModel.shared.run(engine: engine)
@@ -233,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppLog.info("HongMix quits")
         FailoverChannel.goodbye()
         UserDefaults.standard.set(false, forKey: FullscreenOutput.showingKey)   // quit on purpose: no reopen
+        CrashResume.clearRun()
         guard let engine = engine else { return }
         ProjectIO.autosave(engine)
         DisplayMap.shared.closeAll()
@@ -323,6 +326,7 @@ enum ProjectIO {
         AppLog.info("HongMix quits")
         FailoverChannel.goodbye()
         UserDefaults.standard.set(false, forKey: FullscreenOutput.showingKey)   // quit on purpose: no reopen
+        CrashResume.clearRun()
         DisplayMap.shared.closeAll()
         OutputWindows.shared.closeAll()
         engine.shutdown()
