@@ -9,7 +9,12 @@ enum FailoverChannel {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         return mc_failover_open(url.path)
     }()
-    static var build: String { "\(AppInfo.version) (\(AppInfo.build))" }
+    /// The executable's Mach-O UUID: the helper (Backstage) is a byte copy of HongMix, so one build = one id.
+    static let build: String = {
+        var u = [CChar](repeating: 0, count: 37)
+        mc_failover_self_uuid(&u)
+        return String(cString: u)
+    }()
     static func now() -> Double { Double(mc_failover_now_ns()) / 1e9 }
 
     // HongMix side
