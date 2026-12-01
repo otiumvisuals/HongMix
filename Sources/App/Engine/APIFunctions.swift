@@ -537,7 +537,7 @@ enum APIProcessor {
                     let v = parts.count > 1 ? parts[1].lowercased() : ""
                     fx.au[k].bypass = v == "on" ? true : v == "off" ? false : !fx.au[k].bypass
                 default:
-                    guard parts.count == 3, let v = Float(parts[2]) else { return "Value=[bus,]slot,parameter,value" }
+                    guard parts.count == 3, let v = float(parts[2]) else { return "Value=[bus,]slot,parameter,value" }
                     return AUHost.shared.setParameter(fx.au[k].id, parts[1], v)
                 }
             }
@@ -976,7 +976,7 @@ enum APIProcessor {
             }
         case "setmixerwidth":     // HongMix: Value=width in points, empty / auto = automatic
             guard let m = e.bottomLayout.mixer else { return "Audio mixer hidden" }
-            e.bottomLayout.update(m.id) { if let v = Double(value) { $0.width = max($0.kind.minWidth, v); $0.auto = false } else { $0.auto = true } }
+            e.bottomLayout.update(m.id) { if let v = dbl(value) { $0.width = max($0.kind.minWidth, v); $0.auto = false } else { $0.auto = true } }
         case "datasourceadd":     // HongMix extension: Value="Name,URL-or-path"
             let parts = value.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count == 2 else { return "Value=Name,URL" }
@@ -1150,7 +1150,7 @@ enum APIProcessor {
             ContentView.apiShowProperties?(i, Int(value) ?? 0)
         case "testhittest":            // HongMix test hook: Value=title,x,y — the view under that point (class names, deepest first)
             let p = value.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
-            guard p.count >= 3, let x = Double(p[1]), let y = Double(p[2]),
+            guard p.count >= 3, let x = dbl(p[1]), let y = dbl(p[2]),
                   let w = NSApp.windows.first(where: { $0.isVisible && $0.title.localizedCaseInsensitiveContains(p[0]) }),
                   let frameView = w.contentView?.superview else { return "Value=title,x,y" }
             let cv = w.contentView!
