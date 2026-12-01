@@ -98,12 +98,15 @@ enum UnderlayFrames {
 final class UnderlayFeed {
     static let shared = UnderlayFeed()
     private let queue = DispatchQueue(label: "HongMix.underlay", qos: .utility)
-    private var targets: [String: VideoSlot] = [:]          // queue only
+    private var groups: [String: [String: VideoSlot]] = [:] // queue only: "map" (DisplayMap), "fullscreen"
+    private var targets: [String: VideoSlot] = [:]          // queue only: all groups together
     private var files: [String: OpaquePointer] = [:]        // queue only
     private var timer: DispatchSourceTimer?
 
-    func setTargets(_ t: [String: VideoSlot]) {
+    func setTargets(_ group: String, _ g: [String: VideoSlot]) {
         queue.async { [self] in
+            groups[group] = g
+            let t = groups.values.reduce(into: [String: VideoSlot]()) { $0.merge($1) { a, _ in a } }
             for (k, f) in files where t[k] == nil { mc_shared_frame_close(f); files[k] = nil }
             targets = t
             if timer == nil && !t.isEmpty {
