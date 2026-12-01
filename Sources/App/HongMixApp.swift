@@ -45,6 +45,8 @@ struct HongMixApp: App {
                 .onAppear {
                     appDelegate.engine = engine
                     ProjectIO.engineRef = engine
+                    AppLog.captureFFmpeg()
+                    AppLog.info("HongMix \(AppInfo.version) (\(AppInfo.build)) started · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
                     mc_ndi_set_extra_ips(UserDefaults.standard.string(forKey: "ndiExtraIPs") ?? "")
                     engine.startEngine()
                     ProjectIO.restoreLastSession(into: engine)
@@ -74,6 +76,7 @@ struct HongMixApp: App {
             CommandGroup(after: .appInfo) {
                 Button(L("Audio Unit 플러그인") + "…") { AUPluginManagerWindow.show() }
                 Button(L("시작 전 점검…")) { StartupCheckWindow.show(engine: engine) }
+                Button(L("로그 보기")) { NSWorkspace.shared.activateFileViewerSelecting([AppLog.url]) }
             }
             CommandMenu("Tools") { ToolsMenuItems() }
             CommandGroup(replacing: .appTermination) {
@@ -277,6 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Quit from the menu / Dock / logout: Backstage stops too. Stopped from outside (Force Quit, a signal):
         // Backstage keeps the Talent screen up and starts HongMix again.
         if !ProjectIO.terminatingFromSignal { BackstageLink.stop() }
+        AppLog.info("HongMix quits")
         guard let engine = engine else { return }
         ProjectIO.autosave(engine)
         DisplayMap.shared.closeAll()
@@ -381,6 +385,7 @@ enum ProjectIO {
             let kept = ProjectFile.autosaveURL.deletingLastPathComponent()
                 .appendingPathComponent("last-session.unreadable-\(df.string(from: Date())).bmix")
             try? FileManager.default.moveItem(at: ProjectFile.autosaveURL, to: kept)
+            AppLog.error("Last session unreadable, kept as \(kept.lastPathComponent): \(error)")
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) {     // after the launch screen, like CrashNotice
                 let alert = NSAlert()
                 alert.messageText = L("마지막 세션을 열 수 없습니다")
@@ -438,7 +443,9 @@ enum ProjectIO {
         guard panel.runModal() == .OK, let url = panel.url, let data = encode(engine) else { return }
         do {
             try data.write(to: url, options: .atomic)
+            AppLog.info("Project saved: \(url.path)")
         } catch {
+            AppLog.error("Project not saved (\(url.path)): \(error.localizedDescription)")
             NSAlert(error: error).runModal()
         }
     }
@@ -453,7 +460,9 @@ enum ProjectIO {
             let project = try JSONDecoder().decode(ProjectFile.self, from: data)
             guard confirmReplace(engine) else { return }
             engine.load(project: project)
+            AppLog.info("Project opened: \(url.path)")
         } catch {
+            AppLog.error("Project not opened (\(url.path)): \(error)")
             NSAlert(error: error).runModal()
         }
     }
