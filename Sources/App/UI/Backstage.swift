@@ -22,7 +22,12 @@ enum Backstage {
     static var pidURL: URL { dir.appendingPathComponent("backstage.pid") }
     /// Written only by HongMix: its pid and the monitors showing the Talent Display.
     static var mainURL: URL { dir.appendingPathComponent("backstage-main.json") }
-    struct MainInfo: Codable, Equatable { var pid: Int32; var screens: [String] }
+    struct MainInfo: Codable, Equatable {
+        var pid: Int32
+        var screens: [String]
+        /// Monitors with an output: Backstage keeps their last picture underneath (UnderlayWindows).
+        var underlays: [String]? = nil
+    }
 
     /// The helper bundle inside HongMix.app (nil when not built, e.g. an Xcode build).
     static var helperApp: URL? {
@@ -34,6 +39,7 @@ enum Backstage {
 
     /// Entry point of the Backstage process.
     static func run() {
+        AppLog.process = "helper"
         UserDefaults.standard.addSuite(named: mainBundleID)    // read HongMix's settings (language, remote control, token)
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -54,8 +60,12 @@ private final class BackstageController {
     private var exitSource: DispatchSourceProcess?
     private var budget = RelaunchBudget()
     private var tick: Timer?
+    private let failover = FailoverWatch()
+    private let underlays = UnderlayWindows()
 
     func start() {
+        failover.onTakeover = { [weak self] in self?.underlays.refresh() }
+        failover.start()
         try? "\(getpid())".write(to: Backstage.pidURL, atomically: true, encoding: .utf8)
         signal(SIGTERM, SIG_DFL)
         let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.reconcile() }
@@ -89,6 +99,7 @@ private final class BackstageController {
             windows[k] = w
         }
         for (k, w) in windows { if let s = MonitorIdentity.screen(forKey: k), w.frame != s.frame { w.setFrame(s.frame, display: true) } }
+        underlays.reconcile(main.underlays ?? [])     // also refreshes their pictures (twice a second)
         // watch the HongMix that wrote its pid last
         if main.pid != 0 && main.pid != watchedPID { watch(main.pid) }
     }
@@ -110,7 +121,7 @@ private final class BackstageController {
         guard budget.allow(at: Date()) else { return }       // keep the Talent screen; stop restarting
         // HongMix.app is three folders up: …/HongMix.app/Contents/Helpers/HongMix Backstage.app
         let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {    // the process is already gone: no need to wait long
             let c = NSWorkspace.OpenConfiguration()
             c.activates = true
             NSWorkspace.shared.openApplication(at: app, configuration: c)
@@ -142,6 +153,22 @@ enum BackstageLink {
     /// DisplayMap: the monitors showing the Talent Display.
     static func setScreens(_ keys: [String]) { mapScreens = keys; publishScreens() }
 
+    private static var mapUnderlays: [String] = []
+    private static var fullscreenUnderlay: String?
+
+    /// DisplayMap: the monitors with an output whose last picture Backstage keeps underneath.
+    static func setUnderlays(_ keys: [String]) { mapUnderlays = keys; publishUnderlays() }
+
+    /// Display output filling another monitor than the switcher's: its last picture is kept underneath too.
+    static func setFullscreenUnderlay(_ key: String?) { fullscreenUnderlay = key; publishUnderlays() }
+
+    private static func publishUnderlays() {
+        let k = Array(Set(mapUnderlays + (fullscreenUnderlay.map { [$0] } ?? []))).sorted()
+        guard k != (info.underlays ?? []) else { return }
+        info.underlays = k
+        writeInfo()
+    }
+
     /// Display output (FullscreenOutput) filling a monitor with the Talent Display; nil = not.
     static func setFullscreenScreen(_ key: String?) { fullscreenScreen = key; publishScreens() }
 
@@ -164,6 +191,9 @@ enum BackstageLink {
         if let d = try? Data(contentsOf: Backstage.mainURL), let old = try? JSONDecoder().decode(Backstage.MainInfo.self, from: d) {
             info.screens = old.screens
             mapScreens = old.screens
+            // the same for the monitor underlays: they keep the last picture until our windows are open again
+            info.underlays = old.underlays
+            mapUnderlays = old.underlays ?? []
         }
         writeInfo()
         guard Backstage.enabled else { stop(); return }

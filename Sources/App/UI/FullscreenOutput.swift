@@ -31,6 +31,9 @@ enum DisplayOutputMode: String, CaseIterable {
 /// • Displays plugged/unplugged while showing: follows the chosen display or closes cleanly.
 final class FullscreenOutput: NSObject, ObservableObject {
     static let shared = FullscreenOutput()
+    /// Showing when HongMix went away without quitting (a crash): it opens again after the restart, like the
+    /// monitor outputs do. A normal quit clears it.
+    static let showingKey = "displayOutputShowingAtCrash"
     private var window: FullscreenWindow?
     private weak var engine: SwitcherEngine?
     private var screenObserver: NSObjectProtocol?
@@ -293,6 +296,12 @@ final class FullscreenOutput: NSObject, ObservableObject {
         NSCursor.setHiddenUntilMouseMoves(true)
         // Talent Display filling a monitor: Backstage keeps it up if HongMix crashes
         BackstageLink.setFullscreenScreen(talent && mode == .fullscreen ? MonitorIdentity.of(screen).key : nil)
+        UserDefaults.standard.set(true, forKey: Self.showingKey)
+        // filling another monitor than the switcher's, on every desktop: Backstage keeps its last picture
+        // underneath (never on the switcher's own screen: after a restart it would cover the switcher)
+        let underlay = !talent && mode == .fullscreen && !coversAppScreen && pinned ? MonitorIdentity.of(screen).key : nil
+        UnderlayFeed.shared.setTargets("fullscreen", underlay.map { [$0: slot] } ?? [:])
+        BackstageLink.setFullscreenUnderlay(underlay)
         window = w
 
         screenObserver = NotificationCenter.default.addObserver(
@@ -399,6 +408,9 @@ final class FullscreenOutput: NSObject, ObservableObject {
 
     private func teardown(_ w: FullscreenWindow) {
         BackstageLink.setFullscreenScreen(nil)
+        UserDefaults.standard.set(false, forKey: Self.showingKey)
+        UnderlayFeed.shared.setTargets("fullscreen", [:])
+        BackstageLink.setFullscreenUnderlay(nil)
         w.orderOut(nil)
         w.contentView = nil
         w.forceClose()
