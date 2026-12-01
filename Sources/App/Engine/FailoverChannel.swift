@@ -18,8 +18,18 @@ enum FailoverChannel {
     }()
     static func now() -> Double { Double(mc_failover_now_ns()) / 1e9 }
 
+    /// The HongMix before this one went away without signing off (crash, kill, Force Quit). Set by hello().
+    private(set) static var previousRunCrashed = false
+
     // HongMix side
-    static func hello() { mc_failover_hello(header, getpid(), build) }
+    static func hello() {
+        var s = mc_failover_snapshot()
+        mc_failover_read(header, &s)
+        previousRunCrashed = s.magic == MC_FAILOVER_MAGIC && s.pid > 0 && s.pid != getpid() && s.goodbye == 0
+            && kill(s.pid, 0) != 0 && errno == ESRCH
+        mc_failover_hello(header, getpid(), build)
+        if previousRunCrashed { AppLog.warn("The previous HongMix ended without quitting (crash): quick start") }
+    }
     /// Render thread, after each program frame.
     static func frame(_ seq: UInt64) { mc_failover_frame(header, seq) }
     static func outputs(_ running: Bool) { mc_failover_outputs(header, running ? 1 : 0) }
