@@ -1,4 +1,7 @@
 {
+  "인터페이스 확대": "Zoom In",
+  "인터페이스 축소": "Zoom Out",
+  "실제 크기 (%@%%)": "Actual Size (%@%%)",
   "고급 (매트)": "Advanced (matte)",
   "화면에서 배경색을 찾아 Key 색상으로 씁니다": "Finds the screen colour in the picture and uses it as the key colour",
   "스포이트: 오른쪽 미리보기에서 배경을 클릭하세요": "Eyedropper: click the screen in the preview on the right",
