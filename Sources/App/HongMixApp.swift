@@ -80,9 +80,7 @@ struct HongMixApp: App {
                 Button(L("창 닫기")) { WindowCloser.closeFront() }
                     .keyboardShortcut("w")
             }
-            CommandGroup(after: .sidebar) {
-                Menu(L("모듈")) { ModuleMenuItems(engine: engine) }
-            }
+            ModuleCommands(engine: engine)
             CommandGroup(after: .appInfo) {
                 Button(L("Audio Unit 플러그인") + "…") { AUPluginManagerWindow.show() }
                 Button(L("시작 전 점검…")) { StartupCheckWindow.show(engine: engine) }
@@ -581,6 +579,18 @@ private struct ToolsMenuItems: View {
         Button("MultiLayouts") { openWindow(id: "multilayouts") }
         Divider()
         Button(L("통계 및 모니터링")) { openWindow(id: "statistics") }
+    }
+}
+
+/// View › Modules, only with the modules layout on (Settings › General).
+struct ModuleCommands: Commands {
+    let engine: SwitcherEngine
+    @AppStorage(ModulesLayout.key) private var on = false
+
+    var body: some Commands {
+        CommandGroup(after: .sidebar) {
+            if on { Menu(L("모듈")) { ModuleMenuItems(engine: engine) } }
+        }
     }
 }
 

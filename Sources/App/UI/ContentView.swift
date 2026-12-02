@@ -263,12 +263,19 @@ struct AudioMixerWindow: View {
     }
 }
 
+/// Whether the audio mixer is docked in the main window (see SwitcherEngine.mixerVisible).
+final class MixerDock: ObservableObject {
+    static let shared = MixerDock()
+    @Published var visible = true
+}
 
 /// Main window, laid out like a classic software switcher:
 ///   [ Preview | Transitions | Output ]
 ///   [ Inputs ......................  | Audio mixer ]
 ///   [ Add Input | Record | External | Stream | Fullscreen ......... status ]
 struct ContentView: View {
+    @ObservedObject private var mixerDock = MixerDock.shared
+    @AppStorage(ModulesLayout.key) private var modulesOn = false
     @Environment(SwitcherEngine.self) var engine
     @Environment(\.openWindow) private var openWindow
     @ViewState private var sheet: SheetRequest? = nil
@@ -290,7 +297,7 @@ struct ContentView: View {
             SystemHealthBanner()
             GeometryReader { geo in
                 let activeAudioInputs = engine.inputs.filter { $0.hasAudio && $0.audioFX.visibleInMixer }
-                let lay = SwitcherLayout(size: geo.size, mixerVisible: engine.bottomLayout.mixer != nil,
+                let lay = SwitcherLayout(size: geo.size, mixerVisible: modulesOn ? engine.bottomLayout.mixer != nil : mixerDock.visible,
                                        strips: 1 + engine.visibleBuses.count + (audioInputStripsCollapsed ? 0 : activeAudioInputs.count),
                                        inputStripsCollapsed: audioInputStripsCollapsed,
                                        topFraction: monitorFraction)
@@ -337,11 +344,30 @@ struct ContentView: View {
                         .onEnded { _ in dragStartFraction = nil })
                     .help(L("드래그해서 입력 영역 크기 조절"))
 
-                    // Inputs (fill the rest) | module columns | audio mixer, with draggable dividers (ModuleDock.swift)
+                    if modulesOn {
+                    // Inputs | module columns | audio mixer, with draggable dividers (ModuleDock.swift)
                     BottomRow(sheet: $sheet, audioInputStripsCollapsed: $audioInputStripsCollapsed,
                               autoMixerWidth: lay.mixerWidth, inputDockLeft: inputDockLeft)
                         .frame(width: geo.size.width)
                         .frame(maxHeight: .infinity)
+                    } else {
+                    // Inputs (fill the rest) | Audio mixer docked right, same height
+                    HStack(spacing: 0) {
+                        InputGrid(sheet: $sheet)
+                            .frame(maxWidth: inputDockLeft ? nil : .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        if inputDockLeft { Spacer(minLength: 0) }
+                        if mixerDock.visible {
+                            Rectangle().fill(Color.black).frame(width: 1)
+                            AudioMixerPanel(sheet: $sheet, inputStripsCollapsed: $audioInputStripsCollapsed,
+                                            onPopOut: { openWindow(id: "audiomixer") })
+                                .frame(width: lay.mixerWidth)
+                                .frame(maxHeight: .infinity)
+                        }
+                    }
+                    .frame(width: geo.size.width)
+                    .frame(maxHeight: .infinity)
+                    .clipped()
+                    }
                 }
             }
 
@@ -754,6 +780,8 @@ struct BrowserBadge: View {
 // MARK: - Bottom bar
 
 struct BottomBar: View {
+    @ObservedObject private var mixerDock = MixerDock.shared
+    @AppStorage(ModulesLayout.key) private var modulesOn = false
     @Environment(SwitcherEngine.self) var engine
     @Environment(\.openWindow) private var openWindow
     @Binding var sheet: SheetRequest?
@@ -805,12 +833,12 @@ struct BottomBar: View {
             ToolBarWindowButton(title: "MultiView", symbol: "rectangle.split.3x3", windowID: "multiview",
                                 help: L("MultiView — 레이아웃 · 칸마다 화면 선택 · 여러 개 만들어 모니터에 보내기"))
             Button {
-                engine.bottomLayout.toggle(.audioMixer)      // the mixer is a module column
+                engine.mixerVisible.toggle()
             } label: {
                 Image(systemName: "slider.vertical.3")
                     .foregroundColor(.white)
                     .frame(width: 30, height: 30)
-                    .background(engine.bottomLayout.mixer != nil ? Theme.accent : Theme.button)
+                    .background((modulesOn ? engine.bottomLayout.mixer != nil : mixerDock.visible) ? Theme.accent : Theme.button)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                     .hmBevel(cornerRadius: Theme.radius)
             }

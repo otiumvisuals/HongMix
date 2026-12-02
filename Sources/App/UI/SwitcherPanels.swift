@@ -617,6 +617,7 @@ struct InputGrid: View {
     @AppStorage("compactInputTiles") private var compactInputTiles = false
     @AppStorage("tileButtonsOnHover") private var tileButtonsOnHover = false
     @AppStorage("inputDockLeft") private var inputDockLeft = false
+    @AppStorage(ModulesLayout.key) private var modulesOn = false
     @ViewState private var fileDropTarget = false
 
     private var widths: (CGFloat, CGFloat) {
@@ -649,6 +650,7 @@ struct InputGrid: View {
                         .font(.system(size: 10, weight: .bold)).foregroundColor(.secondary)
                     Text("\(shown.count)").font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundColor(.secondary)
                     Spacer()
+                    if modulesOn {
                     Menu {
                         ModuleMenuItems(engine: engine)
                     } label: {
@@ -656,6 +658,7 @@ struct InputGrid: View {
                     }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .help(L("모듈 추가: 입력과 오디오 믹서 사이의 빠른 조작 열 (Video Cue · Talent Cue · 스코어보드 · Replay · PTZ)"))
+                    }
                     Button {
                         compactInputTiles.toggle()
                         engine.inputs.forEach { $0.collapsed = compactInputTiles }
@@ -1427,9 +1430,11 @@ struct AudioMixerPanel: View {
                     }
                 }
                 if !inputStripsCollapsed {
-                    // headphone (monitor) volume: an icon in front, it read as an unlabeled slider
+                    // headphone (monitor) volume; in the module row with an icon in front (it read as an unlabeled slider)
                     HStack(spacing: 3) {
-                        Image(systemName: "headphones").font(.system(size: 9, weight: .semibold)).foregroundColor(.secondary)
+                        if module != nil {
+                            Image(systemName: "headphones").font(.system(size: 9, weight: .semibold)).foregroundColor(.secondary)
+                        }
                         Slider(value: Bindable(engine).headphonesVolume, in: 0...1)
                             .controlSize(.mini)
                             .frame(width: 54)

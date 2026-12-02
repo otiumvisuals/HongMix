@@ -926,6 +926,8 @@
  "Audio Unit 추가": "Add Audio Unit",
  "Audio Unit 플러그인": "Audio Unit plugins",
  "CPU = 실시간 대비 처리 시간 (100% = 한 프레임 전체). 체크를 끄면 채널의 FX 메뉴에 나오지 않습니다. 플러그인의 지연은 보정하지 않습니다.": "CPU = processing time against real time (100% = a whole frame). Unticked plugins are not offered in the strips' FX menus. Plugin latency is not compensated.",
+ "모듈 열 (실험적)": "Modules layout (experimental)",
+ "입력과 오디오 믹서 사이에 빠른 조작 열을 둡니다 (Video Cue · Talent Cue · 스코어보드 · Replay · PTZ), 보기 › 모듈에서 추가합니다. 끄면(기본) 메인 창은 예전 그대로입니다.": "Quick-control columns between the inputs and the audio mixer (Video Cue · Talent Cue · Scoreboard · Replay · PTZ), added from View › Modules. Off (default): the main window stays as it was.",
  "자동 더킹 (Ducking)": "Auto Ducking",
  "자동 동작": "Automatic Actions",
  "자동이면 프로그램 프레임에 맞추고(예: 29.97 → 카메라 30), 어두워도 프레임이 떨어지지 않게 고정합니다. 맥 내장 카메라는 보통 30fps가 최대입니다.": "Automatic matches the program rate (e.g. 29.97 → camera at 30) and locks it so the camera doesn't slow down in low light. Built-in Mac cameras usually top out at 30 fps.",

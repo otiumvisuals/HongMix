@@ -92,6 +92,13 @@ struct ModuleConfig: Codable, Equatable, Identifiable {
     }
 }
 
+/// The modules layout is opt-in (Settings › General), off by default: the main window then stays exactly as before
+/// (inputs | docked audio mixer, MixerDock).
+enum ModulesLayout {
+    static let key = "modulesLayout"
+    static var on: Bool { UserDefaults.standard.bool(forKey: key) }
+}
+
 /// The bottom row: module columns left to right after the inputs. The audio mixer is one of them (on by default).
 struct BottomLayout: Codable, Equatable {
     var modules: [ModuleConfig] = []
@@ -130,6 +137,15 @@ struct BottomLayout: Codable, Equatable {
     private struct Skip: Decodable {}
 
     var mixer: ModuleConfig? { modules.first { $0.kind == .audioMixer } }
+
+    /// What goes into the project file. A mixer popped out into its own window is not in `modules` while the
+    /// window is open, but it belongs in the row: saved without it, the mixer was gone on the next launch.
+    func forSaving(mixerPoppedOut: Bool) -> BottomLayout {
+        guard mixerPoppedOut, mixer == nil else { return self }
+        var l = self
+        l.add(.audioMixer)          // back at the place it was popped out from
+        return l
+    }
 
     mutating func toggle(_ k: ModuleKind) {
         if let m = modules.last(where: { $0.kind == k }) { remove(m.id) } else { add(k) }

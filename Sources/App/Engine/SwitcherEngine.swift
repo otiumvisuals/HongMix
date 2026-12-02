@@ -181,9 +181,9 @@ final class SwitcherEngine {
     var busSources: [BusSource] = [.preview, .multiview, .clean] {
         didSet { withState { $0.busSources = busSources } }
     }
-    /// User-made MultiViews (layout + what each cell shows). Never empty: the first one is `.multiview`.
     /// Main window: module columns between the inputs and the mixer, and the mixer width (ModuleLayout.swift).
     var bottomLayout = BottomLayout.standard
+    /// User-made MultiViews (layout + what each cell shows). Never empty: the first one is `.multiview`.
     var multiViews: [MultiViewConfig] = [.standard()] {
         didSet {
             if multiViews.isEmpty { multiViews = [.standard()] }   // didSet does not run again for this
@@ -238,8 +238,11 @@ final class SwitcherEngine {
     /// Embedded audio mixer shown in the main window. Lives in `MixerDock` so popping the mixer out (or back)
     /// re-lays out only the main window instead of refreshing every view that observes the engine.
     var mixerVisible: Bool {
-        get { bottomLayout.mixer != nil }
-        set { if newValue != mixerVisible { bottomLayout.toggle(.audioMixer) } }     // the mixer is a module column
+        get { ModulesLayout.on ? bottomLayout.mixer != nil : MixerDock.shared.visible }
+        set {
+            guard ModulesLayout.on else { MixerDock.shared.visible = newValue; return }
+            if newValue != mixerVisible { bottomLayout.toggle(.audioMixer) }      // the mixer is a module column
+        }
     }
     var tbar: Double {
         get { TransitionUI.shared.tbar }
@@ -2645,7 +2648,7 @@ final class SwitcherEngine {
         p.rundown = rundown.items
         p.me2 = me2
         p.master = master
-        p.bottomLayout = bottomLayout
+        p.bottomLayout = bottomLayout.forSaving(mixerPoppedOut: ModulesLayout.on && AudioMixerWindow.open > 0)
         return p
     }
 

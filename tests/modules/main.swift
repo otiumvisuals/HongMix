@@ -60,6 +60,18 @@ check(l.modules.firstIndex { $0.kind == .audioMixer } == mixerAt && l.mixer?.wid
 // coding: round trip, unknown kinds from newer builds, too narrow widths
 let data = try! JSONEncoder().encode(l)
 check(try! JSONDecoder().decode(BottomLayout.self, from: data) == l, "round trip")
+
+// saving while the mixer is popped out into its window keeps it in the row, at its place
+do {
+    var p = BottomLayout.standard
+    p.add(.videoCue)
+    p.move(p.modules[1].id, by: -1)                 // [videoCue, mixer]
+    p.toggle(.audioMixer)                           // popped out: [videoCue]
+    let saved = try! JSONDecoder().decode(BottomLayout.self, from: JSONEncoder().encode(p.forSaving(mixerPoppedOut: true)))
+    check(saved.modules.map(\.kind) == [.videoCue, .audioMixer], "popped-out mixer saved in its place: \(saved.modules.map(\.kind))")
+    check(p.forSaving(mixerPoppedOut: false).modules.map(\.kind) == [.videoCue], "closed mixer (not popped out) stays closed")
+    check(p.modules.map(\.kind) == [.videoCue], "saving doesn't change the live layout")
+}
 let future = #"{"v":2,"modules":[{"kind":"hologram","width":300},{"kind":"videoCue","width":10}]}"#
 let f = try! JSONDecoder().decode(BottomLayout.self, from: future.data(using: .utf8)!)
 check(f.modules.map(\.kind) == [.videoCue] && f.modules[0].width == ModuleKind.videoCue.minWidth,

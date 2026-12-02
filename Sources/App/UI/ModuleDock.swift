@@ -13,6 +13,9 @@ struct BottomRow: View {
     let autoMixerWidth: CGFloat
     let inputDockLeft: Bool
     @ViewState private var dragStart: Double? = nil
+    /// The column being dragged and its width: kept here until the drag ends, so a drag redraws only this row,
+    /// not every view that reads the engine's layout (the whole main window).
+    @ViewState private var dragging: (id: UUID, width: Double)? = nil
 
     /// Inputs never get narrower than about two tiles (plus the category bar).
     static let inputsMin = 380.0
@@ -21,6 +24,8 @@ struct BottomRow: View {
     private var mixerMin: Double { audioInputStripsCollapsed ? 250 : 340 }
 
     private func column(_ m: ModuleConfig, maxSide: Double) -> BottomRowWidths.Column {
+        var m = m
+        if let d = dragging, d.id == m.id { m.width = d.width; m.auto = false }
         if m.kind == .audioMixer {
             let want = m.auto ? Double(autoMixerWidth) : m.width
             return .init(want: min(maxSide, max(mixerMin, want)), min: mixerMin, last: true)
@@ -48,9 +53,12 @@ struct BottomRow: View {
                         changed: { dx in
                             if dragStart == nil { dragStart = w.modules[i] }
                             let v = min(maxSide, max(column(m, maxSide: maxSide).min, (dragStart ?? m.width) - dx))
-                            engine.bottomLayout.update(m.id) { $0.width = v; $0.auto = false }
+                            dragging = (m.id, v)
                         },
-                        ended: { dragStart = nil },
+                        ended: {
+                            if let d = dragging { engine.bottomLayout.update(d.id) { $0.width = d.width; $0.auto = false } }
+                            dragStart = nil; dragging = nil
+                        },
                         reset: {
                             engine.bottomLayout.update(m.id) { if $0.kind == .audioMixer { $0.auto = true } else { $0.width = $0.kind.defaultWidth } }
                         },
@@ -379,7 +387,7 @@ struct VideoCueModule: View {
                     .replayKey(live && cue.livePaused ? Theme.accent : ReplayKey.neutral, radius: Theme.radius)
             }
             .buttonStyle(.plain)
-            CueThumbnail(path: c.path, height: 28)
+            CueThumb(path: c.path, symbol: c.kind == .video ? "film" : c.kind == .still ? "photo" : "music.note", height: 28)
             Text("\(i + 1)").font(.system(size: 11, weight: .bold).monospacedDigit()).foregroundColor(.secondary)
                 .frame(width: 22, alignment: .trailing)
             Text(c.displayName).font(.system(size: 12, weight: live ? .bold : .regular)).lineLimit(1)
@@ -748,17 +756,25 @@ struct ReplayModule: View {
 struct PTZModule: View {
     @Environment(SwitcherEngine.self) var engine
     let module: ModuleConfig
+    /// The camera Preview took, while following. View state, not the layout: writing the layout on every Preview
+    /// change redrew the whole main window.
+    @ViewState private var followed: UUID? = nil
 
     private var cameras: [InputSource] {
         let live = engine.inputs.filter { $0.isLiveSource }
         return live.filter { $0.config.ptz != nil || $0.kind == .ndi } + live.filter { $0.config.ptz == nil && $0.kind != .ndi }
     }
     private var follow: Bool { module.options["follow"] != "0" }
-    private var current: InputSource? { cameras.first { $0.id == module.target } ?? cameras.first }
+    private var current: InputSource? {
+        cameras.first { $0.id == (follow ? followed ?? module.target : module.target) } ?? cameras.first
+    }
 
     var body: some View {
         VStack(spacing: 6) {
-            Picker("", selection: Binding(get: { current?.id }, set: { id in engine.bottomLayout.update(module.id) { $0.target = id } })) {
+            Picker("", selection: Binding(get: { current?.id }, set: { id in
+                followed = nil
+                engine.bottomLayout.update(module.id) { $0.target = id }
+            })) {
                 if cameras.isEmpty { Text(L("PTZ로 쓸 수 있는 입력 없음")).tag(UUID?.none) }
                 ForEach(cameras) { i in Text("\(engine.number(of: i)). \(i.name)").tag(UUID?.some(i.id)) }
             }
@@ -776,8 +792,8 @@ struct PTZModule: View {
         .padding(8)
         .onAppear { PTZManager.shared.attach(engine: engine) }
         .onChange(of: engine.previewID) { _, id in
-            guard follow, let id, let i = engine.input(withID: id), i.isLiveSource, id != module.target else { return }
-            engine.bottomLayout.update(module.id) { $0.target = id }
+            guard follow, let id, let i = engine.input(withID: id), i.isLiveSource else { return }
+            followed = id
         }
     }
 }
