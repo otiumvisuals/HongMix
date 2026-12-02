@@ -53,14 +53,14 @@ struct InputEditorSheet: View {
             case .audio: return .audio
             case .video, .list, .image, .photos, .powerpoint: return .media
             case .ndiDesktop, .omt, .stream, .browser, .videoCall: return .network
-            case .title, .colour, .clock, .virtualSet, .multiLayout: return .content
-            case .replay, .videoCue: return .production
+            case .title, .colour, .virtualSet, .multiLayout: return .content
+            case .replay, .videoCue, .clock: return .production
             }
         }
         /// Order inside a group.
         static let order: [Category] = [.camera, .desktop, .audio, .video, .list, .image, .photos, .powerpoint,
-                                        .ndiDesktop, .omt, .stream, .browser, .videoCall, .title, .colour, .clock, .virtualSet,
-                                        .multiLayout, .replay, .videoCue]
+                                        .ndiDesktop, .omt, .stream, .browser, .videoCall, .title, .colour, .virtualSet,
+                                        .multiLayout, .replay, .videoCue, .clock]
 
         var available: Bool {
             switch self {

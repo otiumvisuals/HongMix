@@ -102,6 +102,8 @@ struct MultiViewConfig: Codable, Identifiable, Equatable {
     var simpleLabels = false
     /// Cells shown without a label (right-click a cell in the editor › Hide label).
     var hiddenLabels: [Int] = []
+    /// Labels on the picture centred at the bottom. Off (default): on the bottom-left corner, as in 2.5.1.
+    var centerLabels = false
 
     func labelShown(_ i: Int) -> Bool { showLabels && !hiddenLabels.contains(i) }
     mutating func toggleLabel(_ i: Int) {
@@ -116,7 +118,7 @@ struct MultiViewConfig: Codable, Identifiable, Equatable {
         self.simpleLabels = simpleLabels
     }
 
-    private enum K: String, CodingKey { case id, name, layout, slots, showLabels, showTally, labels, labelsBelow, simpleLabels, hiddenLabels }
+    private enum K: String, CodingKey { case id, name, layout, slots, showLabels, showTally, labels, labelsBelow, simpleLabels, hiddenLabels, centerLabels }
 
     // Tolerant: MultiViews saved by an older HongMix miss the newer keys.
     init(from decoder: Decoder) throws {
@@ -131,6 +133,7 @@ struct MultiViewConfig: Codable, Identifiable, Equatable {
         labelsBelow = (try? c.decode(Bool.self, forKey: .labelsBelow)) ?? false
         simpleLabels = (try? c.decode(Bool.self, forKey: .simpleLabels)) ?? false
         hiddenLabels = (try? c.decode([Int].self, forKey: .hiddenLabels)) ?? []
+        centerLabels = (try? c.decode(Bool.self, forKey: .centerLabels)) ?? false
     }
 
     /// Labels below: the picture (cell aspect, centred, a margin all round) and the label strip right under it.
