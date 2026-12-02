@@ -502,19 +502,26 @@ struct TopBar: View {
     }
 }
 
-/// "● ON AIR 00:41:07" — time since the first stream output went live.
+/// "● ON AIR 00:41:07" — time since the first stream output went live. When every running stream has lost its
+/// connection (the platform ended it, network gone, reconnecting) it turns orange: "● NOT CONNECTED 00:41:07".
 struct OnAirChip: View {
     @Environment(SwitcherEngine.self) var engine
+    @AppStorage("onAirShowsConnection") private var showsConnection = false   // off = red ON AIR as before
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let since = engine.outputs.filter { $0.config.kind == .stream && $0.running }.compactMap { $0.liveSince }.min()
+            let streams = engine.outputs.filter { $0.config.kind == .stream && $0.running }
+            let connected = !showsConnection || streams.contains { $0.state == Int32(MC_STATE_RUNNING) }
+            let since = streams.compactMap { $0.liveSince }.min()
             let t = since.map { Int(ctx.date.timeIntervalSince($0)) } ?? 0
-            Text(String(format: "● ON AIR %02d:%02d:%02d", t / 3600, (t / 60) % 60, t % 60))
+            let label = connected ? "ON AIR" : L("연결 안 됨").uppercased()
+            let color = connected ? Color(red: 1, green: 0.42, blue: 0.38) : Color.orange
+            Text(String(format: "● %@ %02d:%02d:%02d", label, t / 3600, (t / 60) % 60, t % 60))
                 .font(.system(size: 11, weight: .bold).monospacedDigit())
-                .foregroundColor(Color(red: 1, green: 0.42, blue: 0.38))
+                .foregroundColor(color)
                 .padding(.horizontal, 9).frame(height: 20)
-                .background(Capsule().fill(Theme.program.opacity(0.18)))
+                .background(Capsule().fill((connected ? Theme.program : Color.orange).opacity(0.18)))
+                .help(connected ? "" : L("송출 연결 안 됨 — 다시 연결하는 중 (설정에서 상태 확인)"))
         }
     }
 }
@@ -630,6 +637,35 @@ struct MonitorPane: View {
                     }
                     .buttonStyle(.plain)
                     .help(L("Safe Areas — 90% 액션 세이프 / 80% 타이틀 세이프 / 중앙 표시"))
+                }
+                if title == "Preview" {
+                    // Changes direct live (white) or on the next take (yellow), and the key for waiting changes
+                    let direct = engine.changesDirectLive
+                    Button { engine.changesDirectLive.toggle() } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: direct ? "bolt.fill" : "hourglass")
+                            Text(direct ? L("바로 송출") : L("전환 시 송출"))
+                        }
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 6).frame(height: 16)
+                        .background(direct ? Color.black.opacity(0.3) : Color.yellow.opacity(0.9))
+                        .foregroundColor(direct ? .white : .black)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("켜짐: 방송 중인 입력의 위치·크롭·색 변경이 바로 나갑니다. 꺼짐: 프리뷰에만 보이고 다음 전환(CUT/AUTO)이나 '변경 사항 송출'로 나갑니다"))
+                    let held = engine.heldChangeCount
+                    if held > 0 {
+                        Button { engine.applyHeldChanges() } label: {
+                            Text(Lf("변경 사항 송출 (%@)", "\(held)"))
+                                .font(.system(size: 10, weight: .bold))
+                                .padding(.horizontal, 6).frame(height: 16)
+                                .background(Color.yellow).foregroundColor(.black)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("기다리는 변경 사항을 지금 방송에 내보냅니다 (화면 전환 없이)"))
+                    }
                 }
                 Button { engine.positionEdit.toggle() } label: {
                     HStack(spacing: 3) {
@@ -1387,8 +1423,7 @@ private struct MixerLinkButton: View {
                     if !remoteOn {
                         Text(L("원격 제어가 꺼져 있어 링크가 열리지 않습니다.")).font(.caption).foregroundColor(.orange)
                         Button(L("원격 제어 켜기")) {
-                            UserDefaults.standard.set(true, forKey: APIAccess.enabledKey)
-                            if APIAccess.mode == "off" { UserDefaults.standard.set("lan", forKey: APIAccess.modeKey) }
+                            APIAccess.enableForLinks()
                             engine.applyRemoteControl()
                             remoteOn = APIAccess.enabled
                         }
