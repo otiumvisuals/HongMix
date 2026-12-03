@@ -92,6 +92,7 @@ struct TransitionColumn: View {
                         .foregroundColor(Color(white: 0.85))
                         .frame(maxWidth: .infinity, minHeight: 22, maxHeight: .infinity)   // centred in the free space above the tabs
                 }
+                .layoutPriority(-1)          // the CUT / AUTO buttons get their height first
             } else {
                 Spacer().frame(height: 22)
             }

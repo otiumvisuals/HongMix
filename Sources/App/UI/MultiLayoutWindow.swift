@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import CoreVideo
 
 /// Window "MultiLayouts": scenes and inputs on the left, the layout with its live picture in the middle
 /// (drag boxes, drop inputs on them), the selected box and the MultiLayout's settings on the right.
@@ -816,7 +817,8 @@ struct MLPreviewPicture: View {
                 if b.visible {
                     let f = MLBoxFrame(box: k, input: b.input ?? m.boxes[k].inputID, rect: b.rect)
                     let l = MultiLayoutInput.layer(f, m.boxes[k])
-                    picture(f.input, fill: m.boxes[k].fill, crop: l)
+                    picture(f.input, fill: m.boxes[k].fill, crop: l,
+                            boxAspect: b.rect.w * size.width / max(1, b.rect.h * size.height))
                         .frame(width: b.rect.w * size.width, height: b.rect.h * size.height)
                         .overlay(RoundedRectangle(cornerRadius: m.boxes[k].radius * px)
                             .stroke(MLColor.color(m.boxes[k].borderColor), lineWidth: m.boxes[k].border * px))
@@ -829,11 +831,19 @@ struct MLPreviewPicture: View {
         .clipped()
     }
 
-    @ViewBuilder private func picture(_ id: UUID?, fill: Bool, crop l: InputLayer? = nil) -> some View {
+    @ViewBuilder private func picture(_ id: UUID?, fill: Bool, crop l: InputLayer? = nil, boxAspect: Double = 0) -> some View {
         if let i = engine.input(withID: id) {
-            MonitorView(fps: 15, placement: {
+            MonitorView(fps: 15, placement: { [weak i] in
                 var a = VideoAdjust(); a.fitMode = fill ? 1 : 0
                 if let l { a.cropL = l.cropL; a.cropT = l.cropT; a.cropR = l.cropR; a.cropB = l.cropB }
+                // as on air: the cropped part fits / fills the box (with pan), not the monitor's centred Fill
+                if let l, boxAspect > 0, let f = i?.monitorFrame() {
+                    let p = LayerFit.place(sourceAspect: Double(CVPixelBufferGetWidth(f)) / Double(max(1, CVPixelBufferGetHeight(f))),
+                                           boxAspect: boxAspect, cropL: Double(l.cropL), cropT: Double(l.cropT),
+                                           cropR: Double(l.cropR), cropB: Double(l.cropB), fill: fill,
+                                           fillPanX: Double(l.fillPanX), fillPanY: Double(l.fillPanY))
+                    a.fitMode = 0; a.zoom = Float(p.zoom); a.panX = Float(p.panX); a.panY = Float(p.panY)
+                }
                 return a
             }) { [weak i] in i?.monitorFrame() }
         } else {

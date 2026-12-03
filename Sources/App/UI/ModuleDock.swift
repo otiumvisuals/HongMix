@@ -794,7 +794,7 @@ struct PTZModule: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(withPresets) { i in
-                            PTZPresetRow(ptz: PTZManager.shared.controller(for: i), title: "\(engine.number(of: i)). \(i.name)")
+                            PTZPresetRow(ptz: PTZManager.shared.controller(for: i), title: "\(engine.number(of: i)). \(i.name)", onAir: engine.programID == i.id)
                         }
                     }
                 }
@@ -819,12 +819,18 @@ struct PTZModule: View {
 private struct PTZPresetRow: View {
     @ObservedObject var ptz: PTZController
     let title: String
+    /// this camera is on Program: a preset here moves the picture on air
+    var onAir = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Circle().fill(ptz.isConnected ? Color.green : (ptz.cameraError != nil ? Color.orange : Color.secondary)).frame(width: 7, height: 7)
                 Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                if onAir {
+                    Text("ON AIR").font(.system(size: 9, weight: .heavy)).foregroundColor(.white)
+                        .padding(.horizontal, 4).padding(.vertical, 1).background(Theme.program)
+                }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 60), spacing: 4)], spacing: 4) {
                 ForEach(ptz.config.presets) { p in
@@ -835,6 +841,8 @@ private struct PTZPresetRow: View {
                 }
             }
         }
+        .padding(4)
+        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.program, lineWidth: onAir ? 2 : 0))
     }
 }
 
