@@ -21,12 +21,20 @@ enum FailoverChannel {
     /// The HongMix before this one went away without signing off (crash, kill, Force Quit). Set by hello().
     private(set) static var previousRunCrashed = false
 
+    /// When this Mac started (seconds since 1970): crash data from before a reboot is stale.
+    static func bootTime() -> Double {
+        var tv = timeval(), size = MemoryLayout<timeval>.size
+        guard sysctlbyname("kern.boottime", &tv, &size, nil, 0) == 0 else { return 0 }
+        return Double(tv.tv_sec) + Double(tv.tv_usec) / 1e6
+    }
+
     // HongMix side
     static func hello() {
         var s = mc_failover_snapshot()
         mc_failover_read(header, &s)
         previousRunCrashed = s.magic == MC_FAILOVER_MAGIC && s.pid > 0 && s.pid != getpid() && s.goodbye == 0
             && kill(s.pid, 0) != 0 && errno == ESRCH
+            && CrashCheck.isFresh(lastAlive: CrashResume.lastAlive, now: Date().timeIntervalSince1970, bootTime: bootTime())
         mc_failover_hello(header, getpid(), build)
         if previousRunCrashed { AppLog.warn("The previous HongMix ended without quitting (crash): quick start") }
     }
@@ -45,6 +53,8 @@ enum FailoverChannel {
 final class FailoverWatch {
     private var rules = FailoverRules()
     private var timer: Timer?
+    /// The HongMix Backstage watches (from backstage-main.json). A header left by an older, dead run is ignored.
+    var watchedPID: Int32 = 0
     /// Called on a takeover (process gone / frames stopped): the monitor underlays show the newest frame at once.
     var onTakeover: (() -> Void)?
     private var warnedVersion = false, warnedBuild = false
@@ -59,7 +69,7 @@ final class FailoverWatch {
     private func poll() {
         var s = mc_failover_snapshot()
         mc_failover_read(FailoverChannel.header, &s)
-        guard s.magic == MC_FAILOVER_MAGIC, s.pid > 0 else { return }
+        guard s.magic == MC_FAILOVER_MAGIC, s.pid > 0, s.pid == watchedPID else { return }
         guard s.version == MC_FAILOVER_VERSION else {
             if !warnedVersion { warnedVersion = true; AppLog.error("Output Helper: HongMix speaks protocol \(s.version), helper \(MC_FAILOVER_VERSION): not watching") }
             return

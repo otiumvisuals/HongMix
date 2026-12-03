@@ -153,4 +153,17 @@ do {
     check(s.takeovers == [.manual] && s.rules.state == .fallback, "manual takeover")
 }
 
+// 11. Crash data: only fresh, on this boot; no second resume right after a resume
+do {
+    let boot = 1_000_000.0, now = boot + 3600
+    check(CrashCheck.isFresh(lastAlive: now - 10, now: now, bootTime: boot), "crash 10 s ago: resume")
+    check(!CrashCheck.isFresh(lastAlive: now - 400, now: now, bootTime: boot), "crash 400 s ago: stale")
+    check(!CrashCheck.isFresh(lastAlive: boot - 5, now: boot + 60, bootTime: boot), "before a reboot (power cut): stale")
+    check(!CrashCheck.isFresh(lastAlive: nil, now: now, bootTime: boot), "no heartbeat (older build): no resume")
+    check(!CrashCheck.isFresh(lastAlive: now + 50, now: now, bootTime: boot), "clock set back: no resume")
+    check(CrashCheck.isCrashLoop(resumedAt: now - 30, lastAlive: now - 20), "crashed 10 s after a resume: loop")
+    check(!CrashCheck.isCrashLoop(resumedAt: now - 3000, lastAlive: now - 20), "crashed long after a resume: resume again")
+    check(!CrashCheck.isCrashLoop(resumedAt: nil, lastAlive: now - 20), "first crash: no loop")
+}
+
 if failures == 0 { print("failover: all checks passed") } else { print("failover: \(failures) failed"); exit(1) }

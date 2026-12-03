@@ -111,3 +111,20 @@ struct FailoverRules {
         steadySince = nil
     }
 }
+
+/// Pure checks for picking up after a crash (CrashResume), here so tests/failover runs them without the app.
+enum CrashCheck {
+    static let freshFor = 300.0     // crash data older than 5 min (power cut, panic, days later) is not resumed
+
+    /// Resume only after a crash that just happened, on this boot. Times: wall clock, seconds since 1970.
+    static func isFresh(lastAlive: Double?, now: Double, bootTime: Double) -> Bool {
+        guard let t = lastAlive else { return false }
+        return t > bootTime && now - t >= 0 && now - t < freshFor
+    }
+
+    /// A resumed run that crashed again within 2 min is not resumed again (the media itself may crash it).
+    static func isCrashLoop(resumedAt: Double?, lastAlive: Double?) -> Bool {
+        guard let r = resumedAt, let a = lastAlive else { return false }
+        return a - r < 120
+    }
+}

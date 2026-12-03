@@ -11,12 +11,16 @@ enum CrashResume {
         var media: [String: Media] = [:]            // input id
         var recordings: [String: [String]] = [:]    // record output id → this recording's files (first + parts)
         var joins: [[String]] = []                  // stopped recordings whose parts still have to be joined
+        var alive: Double?                          // wall clock (s since 1970) HongMix last noted it was running
+        var resumedAt: Double?                      // this run itself was a resume (wall clock)
     }
     static let url = FailoverChannel.url.deletingLastPathComponent().appendingPathComponent("crash-resume.json")
     private static var state: State = (try? JSONDecoder().decode(State.self, from: Data(contentsOf: url))) ?? State()
     private static let joinQueue = DispatchQueue(label: "HongMix.join", qos: .utility)
     private static var joining = false
 
+    /// When the previous run last noted it was alive (read at launch, before this run writes).
+    static let lastAlive = state.alive
     private static func save() { if let d = try? JSONEncoder().encode(state) { try? d.write(to: url, options: .atomic) } }
 
     /// Main thread, once a second.
@@ -30,8 +34,10 @@ enum CrashResume {
             // a planned split (new file every N minutes) starts a new chain: only crash parts are joined
             r[o.id.uuidString] = o.crashChain.last == o.lastFile ? o.crashChain : [o.lastFile]
         }
+        let now = Date().timeIntervalSince1970
         guard m.mapValues({ "\(Int($0.position * 10)) \($0.playing) \($0.item)" }) != state.media.mapValues({ "\(Int($0.position * 10)) \($0.playing) \($0.item)" })
-              || r != state.recordings else { return }
+              || r != state.recordings || now - (state.alive ?? 0) > 30 else { return }   // heartbeat for isFresh
+        state.alive = now
         state.media = m
         state.recordings = r
         save()
@@ -41,12 +47,21 @@ enum CrashResume {
     static func clearRun() {
         state.media = [:]
         state.recordings = [:]
+        state.resumedAt = nil
         save()
     }
 
     /// After a crash restart, once the session is restored.
     static func resume(_ e: SwitcherEngine) {
         let s = state
+        // one try only: if this media or recording crashes HongMix again, the next start does not repeat it
+        state.media = [:]; state.recordings = [:]; state.alive = nil
+        state.resumedAt = Date().timeIntervalSince1970
+        save()
+        if CrashCheck.isCrashLoop(resumedAt: s.resumedAt, lastAlive: s.alive) {
+            AppLog.error("HongMix crashed again soon after resuming: media positions and recordings not resumed this time")
+            return
+        }
         for o in e.outputs where o.config.kind == .record {
             guard let chain = s.recordings[o.id.uuidString], !chain.isEmpty, !o.running else { continue }
             o.resumeChain = chain

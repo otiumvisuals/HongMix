@@ -106,6 +106,7 @@ private final class BackstageController {
 
     private func watch(_ pid: Int32) {
         watchedPID = pid
+        failover.watchedPID = pid
         exitSource?.cancel()
         guard kill(pid, 0) == 0 else { mainGone(); return }
         let src = DispatchSource.makeProcessSource(identifier: pid_t(pid), eventMask: .exit, queue: .main)
