@@ -90,7 +90,7 @@ struct TransitionColumn: View {
                     Text(String(format: "%02d:%02d:%02d", c.hour ?? 0, c.minute ?? 0, c.second ?? 0))   // always 24 h
                         .font(.system(size: 18, weight: .bold).monospacedDigit())
                         .foregroundColor(Color(white: 0.85))
-                        .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
+                        .frame(maxWidth: .infinity, minHeight: 22, maxHeight: .infinity)   // centred in the free space above the tabs
                 }
             } else {
                 Spacer().frame(height: 22)
