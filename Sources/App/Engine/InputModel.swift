@@ -6,6 +6,8 @@ enum InputKind: String, Codable, CaseIterable {
     case photos, pdfSlides, virtualSet      // SlideInputs.swift
     case videoCue                           // VideoCue.swift
     case multiLayout                        // MultiLayout.swift
+    case clock                              // ClockInput.swift
+    case omt                                // OMT (Open Media Transport), Inputs.swift
 
     var label: String {
         switch self {
@@ -13,6 +15,7 @@ enum InputKind: String, Codable, CaseIterable {
         case .media: return L("미디어 파일")
         case .stream: return L("스트림 (SRT/RTMP/URL)")
         case .ndi: return "NDI"
+        case .omt: return "OMT"
         case .decklink: return "DeckLink"
         case .color: return L("컬러/컬러바")
         case .image: return L("이미지")
@@ -26,6 +29,7 @@ enum InputKind: String, Codable, CaseIterable {
         case .pdfSlides: return L("PDF 슬라이드")
         case .virtualSet: return L("가상 세트")
         case .multiLayout: return "MultiLayout"
+        case .clock: return L("시계")
         }
     }
 
@@ -35,6 +39,7 @@ enum InputKind: String, Codable, CaseIterable {
         case .media: return "film"
         case .stream: return "antenna.radiowaves.left.and.right"
         case .ndi: return "network"
+        case .omt: return "point.3.connected.trianglepath.dotted"
         case .decklink: return "cable.connector"
         case .color: return "paintpalette"
         case .image: return "photo"
@@ -48,6 +53,7 @@ enum InputKind: String, Codable, CaseIterable {
         case .pdfSlides: return "doc.richtext"
         case .virtualSet: return "person.crop.rectangle"
         case .multiLayout: return "rectangle.3.group"
+        case .clock: return "clock"
         }
     }
 }
@@ -418,6 +424,8 @@ struct InputConfig: Codable, Identifiable, Equatable {
     // ndi
     var ndiSource: String = ""
     var ndiLowBandwidth: Bool = false
+    // omt: a discovered name ("HOST (Source)") or omt://host:port
+    var omtSource: String = ""
     // decklink
     var deckLinkIndex: Int = 0
     // camera
@@ -462,6 +470,10 @@ struct InputConfig: Codable, Identifiable, Equatable {
     var audioFX = AudioFX()
     // recording
     var multiCorder: Bool = false
+    /// Never on air: not to Preview / Program, no overlay or layer; still in a MultiView and on monitors (a clock).
+    var neverOnAir: Bool = false
+    /// Clock input settings (ClockFace.swift).
+    var clock: ClockSettings? = nil
     /// Show this input using the compact thumbnail tile layout.
     var collapsed: Bool = false
     /// Fully fold an input card to its title bar while leaving the switcher input available.
@@ -506,6 +518,8 @@ struct InputConfig: Codable, Identifiable, Equatable {
         self.kind = kind
         self.name = name
         collapsed = kind == .audio          // audio-only inputs start collapsed (no empty picture box)
+        neverOnAir = kind == .clock         // a clock is for the MultiView / monitors, not for Program
+        if kind == .clock { clock = ClockSettings() }
         if kind == .pdfSlides { slides.transition = .cut }   // presentations: Cut by default
     }
 
@@ -532,6 +546,7 @@ struct InputConfig: Codable, Identifiable, Equatable {
         rate = c.value(.rate, d.rate)
         ndiSource = c.value(.ndiSource, d.ndiSource)
         ndiLowBandwidth = c.value(.ndiLowBandwidth, d.ndiLowBandwidth)
+        omtSource = c.value(.omtSource, d.omtSource)
         deckLinkIndex = c.value(.deckLinkIndex, d.deckLinkIndex)
         cameraID = c.value(.cameraID, d.cameraID)
         audioDeviceID = c.value(.audioDeviceID, d.audioDeviceID)
@@ -558,6 +573,8 @@ struct InputConfig: Codable, Identifiable, Equatable {
         channel1 = c.value(.channel1, d.channel1)
         channel2 = c.value(.channel2, d.channel2)
         multiCorder = c.value(.multiCorder, d.multiCorder)
+        neverOnAir = c.value(.neverOnAir, k == .clock)
+        clock = c.value(.clock, d.clock)
         collapsed = c.value(.collapsed, d.collapsed)
         folded = c.value(.folded, d.folded)
         lossMode = c.value(.lossMode, d.lossMode)
@@ -651,7 +668,13 @@ final class InputTransportState: ObservableObject {
 class InputSource: ObservableObject, Identifiable {
     let id: UUID
     let kind: InputKind
-    @Published var name: String
+    @Published var name: String { didSet { paramsLock.lock(); nameStore = name; paramsLock.unlock() } }
+    private var nameStore = ""
+    /// Render thread (MultiView labels): a String read while the main thread renames it can crash.
+    var nameSnapshot: String {
+        paramsLock.lock(); defer { paramsLock.unlock() }
+        return nameStore
+    }
     @Published var status: String = ""
     @Published var state: Int32 = Int32(MC_STATE_IDLE)
 
@@ -695,8 +718,53 @@ class InputSource: ObservableObject, Identifiable {
     }
 
     // picture / recording
-    @Published var adjust: VideoAdjust { didSet { syncVideoParams() } }
+    @Published var adjust: VideoAdjust {
+        didSet {
+            // "changes direct live" off and this input on air: the air keeps the old look until the next take
+            if heldAdjust == nil, adjust != oldValue, InputSource.holdOnAir?(self) == true { heldAdjust = oldValue }
+            syncVideoParams()
+        }
+    }
+    /// The look on air while changes wait (nil = none waiting). Main thread writes, the render thread reads airAdjust.
+    @Published private(set) var heldAdjust: VideoAdjust? { didSet { syncVideoParams(); InputSource.heldChanged?() } }
+    /// Engine hook: a change started or stopped waiting (the Preview bar's "Apply changes" key follows it).
+    static var heldChanged: (() -> Void)?
+    /// Engine hook: should a change to this input wait for the next take? (main thread)
+    static var holdOnAir: ((InputSource) -> Bool)?
+    /// The waiting changes go on air (a take, the apply button, or "direct live" switched on).
+    func applyHeld() {
+        // a running AUTO slide must end too, or it keeps the half-blended look on air for good
+        if let t = heldAnimation {
+            t.invalidate(); heldAnimation = nil
+            paramsLock.lock(); airAdjustStore = nil; paramsLock.unlock()
+        }
+        if heldAdjust != nil { heldAdjust = nil }
+    }
+
+    /// AUTO on an input that is on air as an overlay / layer: the on-air look slides to the new one in
+    /// `seconds` (eased), then the change counts as applied. A CUT or new change during it just wins.
+    func animateHeld(seconds: Double) {
+        guard let from = heldAdjust else { return }
+        heldAnimation?.invalidate()
+        let start = Date()
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] t in
+            guard let self, self.heldAdjust != nil else {
+                t.invalidate()
+                if let self { self.heldAnimation = nil; self.paramsLock.lock(); self.airAdjustStore = nil; self.paramsLock.unlock() }
+                return
+            }
+            let p = min(1, Date().timeIntervalSince(start) / max(0.05, seconds))
+            if p >= 1 { t.invalidate(); self.heldAnimation = nil; self.heldAdjust = nil; return }
+            let e = Float(p * p * (3 - 2 * p))     // smoothstep: starts and lands softly
+            self.paramsLock.lock(); self.airAdjustStore = from.blend(to: self.adjust, e); self.paramsLock.unlock()
+        }
+        RunLoop.main.add(timer, forMode: .common)      // keeps sliding while a slider is dragged or a menu is open
+        heldAnimation = timer
+    }
+    private var heldAnimation: Timer?
     @Published var multiCorder: Bool
+    /// Never on air (Input settings › General): Preview / Program / overlays / layers refuse it.
+    @Published var neverOnAir: Bool
     @Published var collapsed: Bool = false
     @Published var folded: Bool = false
     @Published var lossMode: Int = 2 { didSet { applyLossSubstitute() } }
@@ -742,7 +810,8 @@ class InputSource: ObservableObject, Identifiable {
         get { paramsLock.lock(); defer { paramsLock.unlock() }; return upscalerStore }
         set {
             paramsLock.lock(); let old = upscalerStore; upscalerStore = newValue; paramsLock.unlock()
-            withExtendedLifetime(old) {}   // released here, outside the lock: tearing down the model session can take a moment
+            // the render thread sets this: ending the model session can take a moment, so it is released elsewhere
+            if let old { DispatchQueue.global(qos: .utility).async { withExtendedLifetime(old) {} } }
         }
     }
     /// Render thread: Vision worker for this input (nil while background removal is off).
@@ -806,7 +875,7 @@ class InputSource: ObservableObject, Identifiable {
     var linkAlive: Bool { false }
 
     /// Inputs that carry a live signal (files, titles, colours, images never "lose signal").
-    var isLiveSource: Bool { [.stream, .ndi, .camera, .decklink, .screen].contains(kind) }
+    var isLiveSource: Bool { [.stream, .ndi, .omt, .camera, .decklink, .screen].contains(kind) }
 
     /// Called ~20×/s on the main thread. Returns +1 when the signal was just lost, -1 when it just returned.
     func checkSignal(now: CFTimeInterval) -> Int {
@@ -850,6 +919,7 @@ class InputSource: ObservableObject, Identifiable {
     private let paramsLock = NSLock()
     private var audioParamsStore = AudioParams()
     private var adjustStore = VideoAdjust()
+    private var airAdjustStore: VideoAdjust?
 
     // Render-thread-only mixer state.
     var mixPrimed = false
@@ -912,6 +982,7 @@ class InputSource: ObservableObject, Identifiable {
         self.autoRestart = config.autoRestart
         self.adjust = config.adjust
         self.multiCorder = config.multiCorder
+        self.neverOnAir = config.neverOnAir
         self.collapsed = config.collapsed
         self.folded = config.folded
         self.lossMode = config.lossMode
@@ -928,6 +999,7 @@ class InputSource: ObservableObject, Identifiable {
         self.upscale = config.upscale
         self.config = config
         layersStore = config.layers          // didSet doesn't run in init
+        nameStore = config.name
         lutStore = (config.lutPath, config.lutStrength)
         alphaKeyStore = config.alphaKey
         bgRemovalStore = config.bgRemoval
@@ -967,6 +1039,13 @@ class InputSource: ObservableObject, Identifiable {
         return adjustStore
     }
 
+    /// Render thread: the look for Program, overlays and outputs (the held look while changes wait).
+    var airAdjust: VideoAdjust {
+        paramsLock.lock()
+        defer { paramsLock.unlock() }
+        return airAdjustStore ?? adjustStore
+    }
+
     private func syncAudioParams() {
         let bal = max(-1, min(1, balance))
         let p = AudioParams(gain: volume * volume,
@@ -992,6 +1071,7 @@ class InputSource: ObservableObject, Identifiable {
     private func syncVideoParams() {
         paramsLock.lock()
         adjustStore = adjust
+        if heldAnimation == nil { airAdjustStore = heldAdjust }   // a running AUTO slide owns the on-air look
         paramsLock.unlock()
     }
 
@@ -1018,6 +1098,7 @@ class InputSource: ObservableObject, Identifiable {
         c.autoRestart = autoRestart
         c.adjust = adjust
         c.multiCorder = multiCorder
+        c.neverOnAir = neverOnAir
         c.collapsed = collapsed
         c.folded = folded
         c.lossMode = lossMode
@@ -1049,7 +1130,9 @@ class InputSource: ObservableObject, Identifiable {
     func postStatus(_ state: Int32, _ message: String) {
         DispatchQueue.main.async {
             self.state = state
-            self.status = AppLanguage.localizedStatus(message)
+            let text = AppLanguage.localizedStatus(message)
+            if text != self.status { AppLog.write(state == Int32(MC_STATE_ERROR) ? "WARN " : "INFO ", "Input \(self.name): \(text)") }
+            self.status = text
         }
     }
 
@@ -1059,6 +1142,7 @@ class InputSource: ObservableObject, Identifiable {
         case .camera: return CameraInput(config: config)
         case .media, .stream: return FFmpegInput(config: config)
         case .ndi: return NDIInput(config: config)
+        case .omt: return OMTInput(config: config)
         case .decklink: return DeckLinkInput(config: config)
         case .color: return ColorInput(config: config)
         case .image: return ImageInput(config: config)
@@ -1072,6 +1156,7 @@ class InputSource: ObservableObject, Identifiable {
         case .pdfSlides: return PDFSlidesInput(config: config)
         case .virtualSet: return VirtualSetInput(config: config)
         case .multiLayout: return MultiLayoutInput(config: config)
+        case .clock: return ClockInput(config: config)
         }
     }
 }
