@@ -12,6 +12,7 @@ struct GeneralSettings: View {
     @AppStorage(AppLook.compactKey) private var compactLook = false
     @AppStorage(TransitionColumn.clockKey) private var transitionClock = false
     @AppStorage(ReplaySlotChip.tidyKey) private var tidyTiles = false
+    @AppStorage(GuestCallEngine.enabledKey) private var remoteGuests = false
     @AppStorage(InputConfig.newVideoLoopKey) private var newVideoLoop = false
     @AppStorage(InputTileRate.key) private var tileFPS = 6
     @AppStorage(InputCloseConfirm.key) private var confirmClose = true
@@ -63,6 +64,9 @@ struct GeneralSettings: View {
                 Toggle(L("트랜지션 열 위에 시계 표시"), isOn: $transitionClock)
                 Toggle(L("입력 타일: R 칩은 리플레이 녹화 중일 때만, 속성 버튼 표시"), isOn: $tidyTiles)
                 Text(L("R 칩은 입력이 리플레이 CAM으로 녹화할 때만 보이고 (지정은 ⚙ 메뉴 › 리플레이 소스), 타일 머리에 속성을 바로 여는 버튼이 생깁니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(L("Remote Guests (VDO.Ninja)"), isOn: $remoteGuests)
+                Text(L("원격 게스트를 브라우저 링크로 받습니다 (VDO.Ninja, 무료, 앱·계정 필요 없음): 아래쪽 버튼, 입력 추가 › Remote Guest. 끄면(기본) 아무것도 보이지 않습니다."))
                     .font(.caption).foregroundColor(.secondary)
             }
             Section(L("충돌 안전망")) {
