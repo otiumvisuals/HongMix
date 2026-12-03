@@ -180,7 +180,7 @@ struct HongMixApp: App {
         }
         .defaultSize(width: 1280, height: 820)
         .commandsRemoved()       // in the Tools menu instead of the Window menu
-        Window("Video Call", id: "videocall") {
+        Window("Remote Guests", id: "videocall") {
             GuestCallWindow()
                 .id(language + skin + look)
                 .environment(engine)
@@ -575,7 +575,7 @@ private struct ToolsMenuItems: View {
         Button("MultiView") { openWindow(id: "multiview") }
         Button("ME 2") { openWindow(id: "me2") }
         Divider()
-        Button("Video Call") { openWindow(id: "videocall") }
+        Button("Remote Guests") { openWindow(id: "videocall") }
         Button("Talent Cue") { openWindow(id: "talentcue") }
         Button("Video Cue") { openWindow(id: "videocue") }
         Button("MultiLayouts") { openWindow(id: "multilayouts") }

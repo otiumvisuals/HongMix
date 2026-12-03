@@ -14,7 +14,7 @@ enum ToolKind: String, CaseIterable, Identifiable {
         case .videoCue: return "Video Cue"
         case .talentCue: return "Talent Cue"
         case .audioMixer: return "Audio Mixer"
-        case .videoCall: return "Video Call"
+        case .videoCall: return "Remote Guests"
         case .multiLayouts: return "MultiLayouts"
         case .replay: return "Replay"
         case .scopes: return "Scopes"
