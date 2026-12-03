@@ -10,6 +10,7 @@ struct GeneralSettings: View {
     @AppStorage(AppLook.textureKey) private var metalTexture = false
     @AppStorage(AppLook.tallyHeaderKey) private var tallyHeader = false
     @AppStorage(AppLook.compactKey) private var compactLook = false
+    @AppStorage(TransitionColumn.clockKey) private var transitionClock = false
     @AppStorage(InputConfig.newVideoLoopKey) private var newVideoLoop = false
     @AppStorage(InputTileRate.key) private var tileFPS = 6
     @AppStorage(InputCloseConfirm.key) private var confirmClose = true
@@ -58,6 +59,7 @@ struct GeneralSettings: View {
                 Toggle(L("컴팩트 모양"), isOn: $compactLook)
                 Text(L("위쪽 상태 줄을 별도 띠 없이 창 배경에 두고, 하드웨어 모양의 오디오 채널을 기본 모양의 크기로 줄이고, 트랜지션 탭을 한 줄로 붙입니다."))
                     .font(.caption).foregroundColor(.secondary)
+                Toggle(L("트랜지션 열 위에 시계 표시"), isOn: $transitionClock)
             }
             Section(L("충돌 안전망")) {
                 Toggle(L("Backstage: HongMix가 멈춰도 Talent Display·사회자 링크 유지, 자동 재시작"), isOn: Binding(

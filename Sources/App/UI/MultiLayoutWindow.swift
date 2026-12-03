@@ -488,6 +488,7 @@ struct MLCanvas: View {
     var safeArea: Bool
     var onAir: Bool
     @ViewState private var dragStart: MLRect? = nil
+    @ViewState private var panStart: CGPoint? = nil
     @ViewState private var dropTarget: Int? = nil
 
     private var live: Int { scene }
@@ -567,6 +568,10 @@ struct MLCanvas: View {
             Rectangle().stroke(sel ? Color.yellow : Color.white.opacity(0.55), lineWidth: sel ? 2 : 1)
             Text("\(k + 1)  \(name(k))").font(.system(size: 10, weight: .semibold)).foregroundColor(.white).lineLimit(1)
                 .padding(.horizontal, 4).padding(.vertical, 1).background(Color.black.opacity(0.6)).padding(3)
+            if sel && ml.multiLayout.boxes[k].fill {
+                panHandle(k, frame.size)
+                    .frame(width: frame.width, height: frame.height)
+            }
             if sel {
                 Rectangle().fill(Color.yellow).frame(width: 10, height: 10)
                     .offset(x: frame.width - 6, y: frame.height - 6)
@@ -581,6 +586,28 @@ struct MLCanvas: View {
             .onChanged { g in box = k; move(k, g.translation, size) }
             .onEnded { _ in dragStart = nil })
         .simultaneousGesture(TapGesture().onEnded { box = k })
+    }
+
+    /// A visible grip in the middle of the selected box: drag it to slide the picture inside the box
+    /// (e.g. keep a person in a portrait box). Dragging the rest of the box still moves the box.
+    private func panHandle(_ k: Int, _ boxSize: CGSize) -> some View {
+        Label(L("영상 이동"), systemImage: "hand.draw")
+            .font(.system(size: 11, weight: .semibold)).foregroundColor(.black)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Capsule().fill(Color.yellow.opacity(0.9)))
+            .help(L("끌어서 상자 안의 영상을 옮깁니다 (인물을 화면 안에 맞추기)"))
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { g in
+                    let b = ml.multiLayout.boxes[k]
+                    let start = panStart ?? CGPoint(x: b.panX, y: b.panY)
+                    panStart = start
+                    // grab the picture: dragging right shows more of its left side
+                    var m = ml.multiLayout
+                    m.boxes[k].panX = min(1, max(-1, start.x - 2 * g.translation.width / max(20, boxSize.width)))
+                    m.boxes[k].panY = min(1, max(-1, start.y - 2 * g.translation.height / max(20, boxSize.height)))
+                    ml.multiLayout = m
+                }
+                .onEnded { _ in panStart = nil })
     }
 
     private func move(_ k: Int, _ t: CGSize, _ size: CGSize) {

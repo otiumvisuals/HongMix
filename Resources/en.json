@@ -1,4 +1,7 @@
 {
+  "트랜지션 열 위에 시계 표시": "Show the clock above the transition column",
+  "영상 이동": "Move picture",
+  "끌어서 상자 안의 영상을 옮깁니다 (인물을 화면 안에 맞추기)": "Drag to slide the picture inside the box (frame the person)",
   "모든 카메라의 프리셋": "Presets of all cameras",
   "아직 프리셋이 있는 카메라가 없습니다. PTZ 창에서 위치를 저장하세요.": "No camera has presets yet. Save positions in the PTZ window.",
   "재생 중인 영상과 남은 시간 표시": "Show the playing video and its time left",

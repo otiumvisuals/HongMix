@@ -2101,7 +2101,10 @@ final class SwitcherEngine {
                     let cw = max(0.01, CGFloat(1 - l.cropL - l.cropR)), ch = max(0.01, CGFloat(1 - l.cropT - l.cropB))
                     let zx = 1 / (cw * fx), zy = 1 / (ch * fy)
                     let z = l.fill ? max(zx, zy) : min(zx, zy)
-                    let cx = CGFloat(l.cropL + 1 - l.cropR) / 2, cy = CGFloat(l.cropT + 1 - l.cropB) / 2
+                    var cx = CGFloat(l.cropL + 1 - l.cropR) / 2, cy = CGFloat(l.cropT + 1 - l.cropB) / 2
+                    // Fill: the part of the crop that sticks out of the box; fillPan picks which side shows
+                    cx += max(0, cw - 1 / (fx * z)) / 2 * CGFloat(min(1, max(-1, l.fillPanX)))
+                    cy += max(0, ch - 1 / (fy * z)) / 2 * CGFloat(min(1, max(-1, l.fillPanY)))
                     p.zoom = Float(z)
                     p.panX = Float(-2 * (cx - 0.5) * fx * z)
                     p.panY = Float(2 * (cy - 0.5) * fy * z)
