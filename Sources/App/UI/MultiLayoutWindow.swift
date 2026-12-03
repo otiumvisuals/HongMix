@@ -313,6 +313,7 @@ struct MultiLayoutEditor: View {
                 Text(L("색")).tag(MLBackground.Kind.color)
                 Text(L("이미지")).tag(MLBackground.Kind.image)
                 Text(L("입력")).tag(MLBackground.Kind.input)
+                Text(L("없음 (투명)")).tag(MLBackground.Kind.none)
             }
             .pickerStyle(.segmented).labelsHidden()
             switch ml.multiLayout.background.kind {
@@ -324,6 +325,8 @@ struct MultiLayoutEditor: View {
             case .input:
                 inputPicker(L("배경 입력"), bg.inputID)
                 Text(L("반복 재생 영상, 카메라, 타이틀 등 어떤 입력이든 됩니다.")).font(.caption).foregroundColor(.secondary)
+            case .none:
+                Text(L("배경 없이 투명합니다: 이 MultiLayout을 오버레이나 레이어로 다른 화면 위에 올릴 수 있습니다.")).font(.caption).foregroundColor(.secondary)
             }
             Text(L("전경 (투명 PNG)")).font(.headline).padding(.top, 6)
             fileRow(ml.multiLayout.foregroundPath, pick: { ml.multiLayout.foregroundPath = $0 })
@@ -811,6 +814,7 @@ struct MLPreviewPicture: View {
             case .color: MLColor.color(m.background.color)
             case .image: MLImageCache.image(m.background.path).map { Image(nsImage: $0).resizable().scaledToFill() }
             case .input: picture(m.background.inputID, fill: true)
+            case .none: Color.clear
             }
             ForEach(0..<MLScene.boxCount, id: \.self) { k in
                 let b = sc.boxes[k]

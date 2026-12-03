@@ -197,7 +197,7 @@ final class MultiLayoutInput: InputSource {
                 if v.background.kind == .image && !path.isEmpty && img == nil { error = L("배경 이미지를 열 수 없음") }
                 let clear = v.background.kind == .color ? HexColor.cgColor(v.background.color, fallback: CGColor(gray: 0, alpha: 1))
                                                          : CGColor(gray: 0, alpha: 1)
-                SlidePixels.draw(pb, clear: clear) { ctx, sz in
+                SlidePixels.draw(pb, clear: v.background.kind == .none ? nil : clear) { ctx, sz in   // none: transparent
                     if let img { ctx.draw(img, in: SlideGeometry.fit(CGSize(width: img.width, height: img.height), in: sz, fill: true)) }
                 }
                 bg = pb

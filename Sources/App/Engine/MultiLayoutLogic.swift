@@ -138,9 +138,11 @@ struct MultiLayoutSettings: Codable, Equatable {
     }
 }
 
-/// Behind the boxes: a colour, a picture, or another input (a looping video, a camera, a title …).
+/// Behind the boxes: a colour, a picture, another input (a looping video, a camera, a title …), or nothing
+/// (transparent: the MultiLayout as an overlay or layer over another picture). An older build reading "none"
+/// falls back to the default background (MultiLayoutSettings decodes it with try?).
 struct MLBackground: Codable, Equatable {
-    enum Kind: String, Codable, CaseIterable { case color, image, input }
+    enum Kind: String, Codable, CaseIterable { case color, image, input, none }
     var kind = Kind.color
     var color = "#101014"
     var path = ""

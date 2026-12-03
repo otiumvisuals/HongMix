@@ -1,4 +1,6 @@
 {
+  "없음 (투명)": "None (transparent)",
+  "배경 없이 투명합니다: 이 MultiLayout을 오버레이나 레이어로 다른 화면 위에 올릴 수 있습니다.": "No background, transparent: put this MultiLayout as an overlay or layer over another picture.",
   "트랜지션 열 위에 시계 표시": "Show the clock above the transition column",
   "영상 이동": "Move picture",
   "끌어서 상자 안의 영상을 옮깁니다 (인물을 화면 안에 맞추기)": "Drag to slide the picture inside the box (frame the person)",
