@@ -1,4 +1,6 @@
 {
+  "모든 카메라의 프리셋": "Presets of all cameras",
+  "아직 프리셋이 있는 카메라가 없습니다. PTZ 창에서 위치를 저장하세요.": "No camera has presets yet. Save positions in the PTZ window.",
   "재생 중인 영상과 남은 시간 표시": "Show the playing video and its time left",
   "Video Cue의 라이브 큐, 또는 프로그램에서 재생 중인 미디어 파일": "The live Video Cue cue, or a media file playing on Program",
   "인터페이스 확대": "Zoom In",
