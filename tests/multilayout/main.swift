@@ -171,7 +171,7 @@ near(p.frames(at: 42).first { $0.box == 1 }?.rect, pipBR, "AUTO: in place after 
 p.take(scene: 0, at: 50)
 p.enter(from: slides, at: 20)                       // an input that is in no box: every box comes in
 near(p.frames(at: 20).first { $0.box == 1 }?.rect, MLRect(x: 1, y: 0.6, w: 0.3, h: 0.3), "no box had it: all come in")
-check(!set.animateOnAir && !(try! JSONDecoder().decode(MultiLayoutSettings.self, from: Data("{}".utf8))).animateOnAir, "off by default (CUT stays instant)")
+check(MultiLayoutSettings().animateOnAir && (try! JSONDecoder().decode(MultiLayoutSettings.self, from: Data("{}".utf8))).animateOnAir, "on by default (CUT animates the boxes too)")
 
 // Leaving air to an input that is in a box: that box grows to full screen (on top), the others go;
 // then the switcher cuts. Coming back later starts from the real scene again.

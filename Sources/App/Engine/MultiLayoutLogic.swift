@@ -109,7 +109,7 @@ struct MultiLayoutSettings: Codable, Equatable {
     var inputFade = 0.3                      // a box changing input crossfades (0 = cut)
     var background = MLBackground()
     var foregroundPath = ""                  // a PNG with transparency drawn over the boxes (frame, logo, lower third)
-    var animateOnAir = false                 // going on air plays the live scene's way in (enter(from:))
+    var animateOnAir = true                  // going on air plays the live scene's way in (enter(from:))
     var boxAudio = false                     // on air: the sound of the inputs in the boxes (off = as before 2.5.0)
 
     init() {}
@@ -133,7 +133,7 @@ struct MultiLayoutSettings: Codable, Equatable {
         inputFade = (try? c.decode(Double.self, forKey: .inputFade)) ?? 0.3
         background = (try? c.decode(MLBackground.self, forKey: .background)) ?? MLBackground()
         foregroundPath = (try? c.decode(String.self, forKey: .foregroundPath)) ?? ""
-        animateOnAir = (try? c.decode(Bool.self, forKey: .animateOnAir)) ?? false
+        animateOnAir = (try? c.decode(Bool.self, forKey: .animateOnAir)) ?? true
         boxAudio = (try? c.decode(Bool.self, forKey: .boxAudio)) ?? false
     }
 }
