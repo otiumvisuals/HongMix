@@ -653,9 +653,6 @@ final class BrowserInput: InputSource {
     /// A page nobody looks at (Video Call director / return feed): frames and sound are not copied anywhere.
     var headless = false
     /// Paint rate of the embedded engine (fps); the director page is only read through JS.
-    func setFrameRate(_ fps: Int) {
-        DispatchQueue.main.async { if let e = self.engine { mc_web_set_fps(e, Int32(fps)) } }
-    }
     var usesEngine: Bool { engine != nil }
     private var enginePool: CVPixelBufferPool?
     private var enginePoolSize = (0, 0)

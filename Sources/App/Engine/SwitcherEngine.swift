@@ -3055,6 +3055,8 @@ extension SwitcherEngine {
         withState { s in if s.mes.count > 1 { st = s.mes[1].stinger } }
         guard let st, let s = input(withID: st.id) else { finishME2Stinger(); return }
         let elapsed = CACurrentMediaTime() - st.start
+        // Same end rule as ME 1's stinger in the monitor tick (upstream code, 2.3.5: the decoder says "finished"
+        // while its last ~0.5 s is still queued). A change there belongs here too.
         if s.playing { me2StingerStoppedAt = nil } else if me2StingerStoppedAt == nil { me2StingerStoppedAt = CACurrentMediaTime() }
         let atEnd = s.duration > 0 && s.position >= s.duration - 0.06
         let stoppedLong = me2StingerStoppedAt.map { CACurrentMediaTime() - $0 > (s.duration > 0 ? 1.0 : 0.6) } ?? false

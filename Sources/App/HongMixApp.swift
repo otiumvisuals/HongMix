@@ -296,10 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Quit from the menu / Dock / logout: Backstage stops too. Stopped from outside (Force Quit, a signal):
         // Backstage keeps the Talent screen up and starts HongMix again.
         if !ProjectIO.terminatingFromSignal { BackstageLink.stop() }
-        AppLog.info("HongMix quits")
-        FailoverChannel.goodbye()
-        UserDefaults.standard.set(false, forKey: FullscreenOutput.showingKey)   // quit on purpose: no reopen
-        CrashResume.clearRun()
+        ProjectIO.markCleanQuit()
         guard let engine = engine else { return }
         ProjectIO.autosave(engine)
         DisplayMap.shared.closeAll()
@@ -326,6 +323,15 @@ enum AfterLaunch {
 }
 
 enum ProjectIO {
+    /// A quit on purpose: the helper hears goodbye (no takeover), the Display output doesn't reopen and nothing is
+    /// resumed at the next launch. Both quit paths call this; one step missing would make the next start look like a crash.
+    static func markCleanQuit() {
+        AppLog.info("HongMix quits")
+        FailoverChannel.goodbye()
+        UserDefaults.standard.set(false, forKey: FullscreenOutput.showingKey)
+        CrashResume.clearRun()
+    }
+
     static let fileType = UTType(filenameExtension: "bmix") ?? .json
 
     static func encode(_ engine: SwitcherEngine) -> Data? {
@@ -387,10 +393,7 @@ enum ProjectIO {
             if alert.runModal() != .alertFirstButtonReturn { return }
         }
         autosave(engine)
-        AppLog.info("HongMix quits")
-        FailoverChannel.goodbye()
-        UserDefaults.standard.set(false, forKey: FullscreenOutput.showingKey)   // quit on purpose: no reopen
-        CrashResume.clearRun()
+        ProjectIO.markCleanQuit()
         DisplayMap.shared.closeAll()
         OutputWindows.shared.closeAll()
         engine.shutdown()
