@@ -365,6 +365,7 @@
  "Output — 오버레이 %@ 없이": "Output — without overlay %@",
  "ME 2 전용 입력: T-bar로 ME 1에 올리지 않음": "Only ME 2 input: the T-bar does not take it to ME 1",
  "ME 2 Stinger: 이 클립은 ME 1에 나가는 중": "ME 2 Stinger: this clip is on air on ME 1",
+ "Stinger: 이 클립은 ME 2에 나가는 중": "Stinger: this clip is on air on ME 2",
  "ME 2 Stinger: %@ · 우클릭: 클립과 컷 지점": "ME 2 Stinger: %@ · right-click: clip and cut point",
  "ME 2 Stinger · 우클릭: 클립 지정": "ME 2 Stinger · right-click: choose a clip",
  "ME 1과 같게 (Stinger 1)": "Same as ME 1 (Stinger 1)",

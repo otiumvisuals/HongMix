@@ -170,6 +170,7 @@ extension MEState {
     mutating func cut() {
         transitionActive = false
         manualT = nil
+        stinger?.cutDone = true          // a playing stinger must not swap this cut back at its own cut point
         let old = programID
         programID = previewID
         previewID = old
@@ -179,6 +180,7 @@ extension MEState {
     mutating func cutDirect(_ id: UUID?) {
         transitionActive = false
         manualT = nil
+        stinger?.cutDone = true          // a playing stinger must not swap this cut back at its own cut point
         programID = id
     }
 
@@ -405,5 +407,19 @@ extension MEPanel {
         transitioning = false
         audioBus = try c.decodeIfPresent(Int.self, forKey: .audioBus)
         stinger = try c.decodeIfPresent(StingerConfig.self, forKey: .stinger) ?? StingerConfig()
+    }
+}
+
+/// One audio block of an input on ME 2's bus (AudioMixer, mixer thread; no allocation). A bus change used to
+/// drop the old bus to 0 and start the new one at full level in one step: a click whenever it changed during sound.
+enum ME2BusRamp {
+    struct Ramp: Equatable { var bus: Int; var from: Float; var to: Float }
+
+    /// `lastBus`/`lastGain`: where and how loud the previous block went (-1 = nowhere). `bus` -1 = no ME 2 bus now.
+    static func plan(lastBus: Int, lastGain: Float, bus: Int, target: Float) -> (fadeOut: Ramp?, fadeIn: Ramp?) {
+        let moved = lastBus >= 0 && lastBus != bus && lastGain != 0
+        let start: Float = lastBus == bus ? lastGain : 0
+        let fadeIn = bus >= 0 && (start != 0 || target != 0) ? Ramp(bus: bus, from: start, to: target) : nil
+        return (moved ? Ramp(bus: lastBus, from: lastGain, to: 0) : nil, fadeIn)
     }
 }

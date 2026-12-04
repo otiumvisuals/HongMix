@@ -1013,6 +1013,7 @@ class InputSource: ObservableObject, Identifiable {
         mixDiagnosticsLock.lock(); _mixPrimeTransitions = 0; _mixUnderflows = 0; mixDiagnosticsLock.unlock()
     }
     var mixLastGains = [Float](repeating: 0, count: 8) + [Float](repeating: 1, count: 8)   // 0 fader, 1 own-level sends, 2 ME 2 bus, 8+b send level per bus
+    var me2LastBus = -1           // the bus mixLastGains[2] went to (ME2BusRamp fades it out when it changes)
     let dsp = InputDSPState()
     /// Audio Unit plugins of this input (render thread runs it after `dsp`).
     let auChain = AUChainBox()

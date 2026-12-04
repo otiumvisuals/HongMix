@@ -67,6 +67,22 @@ do {
     check(m.airWeights(t: 0)[sting] == 1, "stinger is heard at full volume")
 }
 
+// A CUT (or a direct cut) while a stinger plays, before its cut point: the stinger must not swap it back later
+do {
+    var m = bank()
+    m.stinger = StingerState(slot: 1, id: sting, start: 5, cutMs: 400)
+    _ = m.advance(now: 5.1, frameDuration: frame)
+    m.cut()
+    check(m.programID == camB, "cut during stinger: B on air")
+    _ = m.advance(now: 5.5, frameDuration: frame)
+    check(m.programID == camB, "cut during stinger: the stinger's cut point doesn't swap A back")
+    var d = bank()
+    d.stinger = StingerState(slot: 1, id: sting, start: 5, cutMs: 400)
+    d.cutDirect(sting)
+    _ = d.advance(now: 5.5, frameDuration: frame)
+    check(d.programID == sting, "direct cut during stinger: stays on the chosen input")
+}
+
 // Overlay 1 fades in over 500 ms (25 frames at 50p)
 do {
     var m = bank()
@@ -195,6 +211,19 @@ do {
     n.stinger = StingerConfig(inputID: UUID(), cutPointMs: 1200)
     let back = try? JSONDecoder().decode(MEPanel.self, from: JSONEncoder().encode(n))
     check(back?.stinger == n.stinger, "ME 2 stinger survives save / open")
+}
+
+// ME 2's audio bus changing while sound plays: the old bus fades out and the new one fades in, in one block
+do {
+    var r = ME2BusRamp.plan(lastBus: 1, lastGain: 0.8, bus: 2, target: 0.8)
+    check(r.fadeOut?.bus == 1 && r.fadeOut?.from == 0.8, "bus change: old bus fades out from its level")
+    check(r.fadeIn?.bus == 2 && r.fadeIn?.from == 0 && r.fadeIn?.to == 0.8, "bus change: new bus fades in from 0")
+    r = ME2BusRamp.plan(lastBus: 1, lastGain: 0.8, bus: -1, target: 0)
+    check(r.fadeOut?.bus == 1 && r.fadeIn == nil, "bus set to none: old bus fades out")
+    r = ME2BusRamp.plan(lastBus: 1, lastGain: 0.5, bus: 1, target: 0.8)
+    check(r.fadeOut == nil && r.fadeIn?.from == 0.5 && r.fadeIn?.to == 0.8, "same bus: plain ramp")
+    r = ME2BusRamp.plan(lastBus: -1, lastGain: 0, bus: 2, target: 0)
+    check(r.fadeOut == nil && r.fadeIn == nil, "silent: nothing to mix")
 }
 
 if failures > 0 { print("mixeffects: \(failures) failed"); exit(1) }

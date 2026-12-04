@@ -1087,6 +1087,7 @@ final class SwitcherEngine {
             newPvw = s.mes[0].previewID
         }
         if dropOffAirPreview(newPvw) { newPvw = nil }
+        if stingerActive != nil { programChangeHandled = true }    // the stinger's cut point must not goLive again
         let old = programID
         programID = newPgm
         previewID = newPvw
@@ -1109,6 +1110,7 @@ final class SwitcherEngine {
 
     private func performCutDirect(_ id: UUID, route r: SwitchRoute) {
         withState { $0.mes[0].cutDirect(id) }
+        if stingerActive != nil { programChangeHandled = true }
         let old = programID
         programID = id
         goLive(id)
@@ -1213,6 +1215,10 @@ final class SwitcherEngine {
         let r = route(previewID, from: .me1)
         guard r.me1 else { me2Take(previewID, r, auto: nil); return }
         if me2StingerRestoreLoop?.0 == sid { lastMessage = L("Stinger 입력이 ME 2에서 재생 중"); return }
+        // the stinger restarts and then stops its clip: never one the audience watches on ME 2 (as ME 2's stinger checks ME 1)
+        var onME2 = false
+        withState { onME2 = $0.mes.count > 1 && $0.mes[1].isOnAir(sid) }
+        if onME2 { lastMessage = L("Stinger: 이 클립은 ME 2에 나가는 중"); return }
         var ok = false
         withState { st in
             guard st.mes[0].stinger == nil, !st.mes[0].transitionActive else { return }

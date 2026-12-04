@@ -586,24 +586,26 @@ final class AudioMixer: ObservableObject {
             }
             // ME 2's bus: this input by ME 2's picture (channel fader, mute, ducking; ramped like the fader)
             var me2Bus = -1
+            var t3: Float = 0
             if let m = me2, params.followsVideo, (1..<AudioMixer.busCount).contains(m.bus) {
                 me2Bus = m.bus
-                var t3: Float = params.muted ? 0 : params.gain
+                t3 = params.muted ? 0 : params.gain
                 t3 *= w2
                 if params.fx.ducked && !params.fx.duckTrigger { t3 *= duckGain }
-                let e0 = input.mixLastGains[2], estep = (t3 - e0) / Float(n)
-                if e0 != 0 || t3 != 0 {
-                    let dst = busBufs[m.bus]
-                    for i in 0..<n {
-                        let g = e0 + estep * Float(i)
-                        dst[i * 2] += tmpBuf[i * 2] * g
-                        dst[i * 2 + 1] += tmpBuf[i * 2 + 1] * g
-                    }
-                }
-                input.mixLastGains[2] = t3
-            } else {
-                input.mixLastGains[2] = 0
             }
+            let plan = ME2BusRamp.plan(lastBus: input.me2LastBus, lastGain: input.mixLastGains[2], bus: me2Bus, target: t3)
+            func mixRamp(_ r: ME2BusRamp.Ramp) {      // no array of the two: nothing allocated on this thread
+                let dst = busBufs[r.bus], step2 = (r.to - r.from) / Float(n)
+                for i in 0..<n {
+                    let g = r.from + step2 * Float(i)
+                    dst[i * 2] += tmpBuf[i * 2] * g
+                    dst[i * 2 + 1] += tmpBuf[i * 2 + 1] * g
+                }
+            }
+            if let r = plan.fadeOut { mixRamp(r) }
+            if let r = plan.fadeIn { mixRamp(r) }
+            input.me2LastBus = me2Bus
+            input.mixLastGains[2] = t3
             for i in 0..<n {
                 let g = g0 + step * Float(i)
                 let l = tmpBuf[i * 2] * g
