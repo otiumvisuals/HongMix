@@ -82,9 +82,9 @@ struct TalentDisplayView: View {
     @AppStorage(TalentCue.showVideoKey) private var showVideo = false
 
     var body: some View {
-        // twice a second on the half-second: the seconds of the clock and the 2 Hz blink land exactly
-        // (was 4×/s from an arbitrary start, re-laying out the window around the Talent Cue module each time)
-        TimelineView(.periodic(from: Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)), by: 0.5)) { ctx in
+        // twice a second; Ticker, not TimelineView (see Ticker). shortcut: not aligned to the whole second
+        // (clock up to 0.5 s late), fine for a cue screen.
+        Ticker(every: 0.5) { ctx in
             GeometryReader { g in
                 content(now: ctx.date, u: g.size.height / 100)
                     .frame(width: g.size.width, height: g.size.height)
