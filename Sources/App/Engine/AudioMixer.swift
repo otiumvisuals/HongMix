@@ -150,6 +150,8 @@ final class AudioMixer: ObservableObject {
     private let ownBuf: UnsafeMutablePointer<Float>   // an input before its channel fader (sends with their own level)
     /// Plugin state per bus (Master + A–G), render thread only
     private let busDSP = (0..<AudioMixer.busCount).map { _ in let s = InputDSPState(); s.allowsDenoise = false; return s }
+    /// Audio Unit plugins per bus (0 = Master).
+    let busAU = (0..<AudioMixer.busCount).map { _ in AUChainBox() }
     private var isoBufs: [UUID: UnsafeMutablePointer<Float>] = [:]   // render thread
     private let liveInputCushion = 5760 // 120 ms for capture/HDMI/aggregate clock jitter
     private let fileInputCushion = 2400 // 50 ms; file audio feeder schedules 100 ms ahead
@@ -283,6 +285,8 @@ final class AudioMixer: ObservableObject {
         lock.lock()
         buses[index] = s
         lock.unlock()
+        let box = busAU[index], slots = s.fx.au
+        if Thread.isMainThread { AUHost.shared.sync(box, slots) } else { DispatchQueue.main.async { AUHost.shared.sync(box, slots) } }
     }
 
     func setMaster(volume: Float, muted: Bool) {
@@ -367,6 +371,7 @@ final class AudioMixer: ObservableObject {
         let n = min(requested, maxFrames)
         diagDSP = 0
         let tm0 = CACurrentMediaTime()
+        AUChainBox.beginTick(blockSeconds: Double(n) / AUHost.sampleRate)
         for b in busBufs { b.initialize(repeating: 0, count: n * 2) }
         soloBuf.initialize(repeating: 0, count: n * 2)
         lock.lock()
@@ -521,6 +526,7 @@ final class AudioMixer: ObservableObject {
             // channel mode, noise gate, EQ, compressor (before gain, as in the Audio Settings order)
             let td = CACurrentMediaTime()
             input.dsp.process(params.fx, tmpBuf, frames: n)
+            input.auChain.process(tmpBuf, frames: n)     // Audio Unit plugins (returns at once without any)
             diagDSP += CACurrentMediaTime() - td
             // trim + balance / channel volume (pre-fader)
             let tl = params.trim * params.leftGain, tr = params.trim * params.rightGain
@@ -612,6 +618,7 @@ final class AudioMixer: ObservableObject {
         for b in 1..<AudioMixer.busCount {
             let s = busSet[b]
             if s.fx.anyPlugin { busDSP[b].process(s.fx.pluginsOnly, busBufs[b], frames: n) }   // plugins before the bus fader
+            busAU[b].process(busBufs[b], frames: n)
             let target: Float = s.muted ? 0 : s.volume * s.volume
             applyGain(busBufs[b], n, from: lastBusGain[b], to: target)
             lastBusGain[b] = target
@@ -627,6 +634,7 @@ final class AudioMixer: ObservableObject {
         }
         let ms = busSet[0]
         if ms.fx.anyPlugin { busDSP[0].process(ms.fx.pluginsOnly, busBufs[0], frames: n) }   // Master plugins, before its fader
+        busAU[0].process(busBufs[0], frames: n)
         let mTarget: Float = ms.muted ? 0 : ms.volume * ms.volume
         applyGain(busBufs[0], n, from: lastBusGain[0], to: mTarget)
         lastBusGain[0] = mTarget
@@ -668,8 +676,8 @@ final class AudioMixer: ObservableObject {
     /// Files and replay are paced by the engine itself and keep the plain read path.
     private static func isLiveClocked(_ kind: InputKind) -> Bool {
         switch kind {
-        case .camera, .stream, .ndi, .decklink, .screen, .browser, .audio: return true
-        case .media, .replay, .videoCue, .color, .image, .title, .photos, .pdfSlides, .virtualSet, .multiLayout: return false
+        case .camera, .stream, .ndi, .omt, .decklink, .screen, .browser, .audio: return true
+        case .media, .replay, .videoCue, .color, .image, .title, .photos, .pdfSlides, .virtualSet, .multiLayout, .clock: return false
         }
     }
 
@@ -928,8 +936,12 @@ final class AudioMixer: ObservableObject {
         final class State {
             var primed = false
             let scratch: UnsafeMutablePointer<Float>
-            init(_ p: UnsafeMutablePointer<Float>) { scratch = p }
-            deinit { scratch.deallocate() }
+            let drift: OpaquePointer?          // the device's own clock vs the mixer (mc_audio_drift); nil = 2.6.0 read
+            init(_ p: UnsafeMutablePointer<Float>) {
+                scratch = p
+                drift = AudioDeviceClock.follows ? mc_audio_drift_create() : nil   // read when the device (re)starts
+            }
+            deinit { scratch.deallocate(); if let d = drift { mc_audio_drift_destroy(d) } }
         }
         let state = State(scratch)
         let node = AVAudioSourceNode(format: fmt) { _, _, frameCount, ablPtr -> OSStatus in
@@ -940,9 +952,17 @@ final class AudioMixer: ObservableObject {
             // ~50 ms queued, scaling up for large device callbacks (see outputCushion).
             let cushion = Self.outputCushion(for: n)
             if !state.primed && avail >= n + cushion { state.primed = true }
-            if avail > n + max(9600, cushion * 3) { ring.skip(frames: avail - n - cushion) }
+            if avail > n + max(9600, cushion * 3) {
+                ring.skip(frames: avail - n - cushion)
+                if let d = state.drift { mc_audio_drift_reset(d, 1) }
+            }
             let wasPrimed = state.primed
-            let got = wasPrimed ? ring.read(into: state.scratch, frames: n) : 0
+            let got: Int
+            if !wasPrimed { got = 0 }
+            // the mixer writes a whole program frame per tick (up to ~2000 frames at 23.976), so the fill swings by
+            // that much: aim above the cushion, or its low point sits ~20 ms under where the plain read kept it
+            else if let d = state.drift { got = ring.readDrift(d, into: state.scratch, frames: n, target: cushion + 2048) }
+            else { got = ring.read(into: state.scratch, frames: n) }
             if !wasPrimed { ring.notePrimingSilence(frames: n) }
             // Don't re-enter the long startup-prime state after a short device-side
             // underrun. Emit silence only for the missing part of this callback and
@@ -975,4 +995,11 @@ final class AudioMixer: ObservableObject {
         let desired = max(2400, min(12000, frames / 2))
         return max(0, min(desired, 144000 - frames))
     }
+}
+
+/// PR #62 as an option (Settings › General › Audio), off by default: audio outputs follow the device's own clock
+/// (a slowly adapted resample, at most ±0.5 %). Off = the plain read of 2.6.0. Applies when an output device starts.
+enum AudioDeviceClock {
+    static let key = "audioOutputsFollowDeviceClock"
+    static var follows: Bool { UserDefaults.standard.bool(forKey: key) }
 }
