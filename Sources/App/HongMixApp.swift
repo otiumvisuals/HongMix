@@ -83,7 +83,6 @@ struct HongMixApp: App {
             }
             InterfaceZoomCommands()
             ModuleCommands(engine: engine)
-            InterfaceZoomCommands()
             CommandGroup(after: .appInfo) {
                 Button(L("Audio Unit 플러그인") + "…") { AUPluginManagerWindow.show() }
                 Button(L("시작 전 점검…")) { StartupCheckWindow.show(engine: engine) }
