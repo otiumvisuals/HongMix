@@ -652,6 +652,17 @@ final class BrowserInput: InputSource {
     private var engine: OpaquePointer?
     /// A page nobody looks at (Video Call director / return feed): frames and sound are not copied anywhere.
     var headless = false
+    private var offAir = false                       // main thread
+    private static let offAirFPS: Int32 = 5
+    private static var onAirFPS: Int32 { Int32(max(24, min(60, VideoSlot.programFPS.rounded(.up)))) }
+
+    /// Main thread (syncTitleUse): a web page nobody sees paints at 5 fps instead of program rate (each paint is a
+    /// Chromium raster + a GPU copy). Video Call guests keep their rate: VDO.Ninja stalls at low rates.
+    func setOffAir(_ off: Bool) {
+        guard config.kind == .browser, off != offAir else { return }
+        offAir = off
+        if let e = engine { mc_web_set_fps(e, off ? Self.offAirFPS : Self.onAirFPS) }
+    }
     /// Paint rate of the embedded engine (fps); the director page is only read through JS.
     var usesEngine: Bool { engine != nil }
     private var enginePool: CVPixelBufferPool?
@@ -704,7 +715,7 @@ final class BrowserInput: InputSource {
         }
         var url = config.browserURL.trimmingCharacters(in: .whitespaces)
         if url.isEmpty { url = "about:blank" } else if !url.contains("://") && !url.hasPrefix("about:") && !url.hasPrefix("data:") { url = "https://" + url }
-        let fps = Int32(max(24, min(60, VideoSlot.programFPS.rounded(.up))))
+        let fps = offAir ? Self.offAirFPS : Self.onAirFPS
         guard let h0 = mc_web_open(url, w, h, fps, config.browserTransparent ? 1 : 0, cb) else { return false }
         engine = h0
         captureMode = "engine"

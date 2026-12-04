@@ -136,14 +136,16 @@ final class UnderlayFeed {
     private var groups: [String: [String: VideoSlot]] = [:] // queue only: "map" (DisplayMap), "fullscreen"
     private var targets: [String: VideoSlot] = [:]          // queue only: all groups together
     private var files: [String: OpaquePointer] = [:]        // queue only
+    private var copied: [String: (UInt64, UnsafeMutableRawPointer)] = [:]   // queue only: last frame copied per monitor
     private var timer: DispatchSourceTimer?
 
     func setTargets(_ group: String, _ g: [String: VideoSlot]) {
         queue.async { [self] in
             groups[group] = g
             let t = groups.values.reduce(into: [String: VideoSlot]()) { $0.merge($1) { a, _ in a } }
-            for (k, f) in files where t[k] == nil { mc_shared_frame_close(f); files[k] = nil }
+            for (k, f) in files where t[k] == nil { mc_shared_frame_close(f); files[k] = nil; copied[k] = nil }
             targets = t
+            if t.isEmpty { timer?.cancel(); timer = nil }       // no monitor output left: stop waking up
             if timer == nil && !t.isEmpty {
                 let s = DispatchSource.makeTimerSource(queue: queue)
                 s.schedule(deadline: .now(), repeating: 0.2)
@@ -156,13 +158,19 @@ final class UnderlayFeed {
 
     private func copyFrames() {
         for (key, slot) in targets {
+            let n = slot.frameCount                               // before latest(): a frame in between is copied again next time
             guard let pb = slot.latest(), CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_32BGRA else { continue }
+            // unchanged picture (a still, a paused clip): no 8–33 MB copy. The buffer is part of the key because a
+            // substitute frame replaces it without counting a frame.
+            let id = Unmanaged.passUnretained(pb).toOpaque()
+            if let c = copied[key], c.0 == n, c.1 == id { continue }
             if files[key] == nil { files[key] = mc_shared_frame_open(UnderlayFrames.name(forScreen: key)) }
             guard let f = files[key] else { continue }
             CVPixelBufferLockBaseAddress(pb, .readOnly)
             if let base = CVPixelBufferGetBaseAddress(pb) {
                 _ = mc_shared_frame_write(f, base, UInt32(CVPixelBufferGetWidth(pb)), UInt32(CVPixelBufferGetHeight(pb)),
                                           UInt32(CVPixelBufferGetBytesPerRow(pb)))
+                copied[key] = (n, id)
             }
             CVPixelBufferUnlockBaseAddress(pb, .readOnly)
         }

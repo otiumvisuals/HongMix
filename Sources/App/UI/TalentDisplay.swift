@@ -76,11 +76,15 @@ final class TalentFrames {
 /// What the presenter sees: the Talent Display output, and the preview in the Talent Cue window.
 /// Sizes follow the view height, so the preview is an exact miniature.
 struct TalentDisplayView: View {
+    private static let clock24: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f }()
+    private static let clock12: DateFormatter = { let f = DateFormatter(); f.dateFormat = "h:mm:ss a"; return f }()
     @ObservedObject var cue: TalentCue
     @AppStorage(TalentCue.showVideoKey) private var showVideo = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+        // twice a second on the half-second: the seconds of the clock and the 2 Hz blink land exactly
+        // (was 4×/s from an arbitrary start, re-laying out the window around the Talent Cue module each time)
+        TimelineView(.periodic(from: Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)), by: 0.5)) { ctx in
             GeometryReader { g in
                 content(now: ctx.date, u: g.size.height / 100)
                     .frame(width: g.size.width, height: g.size.height)
@@ -188,9 +192,7 @@ struct TalentDisplayView: View {
     }
 
     private func clock(_ now: Date, size: CGFloat) -> some View {
-        let f = DateFormatter()
-        f.dateFormat = cue.settings.clock24h ? "HH:mm:ss" : "h:mm:ss a"
-        return Text(f.string(from: now))
+        return Text((cue.settings.clock24h ? Self.clock24 : Self.clock12).string(from: now))
             .font(.system(size: size, weight: .semibold, design: .rounded).monospacedDigit())
             .foregroundColor(.white.opacity(0.85))
             .lineLimit(1).minimumScaleFactor(0.2)
