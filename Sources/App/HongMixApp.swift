@@ -564,6 +564,7 @@ enum WindowCloser {
 /// Menu bar › Tools: the tool windows (also on the buttons below the switcher).
 private struct ToolsMenuItems: View {
     @Environment(\.openWindow) private var openWindow
+    @AppStorage(GuestCallEngine.enabledKey) private var remoteGuests = false
     var body: some View {
         Button("ToolViewer") { openWindow(id: "toolviewer") }
             .keyboardShortcut("t", modifiers: [.command, .shift])
@@ -576,7 +577,7 @@ private struct ToolsMenuItems: View {
         Button("MultiView") { openWindow(id: "multiview") }
         Button("ME 2") { openWindow(id: "me2") }
         Divider()
-        Button("Remote Guests") { openWindow(id: "videocall") }
+        if remoteGuests { Button("Remote Guests") { openWindow(id: "videocall") } }
         Button("Talent Cue") { openWindow(id: "talentcue") }
         Button("Video Cue") { openWindow(id: "videocue") }
         Button("MultiLayouts") { openWindow(id: "multilayouts") }
