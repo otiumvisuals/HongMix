@@ -23,8 +23,8 @@ static void *writer(void *arg) {
 }
 
 int main(void) {
-    char path[] = "/tmp/hm_shared_frame_XXXXXX";
-    int fd = mkstemp(path); close(fd); unlink(path);
+    // shared memory by name (shm_open), never a file: no disk writeback competing with recordings
+    char path[32]; snprintf(path, sizeof path, "/hmx-test-sf-%d", (int)getpid());
     f = mc_shared_frame_open(path);
     if (!f) { printf("FAIL: open\n"); return 1; }
     uint8_t *dst = malloc((size_t)H * STRIDE);
@@ -44,9 +44,25 @@ int main(void) {
     pthread_join(t, NULL);
     // after the writer stopped (a crashed HongMix): the last frame is still there
     int ok = mc_shared_frame_read(f, dst, (size_t)H * STRIDE, &w, &h, &st, &seq) && dst[0] == (N & 0xFF) && w == W && h == H;
-    mc_shared_frame_close(f); unlink(path);
-    printf("reads %d, torn %d, last frame after writer stopped: %s\n", reads, torn, ok ? "ok" : "WRONG");
-    if (torn || !ok || reads < 10) { printf("FAIL\n"); return 1; }
+    mc_shared_frame_close(f);
+    // the helper opens the same name a second time and sees the frame (a second open must not fail on resize)
+    mc_shared_frame *g = mc_shared_frame_open(path);
+    int again = g && mc_shared_frame_read(g, dst, (size_t)H * STRIDE, &w, &h, &st, &seq) && dst[0] == (N & 0xFF);
+    if (g) mc_shared_frame_close(g);
+    mc_shared_unlink(path);
+    // the failover header too: opened twice (HongMix + helper), one sees what the other wrote
+    char hp[32]; snprintf(hp, sizeof hp, "/hmx-test-fo-%d", (int)getpid());
+    mc_failover *a = mc_failover_open(hp), *b = mc_failover_open(hp);
+    int header = 0;
+    if (a && b) {
+        mc_failover_hello(a, 4242, "build-x");
+        mc_failover_snapshot snap; mc_failover_read(b, &snap);
+        header = snap.pid == 4242;
+    }
+    mc_shared_unlink(hp);
+    printf("reads %d, torn %d, last frame after writer stopped: %s, second open: %s, header shared: %s\n",
+           reads, torn, ok ? "ok" : "WRONG", again ? "ok" : "WRONG", header ? "ok" : "WRONG");
+    if (torn || !ok || !again || !header || reads < 10) { printf("FAIL\n"); return 1; }
     printf("PASS\n");
     return 0;
 }

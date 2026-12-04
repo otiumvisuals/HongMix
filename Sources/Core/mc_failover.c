@@ -19,10 +19,20 @@ struct mc_failover {
 };
 _Static_assert(sizeof(struct mc_failover) <= 4096, "header fits one page");
 
+/* Shared memory by name (shm_open), not a file: a file mapping gets its dirty pages written back to the disk,
+   which competes with recordings (and can stall the render thread's write on a page under writeback). Only
+   this user can open it (0600). macOS sizes a shm object once: a second open finds it sized already. */
+static int shared_open(const char *name, off_t size) {
+    int fd = shm_open(name, O_RDWR | O_CREAT, 0600);
+    if (fd < 0) return -1;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || (st.st_size < size && ftruncate(fd, size) != 0)) { close(fd); return -1; }
+    return fd;
+}
+
 mc_failover *mc_failover_open(const char *path) {
-    int fd = open(path, O_RDWR | O_CREAT, 0644);
+    int fd = shared_open(path, 4096);
     if (fd < 0) return NULL;
-    if (ftruncate(fd, 4096) != 0) { close(fd); return NULL; }
     void *p = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd);
     return p == MAP_FAILED ? NULL : (mc_failover *)p;
@@ -91,10 +101,8 @@ struct mc_shared_frame {
 #define SF_FILE_BYTES (sizeof(struct mc_shared_frame) + MC_SHARED_FRAME_MAX_BYTES)
 
 mc_shared_frame *mc_shared_frame_open(const char *path) {
-    int fd = open(path, O_RDWR | O_CREAT, 0644);
+    int fd = shared_open(path, (off_t)SF_FILE_BYTES);
     if (fd < 0) return NULL;
-    struct stat st;
-    if (fstat(fd, &st) != 0 || (st.st_size < (off_t)SF_FILE_BYTES && ftruncate(fd, (off_t)SF_FILE_BYTES) != 0)) { close(fd); return NULL; }
     void *p = mmap(NULL, SF_FILE_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd);
     return p == MAP_FAILED ? NULL : (mc_shared_frame *)p;
@@ -130,3 +138,5 @@ int mc_shared_frame_read(mc_shared_frame *f, void *dst, size_t dst_cap, uint32_t
     }
     return 0;
 }
+
+int mc_shared_unlink(const char *name) { return shm_unlink(name); }

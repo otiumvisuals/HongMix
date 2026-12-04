@@ -4,12 +4,25 @@ import CoreVideo
 /// HongMix ↔ Output Helper: the shared header (mc_failover.c) in Application Support. HongMix writes a frame
 /// number every program frame, whether an output runs, planned pauses and a goodbye before a deliberate quit.
 enum FailoverChannel {
+    /// Application Support/HongMix (crash-resume.json lives here).
     static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("HongMix/failover.shm")
+    /// Shared memory name (shm_open), not a file: nothing of it is written to the disk.
+    static let name = "/hongmix-failover"
     static let header: OpaquePointer? = {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        return mc_failover_open(url.path)
+        removeOldFiles()
+        return mc_failover_open(name)
     }()
+
+    /// Before 4-12-2026 header and monitor frames were files here (up to 33 MB per monitor): remove them once.
+    private static func removeOldFiles() {
+        let dir = url.deletingLastPathComponent(), fm = FileManager.default
+        try? fm.removeItem(at: url)
+        for f in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where f.hasPrefix("underlay-") && f.hasSuffix(".frame") {
+            try? fm.removeItem(at: dir.appendingPathComponent(f))
+        }
+    }
     /// The executable's Mach-O UUID: the helper (Backstage) is a byte copy of HongMix, so one build = one id.
     static let build: String = {
         var u = [CChar](repeating: 0, count: 37)
@@ -105,11 +118,13 @@ final class FailoverWatch {
 }
 
 /// The picture of each monitor output, shared with the helper so it can keep showing it if HongMix goes
-/// away (an "underlay" window just below HongMix's own). One file per monitor in Application Support.
+/// away (an "underlay" window just below HongMix's own). One shared memory region per monitor.
 enum UnderlayFrames {
-    static func url(forScreen key: String) -> URL {
-        let safe = String(key.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" })
-        return FailoverChannel.url.deletingLastPathComponent().appendingPathComponent("underlay-\(safe).frame")
+    /// Shared memory name per monitor (macOS allows 31 characters): a stable FNV-1a hash of the screen key.
+    static func name(forScreen key: String) -> String {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in key.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return "/hongmix-ul-" + String(h, radix: 16)
     }
 }
 
@@ -142,7 +157,7 @@ final class UnderlayFeed {
     private func copyFrames() {
         for (key, slot) in targets {
             guard let pb = slot.latest(), CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_32BGRA else { continue }
-            if files[key] == nil { files[key] = mc_shared_frame_open(UnderlayFrames.url(forScreen: key).path) }
+            if files[key] == nil { files[key] = mc_shared_frame_open(UnderlayFrames.name(forScreen: key)) }
             guard let f = files[key] else { continue }
             CVPixelBufferLockBaseAddress(pb, .readOnly)
             if let base = CVPixelBufferGetBaseAddress(pb) {
@@ -168,7 +183,7 @@ final class UnderlayWindows {
             w.window.orderOut(nil); w.window.close(); mc_shared_frame_close(w.file); windows[k] = nil
         }
         for k in wanted where windows[k] == nil {
-            guard let s = MonitorIdentity.screen(forKey: k), let f = mc_shared_frame_open(UnderlayFrames.url(forScreen: k).path) else { continue }
+            guard let s = MonitorIdentity.screen(forKey: k), let f = mc_shared_frame_open(UnderlayFrames.name(forScreen: k)) else { continue }
             let w = NSWindow(contentRect: s.frame, styleMask: [.borderless], backing: .buffered, defer: false, screen: s)
             w.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 1)   // just below HongMix's monitor window
             w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]

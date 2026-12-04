@@ -40,6 +40,7 @@ void mc_failover_read(mc_failover *f, mc_failover_snapshot *out);
 #define MC_SHARED_FRAME_MAX_BYTES (3840u * 2160u * 4u)
 typedef struct mc_shared_frame mc_shared_frame;
 mc_shared_frame *mc_shared_frame_open(const char *path);
+int mc_shared_unlink(const char *name);                                    /* removes a shared memory name (tests, cleanup) */
 void mc_shared_frame_close(mc_shared_frame *f);
 /* 0 = written, -1 = too big */
 int mc_shared_frame_write(mc_shared_frame *f, const void *src, uint32_t width, uint32_t height, uint32_t stride);
