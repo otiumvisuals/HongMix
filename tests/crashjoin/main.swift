@@ -56,5 +56,17 @@ var called = false
 ok = CrashJoin.join([a, dir + "gone.mp4"], concat: { _, _ in called = true; return nil }, discard: discard, log: log)
 check(ok && !called && size(a) == 600 && discarded.isEmpty, "a single part is never discarded")
 
+// only this recording's own parts ("<first>_partN.<ext>" next to it): a stray or edited crash-resume.json
+// must never send other files to the Trash
+fresh(); discarded = []
+a = write("rec.mp4", 600)
+let other = write("holiday.mp4", 400)
+called = false
+ok = CrashJoin.join([a, other], concat: { _, tmp in called = true; fm.createFile(atPath: tmp, contents: Data(count: 1000)); return nil }, discard: discard, log: log)
+check(!ok && !called && discarded.isEmpty && size(other) == 400, "a file that isn't a part of this recording: refused, nothing discarded")
+check(CrashJoin.isOwnPart("/r/show_part2.mov", of: "/r/show.mov") && CrashJoin.isOwnPart("/r/show_part12.mov", of: "/r/show.mov"), "parts recognised")
+check(!CrashJoin.isOwnPart("/x/show_part2.mov", of: "/r/show.mov") && !CrashJoin.isOwnPart("/r/show_part2.mp4", of: "/r/show.mov")
+      && !CrashJoin.isOwnPart("/r/show_partx.mov", of: "/r/show.mov") && !CrashJoin.isOwnPart("/r/show2_part2.mov", of: "/r/show.mov"), "other folder, extension or name refused")
+
 try? fm.removeItem(atPath: dir)
 if failures == 0 { print("crashjoin: all checks passed") } else { print("crashjoin: \(failures) failed"); exit(1) }

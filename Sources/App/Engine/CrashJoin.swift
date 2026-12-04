@@ -11,6 +11,17 @@ enum CrashJoin {
         return freeBytes > partsBytes + partsBytes / 10 ? .now : .notEnoughSpace
     }
 
+    /// "<first without extension>_partN.<same extension>" in the same folder, as Outputs names them.
+    static func isOwnPart(_ path: String, of first: String) -> Bool {
+        let p = path as NSString, f = first as NSString
+        guard p.deletingLastPathComponent == f.deletingLastPathComponent, p.pathExtension == f.pathExtension else { return false }
+        let stem = (f.lastPathComponent as NSString).deletingPathExtension + "_part"
+        let name = (p.lastPathComponent as NSString).deletingPathExtension
+        guard name.hasPrefix(stem) else { return false }
+        let n = name.dropFirst(stem.count)
+        return !n.isEmpty && n.allSatisfy(\.isNumber)
+    }
+
     static func bytes(_ path: String) -> Int64 {
         ((try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.int64Value ?? 0
     }
@@ -22,6 +33,10 @@ enum CrashJoin {
         let fm = FileManager.default
         let parts = chain.filter { fm.fileExists(atPath: $0) }
         guard parts.count > 1, let first = parts.first else { return parts.count == 1 }
+        guard parts.dropFirst().allSatisfy({ isOwnPart($0, of: first) }) else {
+            log("Recording parts not joined: not all are parts of \((first as NSString).lastPathComponent)")
+            return false
+        }
         let ext = (first as NSString).pathExtension
         let tmp = ((first as NSString).deletingPathExtension) + ".joining." + ext
         try? fm.removeItem(atPath: tmp)

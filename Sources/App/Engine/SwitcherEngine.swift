@@ -2339,6 +2339,10 @@ final class SwitcherEngine {
                     f = mixer?.render(layers: meLayers(m, master: st.master, find: find), t: t2,
                                       transition: m.transitionActive ? m.transition.shaderCode : 0,
                                       ftb: m.ftb, masterFtb: st.master.ftb)
+                } else {
+                    // that ME is off: black, never the fallback to ME 1's program (a stray ME 2 off from a
+                    // Stream Deck must not put the hall picture on the stream)
+                    f = mixer?.render(layers: [LayerInput](repeating: .empty, count: MetalMixer.layerCount), t: 0, transition: 0, ftb: 0)
                 }
             case .preview:
                 f = mixer?.renderTiles([fullTile(pvw, rect: full)])
