@@ -171,7 +171,7 @@ near(p.frames(at: 42).first { $0.box == 1 }?.rect, pipBR, "AUTO: in place after 
 p.take(scene: 0, at: 50)
 p.enter(from: slides, at: 20)                       // an input that is in no box: every box comes in
 near(p.frames(at: 20).first { $0.box == 1 }?.rect, MLRect(x: 1, y: 0.6, w: 0.3, h: 0.3), "no box had it: all come in")
-check(MultiLayoutSettings().animateOnAir && (try! JSONDecoder().decode(MultiLayoutSettings.self, from: Data("{}".utf8))).animateOnAir, "on by default (CUT animates the boxes too)")
+check(!set.animateOnAir && !(try! JSONDecoder().decode(MultiLayoutSettings.self, from: Data("{}".utf8))).animateOnAir, "off by default (CUT stays instant)")
 
 // Leaving air to an input that is in a box: that box grows to full screen (on top), the others go;
 // then the switcher cuts. Coming back later starts from the real scene again.
@@ -243,5 +243,15 @@ check(close(srcY(1, g, fy: 1), 1) && close(srcY(0, g, fy: 1), 0.5), "fill pan Y 
 let a0 = LayerFit.place(sourceAspect: cam, boxAspect: tall, cropL: 0.1, cropT: 0, cropR: 0, cropB: 0, fill: false)
 let a1 = LayerFit.place(sourceAspect: cam, boxAspect: tall, cropL: 0.1, cropT: 0, cropR: 0, cropB: 0, fill: false, fillPanX: 1)
 check(a0 == a1, "fit: pan changes nothing (nothing sticks out)")
+
+// PR #81 follow-up: a box from an older project keeps its pan out of Fill (panFill off); new boxes have it on
+do {
+    let old = try! JSONDecoder().decode(MLBox.self, from: Data(#"{"fill":true,"zoom":1.5,"panX":0.4,"panY":0}"#.utf8))
+    check(!old.panFill && old.panX == 0.4, "older box: panFill off, pan kept")
+    check(MLBox().panFill, "new box: panFill on")
+    var b = MLBox(); b.panFill = false
+    let back = try! JSONDecoder().decode(MLBox.self, from: try! JSONEncoder().encode(b))
+    check(!back.panFill, "panFill is saved")
+}
 
 if failures == 0 { print("multilayout: all checks passed") } else { print("multilayout: \(failures) failed"); exit(1) }
