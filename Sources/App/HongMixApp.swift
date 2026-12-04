@@ -60,7 +60,7 @@ struct HongMixApp: App {
                     FailoverChannel.hello()
                     ProjectIO.restoreLastSession(into: engine)
                     if FailoverChannel.previousRunCrashed { CrashResume.resume(engine) } else { CrashResume.clearRun() }
-                    CrashResume.runJoins()
+                    CrashResume.runJoins(engine)
                     ProjectIO.startAutosave(engine)
                     LaunchModel.shared.onFinished = { [engine] in AfterLaunch.run(engine) }
                     LaunchModel.shared.run(engine: engine)

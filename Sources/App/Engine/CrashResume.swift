@@ -18,6 +18,8 @@ enum CrashResume {
     private static var state: State = (try? JSONDecoder().decode(State.self, from: Data(contentsOf: url))) ?? State()
     private static let joinQueue = DispatchQueue(label: "HongMix.join", qos: .utility)
     private static var joining = false
+    /// Logged once per waiting join: not enough room for it.
+    private static var warnedSpace: [String] = []
 
     /// When the previous run last noted it was alive (read at launch, before this run writes).
     static let lastAlive = state.alive
@@ -25,6 +27,7 @@ enum CrashResume {
 
     /// Main thread, once a second.
     static func note(_ e: SwitcherEngine) {
+        if !state.joins.isEmpty && !joining { runJoins(e) }      // waiting joins start once every output stopped
         var m: [String: Media] = [:]
         for i in e.inputs where i.supportsTransport {
             m[i.id.uuidString] = Media(position: i.position, playing: i.playing, item: (i as? FFmpegInput)?.playlistIndex ?? 0)
@@ -84,17 +87,32 @@ enum CrashResume {
         }
     }
 
-    /// A resumed recording stopped and its file is closed: join its parts.
+    /// A resumed recording stopped and its file is closed: its parts are joined once nothing runs (note()).
     static func recordingStopped(_ chain: [String]) {
         guard chain.count > 1 else { return }
         state.joins.append(chain)
         save()
-        runJoins()
     }
 
-    /// Main thread: join waiting recordings one by one (also at launch: a quit may have cut a join short).
-    static func runJoins() {
+    /// Main thread: join waiting recordings one by one (also at launch: a quit may have cut a join short), but
+    /// never while a recording or stream runs (a join rewrites the whole recording on the same disk) or without room for it.
+    static func runJoins(_ e: SwitcherEngine) {
         guard !joining, let chain = state.joins.first else { return }
+        let parts = chain.filter { FileManager.default.fileExists(atPath: $0) }
+        let partsBytes = parts.reduce(Int64(0)) { $0 + CrashJoin.bytes($1) }
+        let dir = URL(fileURLWithPath: (parts.first ?? NSHomeDirectory()) as String).deletingLastPathComponent()
+        let free = (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage ?? 0
+        switch CrashJoin.decide(partsBytes: partsBytes, freeBytes: free, outputsRunning: e.multiCorderOn || e.outputs.contains { $0.running && ($0.config.kind == .record || $0.config.kind == .stream) }) {
+        case .waitForOutputs: return
+        case .notEnoughSpace:
+            if !warnedSpace.contains(chain[0]) {
+                warnedSpace.append(chain[0])
+                AppLog.warn("Recording parts of \((chain[0] as NSString).lastPathComponent) wait to be joined: not enough free space for the joined copy")
+            }
+            return
+        case .now: break
+        }
         joining = true
         joinQueue.async {
             let ok = join(chain)
@@ -103,39 +121,23 @@ enum CrashResume {
                 state.joins.removeAll { $0 == chain }
                 save()
                 if !ok { AppLog.error("Recording parts kept apart: \(chain.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))") }
-                runJoins()
+                runJoins(e)
             }
         }
     }
 
     private static func join(_ chain: [String]) -> Bool {
-        let fm = FileManager.default
-        let parts = chain.filter { fm.fileExists(atPath: $0) }
-        guard parts.count > 1, let first = parts.first else { return parts.count == 1 }
-        let ext = (first as NSString).pathExtension
-        let tmp = ((first as NSString).deletingPathExtension) + ".joining." + ext
-        try? fm.removeItem(atPath: tmp)
-        var err = [CChar](repeating: 0, count: 256)
-        let cParts = parts.map { strdup($0) }
-        defer { cParts.forEach { free($0) } }
-        let rc = cParts.map { UnsafePointer($0) }.withUnsafeBufferPointer {
-            mc_concat_files($0.baseAddress, Int32(parts.count), tmp, &err, Int32(err.count))
-        }
-        guard rc == 0 else { AppLog.error("Joining recording parts failed: \(String(cString: err))"); try? fm.removeItem(atPath: tmp); return false }
-        // check: the joined file holds (about) all the parts' bytes before anything is thrown away
-        let size = { (p: String) -> Int64 in ((try? fm.attributesOfItem(atPath: p)[.size]) as? NSNumber)?.int64Value ?? 0 }
-        let total = parts.reduce(Int64(0)) { $0 + size($1) }
-        guard size(tmp) > total * 95 / 100 else {
-            AppLog.error("Joined recording too small (\(size(tmp)) of \(total) bytes): parts kept")
-            try? fm.removeItem(atPath: tmp)
-            return false
-        }
-        for p in parts { try? fm.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: nil) }
-        do { try fm.moveItem(atPath: tmp, toPath: first) } catch {
-            AppLog.error("Joined recording left as \((tmp as NSString).lastPathComponent): \(error.localizedDescription)")
-            return true
-        }
-        AppLog.info("Recording parts joined into \((first as NSString).lastPathComponent) (parts in the Trash)")
-        return true
+        let ok = CrashJoin.join(chain, concat: { parts, tmp in
+            var err = [CChar](repeating: 0, count: 256)
+            let cParts = parts.map { strdup($0) }
+            defer { cParts.forEach { free($0) } }
+            let rc = cParts.map { UnsafePointer($0) }.withUnsafeBufferPointer {
+                mc_concat_files($0.baseAddress, Int32(parts.count), tmp, &err, Int32(err.count))
+            }
+            return rc == 0 ? nil : String(cString: err)
+        }, discard: { try? FileManager.default.trashItem(at: URL(fileURLWithPath: $0), resultingItemURL: nil) },
+           log: { AppLog.error($0) })
+        if ok, chain.count > 1 { AppLog.info("Recording parts joined into \((chain[0] as NSString).lastPathComponent) (parts in the Trash)") }
+        return ok
     }
 }
