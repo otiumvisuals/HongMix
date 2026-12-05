@@ -101,8 +101,7 @@ enum CrashResume {
         let parts = chain.filter { FileManager.default.fileExists(atPath: $0) }
         let partsBytes = parts.reduce(Int64(0)) { $0 + CrashJoin.bytes($1) }
         let dir = URL(fileURLWithPath: (parts.first ?? NSHomeDirectory()) as String).deletingLastPathComponent()
-        let free = (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-            .volumeAvailableCapacityForImportantUsage ?? 0
+        let free = DiskSpace.freeBytes(at: dir.path) ?? 0
         switch CrashJoin.decide(partsBytes: partsBytes, freeBytes: free, outputsRunning: e.multiCorderOn || e.outputs.contains { $0.running && ($0.config.kind == .record || $0.config.kind == .stream) }) {
         case .waitForOutputs: return
         case .notEnoughSpace:
