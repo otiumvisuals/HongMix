@@ -74,7 +74,20 @@ HongMix는 HTTP(`http://<IP>:8088/api/?Function=이름&Input=…&Value=…`)와 
 | `Snapshot` | [Value=파일 경로] | Output을 PNG로 저장합니다 (기본 위치 ~/Pictures/HongMix). |
 | `SnapshotInput` | Input [Value=경로] | 입력 화면을 PNG로 저장합니다. |
 | `OpenWindow` | Value=replay\|scopes\|audiomixer\|talentcue\|multiview\|rundown\|ptz | 지정한 도구 창을 엽니다. |
-| `CloseWindow` | Value=창 제목 | 제목이 일치하는 도구 창을 닫습니다. |
+| `CloseWindow` | Value=창 제목 또는 OpenWindow id | 제목(또는 `videocue`, `multilayouts`, `audiomixer` 같은 id)이 일치하는 도구 창을 닫습니다. |
+
+## Audio Unit 플러그인
+
+`Input=…`은 입력 채널을 지정합니다. 버스나 Master는 `Value`의 첫 항목에 `Master`, `A`…`G`를 씁니다. 한 채널에는 최대 8개를 넣을 수 있습니다.
+
+| 함수 | 파라미터 | 동작 |
+|---|---|---|
+| `AudioPluginAdd` | Input=2 Value=`aufx:lmtr:appl` 또는 Value=`Master,AUPeakLimiter` | Audio Unit 효과를 채널 끝에 추가합니다. 컴포넌트 id나 플러그인 이름을 쓸 수 있습니다. |
+| `AudioPluginRemove` | Input 또는 Value=`Master,1` | 1부터 시작하는 슬롯 번호의 플러그인을 제거합니다. |
+| `AudioPluginBypass` | Input=2 Value=`1[,on\|off]` | 슬롯을 바이패스합니다. 상태를 생략하면 토글합니다. |
+| `AudioPluginParam` | Input=2 Value=`1,cutoff,200` | 슬롯 번호, 파라미터, 값을 지정합니다. |
+| `AudioPluginShow` | Input=2 Value=`1` | 플러그인 자체 창을 엽니다. |
+| `AudioPluginManager` | 없음 | 플러그인 관리자를 엽니다. |
 
 ## 입력 (Input)
 
@@ -126,26 +139,14 @@ Input을 생략하면 Program의 MultiLayout, 없으면 Preview, 없으면 첫 �
 | `MultiLayoutBoxOn / MultiLayoutBoxOff` | Input, Value=상자(1~8) | 지금 장면에서 상자를 애니메이션으로 보이거나 숨깁니다. |
 
 
-## Video Call · ToolViewer · 출력 소스 · 녹화 형식
+## 출력 소스 · 녹화 형식
 
 | 함수 | 매개변수 | 설명 |
 |---|---|---|
-| `GuestCallStart / GuestCallStop` |  | VDO.Ninja 통화(방)를 시작·종료합니다. |
-| `GuestCallAdmit` | Value=게스트 | 대기실의 게스트를 그린룸으로 들입니다. |
-| `GuestCallAssign` | Value=게스트,슬롯 | 게스트를 Video Call 입력 슬롯에 놓습니다 (0 = 입력에서 뺌). |
-| `GuestCallLive / GuestCallOffAir` | Value=게스트 | LIVE: 화면이 바뀌어도 게스트의 소리가 방송에 남습니다. |
-| `GuestCallReady / GuestCallNotReady` | Value=게스트 | 준비 상태를 바꿉니다. |
-| `GuestCallMute / GuestCallUnmute / GuestCallHangUp` | Value=게스트 | 마이크를 끄고 켜거나 통화를 끊습니다. |
-| `GuestCallChat / GuestCallPin` | Value=텍스트 또는 게스트,텍스트 | 모두 또는 한 게스트에게 채팅·고정 메시지를 보냅니다. |
-| `GuestCallName` | Value=이름 | VDO.Ninja에 보이는 이름. |
-| `GuestCallReturnVideo / GuestCallReturnAudio` | Value=program·preview·입력 / minus·off·master·A–G | 게스트에게 돌려보내는 화면과 소리 (minus = 믹스마이너스). |
-| `ToolViewerTools` | Value=도구 최대 4개 (videoCue, talentCue, audioMixer, videoCall, multiLayouts, replay, scopes, ptz, rundown) | ToolViewer에 보일 도구. |
-| `ToolViewerLarge / ToolViewerGrid` | Value=도구 또는 위치 1–4 | 한 도구를 크게 보이거나 다시 격자로. ToolViewer가 열려 있어야 합니다. |
-| `ToolViewerFullscreen` |  | ToolViewer 전체 화면 전환. |
 | `SetOutputSource` | Value=출력 이름·번호,소스 | 출력의 소스: Program, Output2–4 (버스), Preview, Clean, MultiView, MultiView2… 또는 이름, 입력 이름·번호. XML `<hmOutputs>`에 모든 출력과 소스가 나옵니다. |
 | `SetRecordingFormat` | Value=[녹화 이름,]Project·1080p·720p50… | 녹화별 해상도(프로젝트보다 작게)와 프레임레이트(같게·절반). 다음 녹화부터. |
 
-XML 상태: `<hmVideoCue selected live remaining>`와 `<cue>`, MultiLayout 입력별 `<hmMultiLayout input scene sceneName boxes>`와 `<scene>`, `<guestCall>`과 `<guest>`, `<hmOutputs>`와 `<output number name kind running source>`.
+XML 상태: `<hmVideoCue selected live remaining>`와 `<cue>`, MultiLayout 입력별 `<hmMultiLayout input scene sceneName boxes>`와 `<scene>`, `<hmOutputs>`와 `<output number name kind running source>`.
 
 ## ME 2 · Master Overlay
 
@@ -246,12 +247,12 @@ XML 상태: `<mix number="2"><preview/><active/></mix>` (vMix와 같음, Compani
 | `Audio / AudioOn / AudioOff` | Input | 입력 음소거를 바꿉니다. |
 | `AudioAuto / AudioAutoOn / AudioAutoOff` | Input | Audio Auto(오디오가 비디오를 따라감)를 설정합니다. |
 | `AudioBus / AudioBusOn / AudioBusOff` | Input, Value=M,A,B… | 입력의 버스 라우팅을 바꿉니다. |
+| `SetAudioChannels` | Input(오디오 입력), Value=13/14 · 5 · 1/2 | HongMix: 인터페이스의 채널 — 스테레오 쌍 또는 채널 하나(모노). |
 | `SetBusSend` | Input, Value=버스(A–G),레벨(0–100) | HongMix: 입력이 그 버스로 보내는 레벨 (100 = Master와 같음). Master는 그대로. XML `hmBusSends`. |
 | `SetBusSendFollow / SetBusSendOwn` | Input, Value=버스 | HongMix: 그 버스 레벨이 채널 페이더를 따라감 / 자체 레벨. |
 | `SetBusName / SetBusColor` | Value=버스,이름 / 버스,#RRGGBB | HongMix: 버스 이름과 색 (빈 값 = 기본). XML `<busA name color>`. |
 | `PluginOn / PluginOff / PluginOnOff` | Input=… Value=gate·eq·comp, 또는 Value=버스(Master, A–G),플러그인 | HongMix: 입력·버스·Master의 플러그인 켜기/끄기. XML `hmPlugins`, `<busA plugins>`. |
 | `SetPlugin` | Value=[버스,]플러그인,항목,값 | HongMix: denoise amount · gate threshold · eq low/mid/high · comp threshold/ratio. 플러그인: denoise, gate, eq, comp. |
-| `SetAudioChannels` | Input(오디오 입력), Value=13/14 · 5 · 1/2 | HongMix: 인터페이스의 채널 — 스테레오 쌍 또는 채널 하나(모노). |
 | `SetVolume / SetVolumeFade` | Input, Value=0~100 / "볼륨,ms" | 입력 볼륨을 바꿉니다. SetVolumeFade는 지정한 시간 동안 페이드합니다. |
 | `SetVolumeChannel1/2, SetGain, SetGainChannel1/2, SetBalance` | Input, Value | 채널 볼륨, 게인(0~24dB), 밸런스(-1~1)를 바꿉니다. |
 | `Solo / SoloOn / SoloOff` | Input | 헤드폰 Solo를 켜고 끕니다. |
@@ -296,6 +297,6 @@ XML 상태: `<mix number="2"><preview/><active/></mix>` (vMix와 같음, Compani
 
 - **Output**: WriteDurationToRecordingLog
 - **Overlay**: MoveMultiViewOverlay, MultiViewOverlay, MultiViewOverlayOff, MultiViewOverlayOn, PreviewOverlayInput1, PreviewOverlayInput2, PreviewOverlayInput3, PreviewOverlayInput4, SetMultiViewOverlay
-- **Audio**: AudioChannelMatrixApplyPreset, AudioPluginOff, AudioPluginOn, AudioPluginOnOff, AudioPluginShow, BusAAudioPluginOff, BusAAudioPluginOn, BusAAudioPluginOnOff, BusAAudioPluginShow, BusBAudioPluginOff, BusBAudioPluginOn, BusBAudioPluginOnOff, BusBAudioPluginShow, BusXAudioPluginOff, BusXAudioPluginOn, BusXAudioPluginOnOff, BusXAudioPluginShow, MasterAudioPluginOff, MasterAudioPluginOn, MasterAudioPluginOnOff, MasterAudioPluginShow, SetVolumeChannelMixer
+- **Audio**: AudioChannelMatrixApplyPreset, AudioPluginOff, AudioPluginOn, AudioPluginOnOff, BusAAudioPluginOff, BusAAudioPluginOn, BusAAudioPluginOnOff, BusAAudioPluginShow, BusBAudioPluginOff, BusBAudioPluginOn, BusBAudioPluginOnOff, BusBAudioPluginShow, BusXAudioPluginOff, BusXAudioPluginOn, BusXAudioPluginOnOff, BusXAudioPluginShow, MasterAudioPluginOff, MasterAudioPluginOn, MasterAudioPluginOnOff, MasterAudioPluginShow, SetVolumeChannelMixer
 - **Input**: AutoPlayFirst, AutoPlayFirstOff, AutoPlayFirstOn, AutoPlayNext, AutoPlayNextOff, AutoPlayNextOn, ColourCorrectionAuto, InputPreviewHide, InputPreviewShow, InputPreviewShowHide, LayerOff, LayerOn, LayerOnOff, ListAdd, ListExport, ListPlayOut, ListRemove, ListRemoveAll, ListShowHide, ListShuffle, LivePlayPause, MoveLayer, NextItem, NextPicture, PreviousItem, PreviousPicture, SaveVideoDelay, SelectCategory, SelectIndex, SetDynamicInput1, SetDynamicInput2, SetDynamicInput3, SetDynamicInput4, SetLayer, SetPictureEffect, SetPictureEffectDuration, SetPictureTransition, VideoCallAudioSource, VideoCallVideoSource, VideoDelayStartRecording, VideoDelayStartStopRecording, VideoDelayStopRecording, WaitForCompletion
 - **NDI**: NDICommand, NDIStartRecording, NDIStopRecording

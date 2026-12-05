@@ -383,9 +383,9 @@ final class AudioMixer: ObservableObject {
         AUChainBox.beginTick(blockSeconds: Double(n) / AUHost.sampleRate)
         for b in busBufs { b.initialize(repeating: 0, count: n * 2) }
         soloBuf.initialize(repeating: 0, count: n * 2)
-        minusBuf.initialize(repeating: 0, count: n * 2)
         lock.lock()
         let retMode = returnMode
+        if retMode == AudioMixer.busCount { minusBuf.initialize(repeating: 0, count: n * 2) }   // Remote Guests only
         let busSet = buses
         let hpGain = headphonesGain
         let dk = duck
@@ -426,6 +426,7 @@ final class AudioMixer: ObservableObject {
             if input.audioMixHeld && params.followsVideo && w1 <= 0 && w2 <= 0 {
                 meterScratch[input.id] = (0, 0)
                 if let iso = isoBufs[input.id] { iso.initialize(repeating: 0, count: n * 2) }
+                input.auChain.skipBlock()      // Audio Units fade back in from dry
                 continue
             }
             if params.solo { anySolo = true }
@@ -451,6 +452,7 @@ final class AudioMixer: ObservableObject {
                     meterScratch[input.id] = (0, 0)
                 }
                 flagsScratch[input.id] = 0
+                input.auChain.skipBlock()      // Audio Units fade back in from dry
                 continue
             }
             // mc_input.c releases file audio 100 ms ahead of its media PTS. A 120 ms
@@ -534,6 +536,7 @@ final class AudioMixer: ObservableObject {
                     meterScratch[input.id] = (0, 0)
                 }
                 flagsScratch[input.id] = 0
+                input.auChain.skipBlock()      // Audio Units fade back in from dry (not the stale tail they kept)
                 continue
             }
             // channel mode, noise gate, EQ, compressor (before gain, as in the Audio Settings order)
@@ -672,7 +675,7 @@ final class AudioMixer: ObservableObject {
         }
         let ms = busSet[0]
         if ms.fx.anyPlugin { busDSP[0].process(ms.fx.pluginsOnly, busBufs[0], frames: n) }   // Master plugins, before its fader
-        busAU[0].process(busBufs[0], frames: n)
+        busAU[0].process(busBufs[0], frames: n, sharedBudget: false)   // Master: its own deadline, never "out of budget"
         let mTarget: Float = ms.muted ? 0 : ms.volume * ms.volume
         applyGain(busBufs[0], n, from: lastBusGain[0], to: mTarget)
         lastBusGain[0] = mTarget

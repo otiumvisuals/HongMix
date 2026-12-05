@@ -650,20 +650,30 @@ final class BrowserInput: InputSource {
 
     /// Handle of the embedded Chromium browser (nil = WebKit fallback).
     private var engine: OpaquePointer?
-    /// A page nobody looks at (Video Call director / return feed): frames and sound are not copied anywhere.
-    var headless = false
     private var offAir = false                       // main thread
+    private var fixedFPS: Int32?                     // main thread; set by setFrameRate (Video Call director page)
     private static let offAirFPS: Int32 = 5
     private static var onAirFPS: Int32 { Int32(max(24, min(60, VideoSlot.programFPS.rounded(.up)))) }
+    private var paintFPS: Int32 { fixedFPS ?? (offAir ? Self.offAirFPS : Self.onAirFPS) }
 
-    /// Main thread (syncTitleUse): a web page nobody sees paints at 5 fps instead of program rate (each paint is a
-    /// Chromium raster + a GPU copy). Video Call guests keep their rate: VDO.Ninja stalls at low rates.
+    /// A page nobody looks at (Video Call director / return feed): frames and sound are not copied anywhere.
+    var headless = false
+    /// Paint rate of the embedded engine (fps); the director page is only read through JS. Wins over the
+    /// "light unseen inputs" rate, which would otherwise put it back to program rate when it is cut to.
+    func setFrameRate(_ fps: Int) {
+        DispatchQueue.main.async {
+            self.fixedFPS = Int32(fps)
+            if let e = self.engine { mc_web_set_fps(e, self.paintFPS) }
+        }
+    }
+
+    /// Main thread (syncTitleUse, option "light unseen inputs"): a web page nobody sees paints at 5 fps instead of
+    /// program rate (each paint is a Chromium raster + a GPU copy). Back in use, it repaints at once.
     func setOffAir(_ off: Bool) {
         guard config.kind == .browser, off != offAir else { return }
         offAir = off
-        if let e = engine { mc_web_set_fps(e, off ? Self.offAirFPS : Self.onAirFPS) }
+        if let e = engine { mc_web_set_fps(e, paintFPS) }
     }
-    /// Paint rate of the embedded engine (fps); the director page is only read through JS.
     var usesEngine: Bool { engine != nil }
     private var enginePool: CVPixelBufferPool?
     private var enginePoolSize = (0, 0)
@@ -715,7 +725,7 @@ final class BrowserInput: InputSource {
         }
         var url = config.browserURL.trimmingCharacters(in: .whitespaces)
         if url.isEmpty { url = "about:blank" } else if !url.contains("://") && !url.hasPrefix("about:") && !url.hasPrefix("data:") { url = "https://" + url }
-        let fps = offAir ? Self.offAirFPS : Self.onAirFPS
+        let fps = paintFPS
         guard let h0 = mc_web_open(url, w, h, fps, config.browserTransparent ? 1 : 0, cb) else { return false }
         engine = h0
         captureMode = "engine"
@@ -1129,8 +1139,11 @@ final class AudioDeviceInput: InputSource {
     private var active = false
     private var reopenPending = false                  // queue
     private var deviceLabel = ""
-    /// running through AudioDeviceHub (other channels than 1/2)
-    private var hubbed = false                         // queue
+    /// The AudioDeviceHub subscription while running through it (other channels than 1/2). A fresh ID per
+    /// subscribe, not the input's: editing an input (other channels, a new name …) makes a new source with the
+    /// same input ID that subscribes before the old one stops, and the old one's unsubscribe(id) used to remove
+    /// the new subscription: the strip stayed RUNNING and silent.
+    private var hubSub: UUID?                          // queue
 
     private func reopen(after delay: Double) {
         queue.async {
@@ -1143,7 +1156,7 @@ final class AudioDeviceInput: InputSource {
                     s.stopRunning()
                     self.session = nil
                 }
-                if self.hubbed { AudioDeviceHub.shared.unsubscribe(id: self.id); self.hubbed = false }
+                if let h = self.hubSub { AudioDeviceHub.shared.unsubscribe(id: h); self.hubSub = nil }
                 self.configure()
             }
         }
@@ -1167,10 +1180,11 @@ final class AudioDeviceInput: InputSource {
     }
 
     private func configure() {
-        guard active, session == nil, !hubbed else { return }
+        guard active, session == nil, hubSub == nil else { return }
         if let pick = config.audioChannels {
             // other channels than 1/2: the interface is opened once (CoreAudio) and shared by its strips
-            let err = AudioDeviceHub.shared.subscribe(id: id, uid: config.audioDeviceID, pick: pick, failed: { [weak self] in
+            let sub = UUID()
+            let err = AudioDeviceHub.shared.subscribe(id: sub, uid: config.audioDeviceID, pick: pick, failed: { [weak self] in
                 self?.postStatus(Int32(MC_STATE_ERROR), L("오디오 장치 오류 — 다시 여는 중"))
                 self?.reopen(after: 1)
             }) { [weak self] p, n in
@@ -1183,7 +1197,7 @@ final class AudioDeviceInput: InputSource {
                 reopen(after: 3)
                 return
             }
-            hubbed = true
+            hubSub = sub
             postStatus(Int32(MC_STATE_RUNNING), "\(deviceLabel) · \(pick.label)")
             return
         }
@@ -1234,7 +1248,7 @@ final class AudioDeviceInput: InputSource {
         queue.sync {
             session?.stopRunning()
             session = nil
-            if hubbed { AudioDeviceHub.shared.unsubscribe(id: id); hubbed = false }
+            if let h = hubSub { AudioDeviceHub.shared.unsubscribe(id: h); hubSub = nil }
         }
         audio.clear()
     }

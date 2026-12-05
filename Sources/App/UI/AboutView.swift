@@ -13,6 +13,7 @@ struct GeneralSettings: View {
     @AppStorage(AppLook.compactKey) private var compactLook = false
     @AppStorage(TransitionColumn.clockKey) private var transitionClock = false
     @AppStorage(GuestCallEngine.enabledKey) private var remoteGuests = false
+    @AppStorage(ToolsMenu.key) private var toolsMenu = false
     @AppStorage(InputConfig.newVideoLoopKey) private var newVideoLoop = false
     @AppStorage(InputTileRate.key) private var tileFPS = 6
     @AppStorage(InputCloseConfirm.key) private var confirmClose = true
@@ -20,6 +21,7 @@ struct GeneralSettings: View {
     @AppStorage(ModulesLayout.key) private var modulesLayout = false
     @AppStorage(ReplaceGuard.key) private var confirmReplaceLive = true
     @AppStorage("onAirShowsConnection") private var onAirShowsConnection = false
+    @AppStorage(SwitcherEngine.lightUnseenKey) private var lightUnseen = false
     @AppStorage(TallyRule.key) private var tallyOneRule = false
     @AppStorage(AudioDeviceClock.key) private var followDeviceClock = false
     @AppStorage("auPluginsExperimental") private var auPlugins = false
@@ -63,8 +65,16 @@ struct GeneralSettings: View {
                 Text(L("입력과 오디오 믹서 사이에 빠른 조작 열을 둡니다 (Video Cue · Talent Cue · 스코어보드 · Replay · PTZ), 보기 › 모듈에서 추가합니다. 끄면(기본) 메인 창은 예전 그대로입니다."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(L("트랜지션 열 위에 시계 표시"), isOn: $transitionClock)
-                Toggle(L("Remote Guests (VDO.Ninja)"), isOn: $remoteGuests)
+                Toggle(L("Remote Guests (VDO.Ninja)"), isOn: Binding(
+                    get: { remoteGuests },
+                    set: { on in
+                        remoteGuests = on
+                        if !on { GuestCallEngine.shared.stop() }      // off ends a running call (nothing left hidden)
+                    }))
                 Text(L("원격 게스트를 브라우저 링크로 받습니다 (VDO.Ninja, 무료, 앱·계정 필요 없음): 아래쪽 버튼, 입력 추가 › Remote Guest. 끄면(기본) 아무것도 보이지 않습니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(L("윈도우 › Tools 메뉴와 ToolViewer"), isOn: $toolsMenu)
+                Text(L("윈도우 메뉴에 도구 창을 모은 Tools 하위 메뉴를 둡니다. ToolViewer (⇧⌘T)는 도구 4개까지 한 화면에 보여 줍니다 (두 번째 모니터용). 끄면(기본) 메뉴는 예전 그대로입니다."))
                     .font(.caption).foregroundColor(.secondary)
             }
             Section(L("충돌 안전망")) {
@@ -106,6 +116,9 @@ struct GeneralSettings: View {
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(L("새 영상 입력 기본 루프"), isOn: $newVideoLoop)
                 Text(L("새로 추가하는 영상(Add Input · Finder 드래그 · API)에 적용됩니다. 이미 있는 입력은 각 타일의 Loop 버튼으로 바꿉니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(L("안 보이는 입력은 가볍게 (웹 페이지 5 fps, AI 배경 제거 6장에 1번)"), isOn: $lightUnseen)
+                Text(L("Program·Preview·오버레이·송출 버스·입력 모니터 창 어디에도 없는 입력만 해당합니다. 그 입력은 MultiView 타일에서 끊겨 보이고, Preview를 거치지 않고 바로 컷하면 첫 순간에 최대 0.2초 전 그림이 나갈 수 있습니다. MultiView를 송출하거나 MultiCorder가 켜져 있으면 쓰지 않습니다."))
                     .font(.caption).foregroundColor(.secondary)
             }
             Section(L("방송 안전")) {

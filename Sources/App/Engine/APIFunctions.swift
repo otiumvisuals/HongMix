@@ -146,7 +146,7 @@ enum APIProcessor {
         if fn.hasPrefix("replay") { return ReplayEngine.shared.api(fn, value, q) }
         if fn.hasPrefix("videocue") { return VideoCueEngine.shared.api(fn, value) }
         if fn.hasPrefix("multilayout") { return MultiLayoutInput.api(fn, value, input, e) }
-        if fn.hasPrefix("guestcall") { return GuestCallEngine.shared.api(fn, value) }
+        if fn.hasPrefix("guestcall") { return GuestCallEngine.shared.api(fn, value) }   // refused with the option off
         if fn.hasPrefix("toolviewer") { return ToolViewerAPI.api(fn, value) }
         // --- ME 2 (Mix=1), Master Overlays, Master FTB
         let me = MixEffectsAPI.perform(fn, q, input: input, durationMs: durationMs, e)
@@ -530,6 +530,18 @@ enum APIProcessor {
                 default: i.setBus(name, !i.onBus(name))
                 }
             }
+        case "setaudiochannels":     // HongMix: Input=audio input, Value=13/14 (pair) · 5 (one channel, mono) · 1/2 (default)
+            guard let i = input, i.kind == .audio else { return "Audio input required" }
+            let v = value.trimmingCharacters(in: .whitespaces)
+            let parts = v.split(separator: "/").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            var c = i.currentConfig()
+            if parts.count == 2, parts[0] >= 1, parts[1] == parts[0] + 1 {
+                c.audioChannels = parts[0] == 1 ? nil : AudioChannelPick(first: parts[0] - 1, mono: false)
+            } else if parts.count == 1, parts[0] >= 1 {
+                c.audioChannels = AudioChannelPick(first: parts[0] - 1, mono: true)
+            } else { return "Value=1/2, 13/14 or a single channel (5)" }
+            c.audioFX.channelMode = 0
+            e.replaceInput(i, with: c)
         case "setbusname", "setbuscolor", "setbuscolour":   // HongMix: Value=bus,name / bus,#RRGGBB ("" = default)
             let p = value.split(separator: ",", maxSplits: 1).map { String($0).trimmingCharacters(in: .whitespaces) }
             guard let b = p.first.flatMap(busIndex), b > 0 else { return "Value=bus (A…G),text" }
@@ -617,18 +629,6 @@ enum APIProcessor {
             guard let i = input else { return needInput() }
             guard let b = busIndex(value.trimmingCharacters(in: .whitespaces)), b > 0 else { return "Value=bus (A…G)" }
             var snd = i.send(AudioBus.all[b]); snd.followsFader = fn == "setbussendfollow"; i.setSend(AudioBus.all[b], snd)
-        case "setaudiochannels":     // HongMix: Input=audio input, Value=13/14 (pair) · 5 (one channel, mono) · 1/2 (default)
-            guard let i = input, i.kind == .audio else { return "Audio input required" }
-            let v = value.trimmingCharacters(in: .whitespaces)
-            let parts = v.split(separator: "/").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-            var c = i.currentConfig()
-            if parts.count == 2, parts[0] >= 1, parts[1] == parts[0] + 1 {
-                c.audioChannels = parts[0] == 1 ? nil : AudioChannelPick(first: parts[0] - 1, mono: false)
-            } else if parts.count == 1, parts[0] >= 1 {
-                c.audioChannels = AudioChannelPick(first: parts[0] - 1, mono: true)
-            } else { return "Value=1/2, 13/14 or a single channel (5)" }
-            c.audioFX.channelMode = 0
-            e.replaceInput(i, with: c)
         case "solo":
             if let i = input { i.solo.toggle() }
         case "soloon": input?.solo = true
@@ -1189,9 +1189,15 @@ enum APIProcessor {
             w.endSheet(sh, returnCode: value == "2" ? .alertSecondButtonReturn : .alertFirstButtonReturn)
         case "openwindow":   // HongMix extension: Value=replay|scopes|audiomixer|talentcue|multiview|rundown|ptz
             guard let open = ContentView.apiOpenWindow, !value.isEmpty else { return "Value=window id" }
+            if value.lowercased() == "videocall" && !GuestCallEngine.enabled { return "Remote Guests is off (Settings)" }
             open(value.lowercased())
-        case "closewindow":  // HongMix extension: Value=window title (e.g. Replay, Scopes, Audio Mixer) — closes it like ⌘W
-            guard !value.isEmpty, let w = NSApp.windows.first(where: { $0.isVisible && $0.title.lowercased() == value.lowercased() }) else {
+        case "closewindow":  // HongMix extension: Value=window title (e.g. Replay, Scopes, Audio Mixer) or the OpenWindow id
+            let v = value.lowercased()   // (videocue, multilayouts, audiomixer …) — closes it like ⌘W
+            guard !v.isEmpty, let w = NSApp.windows.first(where: { w in
+                guard w.isVisible else { return false }
+                let id = w.identifier?.rawValue.lowercased() ?? ""
+                return w.title.lowercased() == v || id == v || id.hasPrefix(v + "-")
+            }) else {
                 return "Window not open"
             }
             w.performClose(nil)
@@ -1557,7 +1563,7 @@ enum APIProcessor {
     /// "Stream|srt://…", "Title|LowerThird", "VideoCue", "MultiLayout"
     private static func addInput(_ value: String, _ e: SwitcherEngine) -> String? {
         var parts = value.split(separator: "|", maxSplits: 1).map(String.init)
-        if parts.count == 1, ["videocue", "multilayout", "videocall", "guest", "clock"].contains(parts[0].lowercased()) { parts.append("") }    // no path needed
+        if parts.count == 1, ["videocue", "multilayout", "clock", "videocall", "guest"].contains(parts[0].lowercased()) { parts.append("") }    // no path needed
         guard parts.count == 2 else { return "Value=Type|Path" }
         let type = parts[0].lowercased(), arg = parts[1]
         var c: InputConfig
@@ -1581,6 +1587,7 @@ enum APIProcessor {
             c = InputConfig(kind: .multiLayout, name: arg.isEmpty ? "MultiLayout" : arg)
             c.multiLayout = MultiLayoutSettings.starter
         case "videocall", "guest":             // Value=VideoCall|slot (guests: Video Call window / GuestCall… functions)
+            guard GuestCallEngine.enabled else { return "Remote Guests is off (Settings)" }
             let slot = max(1, Int(arg) ?? 1)
             c = InputConfig(kind: .videoCall, name: "Guest \(slot)")
             c.guestSlot = slot
@@ -1847,7 +1854,7 @@ enum APIProcessor {
             }
         }
         x += "</audio><message>\(esc(e.lastMessage))</message>"
-        do {    // Guest Call (VDO.Ninja): the call and its guests
+        if GuestCallEngine.enabled || GuestCallEngine.shared.active {    // Guest Call (VDO.Ninja): the call and its guests (option off: XML as before)
             let gc = GuestCallEngine.shared
             x += "<guestCall active=\"\(tf(gc.active))\" connected=\"\(tf(gc.connected))\">"
             for g in gc.call.guests {
