@@ -1,4 +1,8 @@
 {
+  "오버레이에 지정 (출력 안 함)": "Assign to overlay (not on air)",
+  " (출력 중)": " (on air)",
+  "%@ (Preview)의 상자에 놓기": "Put in a box of %@ (Preview)",
+  "상자 %@ — %@": "Box %@ — %@",
   "LIVE는 입력에 올린 게스트만 가능합니다": "LIVE only for a guest on an input",
   "웹페이지 연결 허용 (이 맥의 브라우저, 비밀번호 필요)": "Web pages may connect (browser on this Mac, password required)",
   "키 생성": "Generate key",
