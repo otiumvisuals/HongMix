@@ -126,6 +126,9 @@ struct CallGuest: Equatable {
     var goneSince: Date? = nil
     /// VDO.Ninja sub-groups the director page reports for this guest (`GuestCall.stageGroup` / `greenGroup`).
     var groups: [String] = []
+    /// Took a dropped guest's place by name under a new stream ID: anyone with a guest link can type a name, so they
+    /// keep the place but stay off the input (and in the queue) until the operator confirms it is the same person.
+    var confirmRejoin = false
 }
 
 struct CallMessage: Equatable {
@@ -195,8 +198,12 @@ struct GuestCall {
 
     func guest(_ streamID: String) -> CallGuest? { guests.first { $0.streamID == streamID } }
     /// Guests HongMix let in (green room or an input) that VDO.Ninja still keeps in its queue: admit them (again).
-    var needsAdmit: [String] { guests.filter { $0.queued && $0.stage != .waiting && $0.goneSince == nil }.map(\.streamID) }
-    func streamID(onSlot slot: Int) -> String? { guests.first { $0.stage == .onInput(slot) }?.streamID }
+    var needsAdmit: [String] { guests.filter { $0.queued && $0.stage != .waiting && $0.goneSince == nil && !$0.confirmRejoin }.map(\.streamID) }
+    func streamID(onSlot slot: Int) -> String? { guests.first { $0.stage == .onInput(slot) && !$0.confirmRejoin }?.streamID }
+    /// The operator confirms a returning guest (see `CallGuest.confirmRejoin`): admitted and back on their place.
+    mutating func confirmRejoin(_ streamID: String) {
+        if let i = guests.firstIndex(where: { $0.streamID == streamID }) { guests[i].confirmRejoin = false }
+    }
 
     /// Follow the director page (`getDetailedState()`: UUID → stream details). Directors (moderators) are not
     /// guests. Unreadable data changes nothing.
@@ -245,6 +252,7 @@ struct GuestCall {
             if s.label != s.streamID,
                let j = known.firstIndex(where: { $0.goneSince != nil && $0.label.caseInsensitiveCompare(s.label) == .orderedSame }) {
                 s.stage = known[j].stage; s.ready = s.ready || known[j].ready
+                s.confirmRejoin = s.stage != .greenRoom   // on an input: the operator confirms before picture and sound return
                 known.remove(at: j)
             }
             fresh.append(s)

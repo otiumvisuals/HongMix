@@ -1,4 +1,6 @@
 {
+  "다시 들어옴 — 같은 사람인가요?": "Back again — same person?",
+  "끊긴 게스트와 같은 이름으로 새로 들어왔습니다. 확인하기 전까지 입력에 나오지 않습니다.": "Joined again with the name of a guest who dropped. Not on the input until you let them in.",
   "입력 목록에 표시 안 함": "Don't show in the input list",
   "오디오 입력은 믹서에만 보입니다. 속성 › 오디오에서 다시 켤 수 있습니다.": "The audio input only shows in the mixer. Turn it back on in Properties › Audio.",
   "게인 +%@ dB …": "Gain +%@ dB …",
