@@ -1,4 +1,7 @@
 {
+  "다음 전환(CUT/AUTO)이나 '변경 사항 송출'로 방송에 나갑니다": "Goes on air with the next take (CUT/AUTO) or 'Apply changes'",
+  "대기: %@": "Waiting: %@",
+  "상자 %@ → %@": "Box %@ → %@",
   "상자 %@": "Box %@",
   "페이더를 끝까지 올려도 너무 작은 소스용. +6 dB ≈ 두 배. 평소 말소리가 미터에서 -18~-12 dB 정도가 되게 맞추세요.": "For a source that is too quiet even with the fader all the way up. +6 dB ≈ twice as loud. Aim for normal speech around -18 to -12 dB on the meter.",
   "입력에 있지만 방송 중이 아닌 게스트도 방송 중인 게스트를 듣기": "Guests on an input who aren't on air yet already hear the guests on air",
