@@ -534,6 +534,22 @@ extension VideoCueList {
         return l
     }
 
+    /// `new` at the end of the playlist called `name` (any case), made at the end when there is none.
+    /// The cues take that playlist's switch settings. Returns the playlists and the index of the one used.
+    static func adding(_ new: [VideoCue], toListNamed name: String, in lists: [VideoCueList]) -> ([VideoCueList], Int) {
+        var all = lists
+        let k = all.firstIndex { ($0.name ?? "").caseInsensitiveCompare(name) == .orderedSame } ?? {
+            var l = VideoCueList(); l.name = name; all.append(l); return all.count - 1
+        }()
+        all[k].cues += new.map { c in
+            var c = c
+            c.goOnAir = all[k].goOnAirDefault ?? false
+            c.offAction = all[k].offActionDefault ?? .nothing
+            return c
+        }
+        return (all, k)
+    }
+
     /// Cues whose media file is missing on this Mac.
     var missingFiles: [VideoCue] { cues.filter { !FileManager.default.fileExists(atPath: $0.path) } }
 }
