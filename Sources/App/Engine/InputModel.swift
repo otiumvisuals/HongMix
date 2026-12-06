@@ -1053,6 +1053,8 @@ class InputSource: ObservableObject, Identifiable {
         (self as? FFmpegInput)?.resetAudioQueueDiagnostics()
         mixDiagnosticsLock.lock(); _mixPrimeTransitions = 0; _mixUnderflows = 0; mixDiagnosticsLock.unlock()
     }
+    /// Render thread: trim × balance (left, right) used in the last mixed block (nil = not mixed yet), so a change ramps.
+    var mixLastTrim: (Float, Float)? = nil
     var mixLastGains = [Float](repeating: 0, count: 8) + [Float](repeating: 1, count: 8)   // 0 fader, 1 own-level sends, 2 ME 2 bus, 8+b send level per bus
     var me2LastBus = -1           // the bus mixLastGains[2] went to (ME2BusRamp fades it out when it changes)
     let dsp = InputDSPState()

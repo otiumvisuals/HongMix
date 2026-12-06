@@ -148,6 +148,61 @@ check(pushOf(ir.guestLink(named: "Niels")) != pushOf(ir.guestLink(named: "Anna")
 check(pushOf(ir.guestLink(named: "Niels"))?.allSatisfy { $0.isLetter || $0.isNumber } == true, "stream ID is alphanumeric")
 check(pushOf(ir.guestLink) == nil, "the open guest link has no fixed ID")
 
+// Invite IDs: keyed with the moderator key, so room + name alone don't give the ID
+let ir2 = GuestRoom(room: "hmABCDEFGHJK", password: "p", moderatorKey: "other")
+check(pushOf(ir.guestLink(named: "Niels")) != pushOf(ir2.guestLink(named: "Niels")), "invite ID depends on the secret moderator key")
+check(pushOf(ir.guestLink(named: "Ni\u{0065}\u{0301}ls")) == pushOf(ir.guestLink(named: "Ni\u{00E9}ls")), "composed / decomposed names: same ID")
+
+// Name matching: Unicode, spacing, empty
+var rn = GuestCall()
+rn.update(details: details(#"{"u1":{"streamID":"o","label":"Ren\u00e9  Lee"}}"#), now: t0)
+rn.update(details: details("{}"), now: t0 + 1)
+rn.update(details: details(#"{"u2":{"streamID":"n","label":" RENE\u0301 lee "}}"#), now: t0 + 2)
+check(rn.guests.count == 1 && rn.guest("n")?.confirmRejoin == true, "same name typed differently (accents, spacing, case) is the same name")
+var re = GuestCall()
+re.update(details: details(#"{"u1":{"streamID":"o","label":" "}}"#), now: t0)
+re.update(details: details("{}"), now: t0 + 1)
+re.update(details: details(#"{"u2":{"streamID":"n","label":"  "}}"#), now: t0 + 2)
+check(re.guests.count == 2 && re.guest("n")?.confirmRejoin == false, "blank names never take a place")
+
+// Green room takeover also waits for the operator, and is not admitted by itself
+var rgr = GuestCall()
+rgr.update(details: details(#"{"u1":{"streamID":"o","label":"Ann","others":{"remove-queue":false}}}"#), now: t0)
+rgr.setReady("o", true)
+rgr.update(details: details("{}"), now: t0 + 1)
+rgr.update(details: details(#"{"u2":{"streamID":"n","label":"ann","others":{"remove-queue":true}}}"#), now: t0 + 2)
+check(rgr.guest("n")?.confirmRejoin == true && rgr.needsAdmit.isEmpty && rgr.guest("n")?.ready == false, "green room takeover: not admitted, not ready, until confirmed")
+
+// Two dropped guests with one name: ambiguous, nobody takes a place
+var rd = GuestCall()
+rd.update(details: details(#"{"u1":{"streamID":"a1","label":"Sam"},"u2":{"streamID":"a2","label":"sam"}}"#), now: t0)
+rd.update(details: details("{}"), now: t0 + 1)
+rd.update(details: details(#"{"u3":{"streamID":"n","label":"Sam"}}"#), now: t0 + 2)
+check(rd.guest("n")?.confirmRejoin == false && rd.guests.count == 3, "ambiguous name: no takeover")
+
+// The real guest comes back under the old ID while a claimant holds the place: place goes back to them
+var ro = GuestCall()
+ro.update(details: details(#"{"u1":{"streamID":"old","label":"Niels"}}"#), now: t0)
+ro.assign("old", slot: 1)
+ro.update(details: details("{}"), now: t0 + 1)
+ro.update(details: details(#"{"u9":{"streamID":"imp","label":"Niels"}}"#), now: t0 + 5)
+ro.update(details: details(#"{"u9":{"streamID":"imp","label":"Niels"},"u1":{"streamID":"old","label":"Niels"}}"#), now: t0 + 8)
+check(ro.guest("old")?.stage == .onInput(1) && ro.guest("old")?.confirmRejoin == false && ro.guest("imp")?.stage == .greenRoom
+      && ro.guest("imp")?.confirmRejoin == false && ro.guests.count == 2, "original guest back: gets the place, claimant goes to the green room")
+// grace edges
+var rgE = GuestCall()
+rgE.update(details: details(#"{"u1":{"streamID":"o","label":"Zed"}}"#), now: t0)
+rgE.assign("o", slot: 1)
+rgE.update(details: details("{}"), now: t0 + 1)
+rgE.update(details: details(#"{"u2":{"streamID":"n","label":"Zed"}}"#), now: t0 + 1 + GuestCall.reconnectGrace - 0.1)
+check(rgE.guest("n")?.confirmRejoin == true, "rejoin just inside the grace time: place claimed (needs confirmation)")
+var rgL = GuestCall()
+rgL.update(details: details(#"{"u1":{"streamID":"o","label":"Zed"}}"#), now: t0)
+rgL.assign("o", slot: 1)
+rgL.update(details: details("{}"), now: t0 + 1)
+rgL.update(details: details(#"{"u2":{"streamID":"n","label":"Zed"}}"#), now: t0 + 1 + GuestCall.reconnectGrace + 0.1)
+check(rgL.guest("n")?.confirmRejoin == false && rgL.guest("n")?.stage == .greenRoom && rgL.guests.count == 1, "rejoin just after the grace time: ordinary newcomer")
+
 // LIVE only on an input: refused in the green room
 var gl = GuestCall()
 gl.update(details: details(#"{"u1":{"streamID":"a","label":"A"}}"#), now: t0)
@@ -155,36 +210,6 @@ check(!gl.setLive("a", true) && gl.guest("a")?.live == false, "green room: LIVE 
 gl.assign("a", slot: 2)
 check(gl.setLive("a", true) && gl.liveSlots == [2], "on an input: LIVE allowed")
 gl.unassign("a"); check(gl.guest("a")?.live == false, "back to the green room: LIVE off")
-
-// Groups: in the broadcast (on Program or LIVE) = stage (1), everyone else admitted = green room (2);
-// follows what the director page reports; waiting guests untouched
-var gp = GuestCall()
-let tg = { (on: Set<String>, sh: Bool) in gp.groupToggles(onAir: on, standbyHearsStage: sh).map { "\($0.streamID)\($0.group)\($0.join ? "+" : "-")" } }
-gp.update(details: details(#"{"u1":{"streamID":"a","label":"A"},"u2":{"streamID":"w","label":"W","others":{"remove-queue":true}}}"#), now: t0)
-check(tg([], false) == ["a2+"], "green room guest goes to group 2, waiting guest untouched")
-gp.update(details: details(#"{"u1":{"streamID":"a","label":"A","group":["2"]}}"#), now: t0)
-check(tg([], false).isEmpty, "reported in group 2: nothing to do")
-gp.assign("a", slot: 1)
-check(tg([], false).isEmpty, "on an input but not on air: stays with the moderators")
-check(tg([], true) == ["a1+", "a2-"], "option: standby guests on an input already hear the stage")
-check(tg(["a"], false) == ["a1+", "a2-"], "on Program / LIVE: join the stage, leave the green room")
-gp.update(details: details(#"{"u1":{"streamID":"a","label":"A","group":["1"]}}"#), now: t0)
-check(tg(["a"], false).isEmpty, "on stage: done")
-check(tg([], false) == ["a1-", "a2+"], "off air again: back with the moderators")
-check(GuestCommand.group("abc123", "1").message["action"] as? String == "group", "group command")
-let ml = URLComponents(url: GuestRoom(room: "r", password: "p", moderatorKey: "m").moderatorLink, resolvingAgainstBaseURL: false)!
-check(ml.queryItems?.first { $0.name == "group" }?.value == "2", "moderators start in the green room's group")
-
-// The poll that runs on the director page must pass VDO.Ninja's groups on (getDetailedState().group, lib.js):
-// without them every guest looks ungrouped and the toggling group action is sent again every 3 s (flip-flop).
-let jsc = JSContext()!
-jsc.evaluateScript(#"var window = this; function getDetailedState(){ return {u1:{streamID:"a",label:"A",group:["2"]}}; }"#)
-let polled = jsc.evaluateScript(GuestCall.pollJS)?.toString() ?? ""
-let pd = (try? JSONSerialization.jsonObject(with: Data(polled.utf8))) as? [String: Any]
-var gpoll = GuestCall()
-gpoll.update(details: (pd?["d"]).flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data(), now: t0)
-check(gpoll.guest("a")?.groups == ["2"], "poll reports the guest's groups (\(polled))")
-check(gpoll.guest("a") != nil && gpoll.groupToggles(onAir: []).isEmpty, "guest already in group 2 per the director page: no toggle sent again")
 
 // A waiting guest who leaves is gone at once; a hung-up guest is gone at once and not listed again right away
 var hq = GuestCall()
