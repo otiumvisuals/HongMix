@@ -25,6 +25,11 @@ enum BusSource: Codable, Equatable, Hashable {
     case programWithout(UInt8)
     /// A mix/effects bank: ME 1 (= Program) or ME 2 (drawn only while something shows it).
     case me(Int)
+    /// Follow Output 2–4 (an aux): whatever that output carries, so changing the output changes every
+    /// monitor / display on it at once. Monitors and Displays only (an output can't follow an output).
+    case output(Int)
+
+    var isOutput: Bool { if case .output = self { return true }; return false }
 
     /// Overlays left off this source (only Program can leave some off).
     var hiddenOverlays: UInt8 { if case .programWithout(let m) = self { return m }; return 0 }
@@ -48,6 +53,7 @@ enum BusSource: Codable, Equatable, Hashable {
         case .input: return L("입력")
         case .talent: return "Talent Display"
         case .me(let n): return "ME \(n)"
+        case .output(let n): return "Output \(n)"
         }
     }
 }
@@ -93,6 +99,11 @@ private struct RenderState {
     /// Runs `body` on ME 2 when it exists.
     mutating func me2(_ body: (inout MEState) -> Void) { if mes.count > 1 { body(&mes[1]) } }
     var busSources: [BusSource] = [.preview, .multiview, .clean]   // Output 2, 3, 4
+    /// A monitor / display source with an aux (Output 2–4) replaced by what that output carries.
+    func resolved(_ s: BusSource) -> BusSource {
+        if case .output(let n) = s, (2...4).contains(n), !busSources[n - 2].isOutput { return busSources[n - 2] }
+        return s
+    }
     var fullscreenSource: BusSource? = nil                         // nil = fullscreen off
     /// Per-monitor display outputs (DisplayMap), slot index → source; nil = slot unused.
     var displaySources = [BusSource?](repeating: nil, count: SwitcherEngine.displaySlotCount)
@@ -2324,7 +2335,8 @@ final class SwitcherEngine {
             let neededBusSources = Set(liveOuts.filter { $0.routing.source == nil }.map { $0.routing.bus })
                 .compactMap { (2...4).contains($0) ? st.busSources[$0 - 2] : nil }
             let shown = liveOuts.contains { $0.routing.source == me2 } || neededBusSources.contains(me2)
-                || st.fullscreenSource == me2 || st.displaySources.contains(me2) || st.me2Monitors > 0
+                || st.fullscreenSource.map { st.resolved($0) } == me2 || st.displaySources.contains { $0.map { st.resolved($0) } == me2 }
+                || st.me2Monitors > 0
                 || st.multiViews.contains { $0.resolvedSlots.contains(.me2) }
             if shown {
                 let m = st.mes[1]
@@ -2358,6 +2370,11 @@ final class SwitcherEngine {
         let full = CGRect(x: 0, y: 0, width: fmt.width, height: fmt.height)
         var sourceCache: [BusSource: CVPixelBuffer] = [:]
         func frame(for src: BusSource) -> CVPixelBuffer? {
+            // an aux: that output's source (one level: an output never follows an output)
+            if case .output(let n) = src {
+                guard (2...4).contains(n), case let s = st.busSources[n - 2], s != src, !s.isOutput else { return nil }
+                return frame(for: s)
+            }
             if let f = sourceCache[src] { return f }
             var f: CVPixelBuffer?
             switch src {
@@ -2394,6 +2411,8 @@ final class SwitcherEngine {
                     // Stream Deck must not put the hall picture on the stream)
                     f = mixer?.render(layers: [LayerInput](repeating: .empty, count: MetalMixer.layerCount), t: 0, transition: 0, ftb: 0)
                 }
+            case .output:
+                f = nil      // resolved above
             case .preview:
                 f = mixer?.renderTiles([fullTile(pvw, rect: full)])
             case .input(let id):

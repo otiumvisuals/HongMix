@@ -39,6 +39,22 @@ enum CompanionState {
             return ["player": vc.number, "selected": vc.selected + 1, "live": (vc.liveIndex ?? -1) + 1, "liveName": liveName,
                     "nextName": nextName, "remaining": remaining, "length": fin(vc.liveLength ?? 0), "cues": names]
         }
+        // Aux 1–3 = Output 2–4: what each carries (input number when it's an input, else 0)
+        d["aux"] = (2...4).map { b -> [String: Any] in
+            let s = e.busSources[b - 2]
+            if case .input(let id) = s { return ["aux": b - 1, "output": b, "input": e.number(ofID: id), "source": "Input"] }
+            let token: String
+            switch s {
+            case .program, .programWithout: token = "Program"
+            case .preview: token = "Preview"
+            case .clean: token = "Clean"
+            case .me(let n): token = "ME\(n)"
+            case .multiview, .multiviewID: token = "MultiView"
+            case .overlaysAlpha, .overlaysAlphaStraight: token = "Alpha"
+            default: token = ""
+            }
+            return ["aux": b - 1, "output": b, "input": 0, "source": token]
+        }
         d["videoCue"] = cueState(.shared)
         d["videoCuePlayers"] = VideoCueEngine.players.map(cueState)
         d["multiLayouts"] = e.inputs.enumerated().compactMap { k, i -> [String: Any]? in

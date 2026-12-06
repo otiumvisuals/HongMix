@@ -2257,6 +2257,8 @@
  "모니터 출력 — %@": "Monitor output — %@",
  "모니터별 출력": "Monitor outputs",
  "모니터 번호 표시": "Identify monitors",
+ "모니터 %@대": "%@ monitors",
+ "이 Output을 따라가는 모니터: Output의 소스를 바꾸면 모두 함께 바뀝니다": "Monitors following this output: change the output's source and they all change with it",
  "각 모니터에 번호를 3초 동안 크게 띄웁니다": "Shows a big number on every monitor for 3 seconds",
  "연결된 모니터마다 다른 화면을 전체화면으로 내보냅니다. 케이블을 다시 꽂으면 같은 모니터를 찾아 자동으로 다시 켭니다.": "Send a different picture full screen to each connected monitor. When a cable is plugged back in, HongMix finds the same monitor and turns its output back on.",
  "스위처 화면 — 위의 출력 창을 쓰세요": "Switcher screen — use the output window above",
