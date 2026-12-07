@@ -662,6 +662,9 @@ struct SettingsView: View {
             GeneralSettings()
                 .tabItem { Label(L("일반"), systemImage: "gearshape") }
 
+            AppearanceSettings()
+                .tabItem { Label(L("화면 모양"), systemImage: "paintbrush") }
+
             ME2Settings()
                 .tabItem { Label("ME 2", systemImage: "rectangle.2.swap") }
 
