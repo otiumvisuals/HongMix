@@ -33,6 +33,8 @@ struct VideoCue: Codable, Identifiable, Equatable {
     /// back on Program), or stop it so the next cue is ready.
     enum OffAction: String, Codable, CaseIterable { case nothing, pause, stop }
     var offAction = OffAction.nothing
+    /// Internal note for the director (e.g. from an editor's upload); never on air.
+    var note = ""
     /// Older name of `offAction == .stop` (still read from and written to projects).
     var nextOnLeave: Bool {
         get { offAction == .stop }
@@ -54,7 +56,7 @@ struct VideoCue: Codable, Identifiable, Equatable {
 
     private enum K: String, CodingKey { case id, path, name, kind, inPoint, outPoint, fadeIn, fadeOut, endAction, stillSeconds,
                                         fit, zoom, panX, panY, cropL, cropT, cropR, cropB, hiddenOn,
-                                        goOnAir, nextOnLeave, offAction, group, me }
+                                        goOnAir, nextOnLeave, offAction, group, me, note }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
@@ -82,6 +84,7 @@ struct VideoCue: Codable, Identifiable, Equatable {
             ?? (((try? c.decode(Bool.self, forKey: .nextOnLeave)) ?? false) ? .stop : .nothing)
         group = try? c.decode(UUID.self, forKey: .group)
         me = (try? c.decode(String.self, forKey: .me)) ?? ""
+        note = (try? c.decode(String.self, forKey: .note)) ?? ""
     }
 
     func encode(to encoder: Encoder) throws {
@@ -97,6 +100,7 @@ struct VideoCue: Codable, Identifiable, Equatable {
         try c.encode(offAction, forKey: .offAction)
         try c.encodeIfPresent(group, forKey: .group)
         if !me.isEmpty { try c.encode(me, forKey: .me) }
+        if !note.isEmpty { try c.encode(note, forKey: .note) }
     }
 
     /// Show a still for `s` seconds; a set time with "hold last frame" makes no sense, so that end becomes "to black".
@@ -589,6 +593,12 @@ enum CueInbox {
         var n = String(raw.unicodeScalars.filter { !bad.contains($0) }.map(Character.init))
         n = n.replacingOccurrences(of: "..", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         return String(n.prefix(40))
+    }
+
+    /// An editor's note for the director: control characters out (new lines kept), at most 500 characters.
+    static func note(_ s: String) -> String {
+        let kept = s.unicodeScalars.filter { $0 == "\n" || !CharacterSet.controlCharacters.contains($0) }
+        return String(String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
     }
 
     static func listName(editor: String) -> String { editor.isEmpty ? "Inbox" : "Inbox – \(editor)" }

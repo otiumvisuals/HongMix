@@ -338,10 +338,10 @@ final class VideoCueEngine: ObservableObject {
 
     /// Main thread: files (replay clips) at the end of the playlist `name`, made when there is none.
     /// The shown playlist stays shown; nothing plays by itself.
-    func addClips(_ paths: [String], toList name: String) {
+    func addClips(_ paths: [String], toList name: String, note: String = "") {
         guard !paths.isEmpty else { return }
         storeShown()
-        let (all, k) = VideoCueList.adding(paths.map { VideoCue(path: $0) }, toListNamed: name, in: lists)
+        let (all, k) = VideoCueList.adding(paths.map { var c = VideoCue(path: $0); c.note = note; return c }, toListNamed: name, in: lists)
         while listSelection.count < all.count { listSelection.append(0) }
         lists = all
         if k == shown { list = lists[k] }
