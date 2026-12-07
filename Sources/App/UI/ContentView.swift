@@ -41,17 +41,9 @@ enum AppLook {
     }
     static func syncTallyHeader(_ v: Bool) { if cachedTallyHeader != v { cachedTallyHeader = v } }
 
-    /// Compact look option: top bar on the window background (no band of its own), the hardware look's audio
-    /// strips at the clean look's sizes, transition tabs as one segmented row. Off by default (as before).
-    static let compactKey = "appLookCompact"
-    private static var cachedCompact: Bool?
-    static var compact: Bool {
-        if let c = cachedCompact { return c }
-        let v = UserDefaults.standard.bool(forKey: compactKey)
-        cachedCompact = v
-        return v
-    }
-    static func syncCompact(_ v: Bool) { if cachedCompact != v { cachedCompact = v } }
+    /// Compact look, always (no longer a setting): top bar on the window background (no band of its own), the
+    /// hardware look's audio strips at the clean look's sizes, transition tabs as one segmented row.
+    static let compact = true
 }
 
 enum AppSkin: String, CaseIterable, Identifiable {
