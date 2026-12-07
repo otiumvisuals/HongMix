@@ -365,6 +365,23 @@ do {
     check(!String(decoding: try! JSONEncoder().encode(VideoCue(path: "/b.mp4")), as: UTF8.self).contains("gainDB"), "no gain: not written")
 }
 
+// Preview listening: only on a set Headphones output on its first pair (AVPlayer can't pick channels 3/4),
+// never the Mac's default output (often the hall or the stream)
+do {
+    check(CueListen.device(enabled: true, uid: "phones", firstChannel: 0) == "phones", "listen: the Headphones device")
+    check(CueListen.device(enabled: true, uid: "", firstChannel: 0) == nil, "listen: no device set → not the default output")
+    check(CueListen.device(enabled: false, uid: "phones", firstChannel: 0) == nil, "listen: Headphones output off")
+    check(CueListen.device(enabled: true, uid: "iface", firstChannel: 2) == nil, "listen: headphones on channels 3/4 → no")
+}
+// Inbox free space: the floor holds with several uploads at once, a silly Content-Length can't overflow
+do {
+    let G: Int64 = 1_000_000_000
+    check(CueInbox.fits(size: 1_000_000, free: 10 * G, reserved: 0, floor: 5 * G), "fits: small file")
+    check(!CueInbox.fits(size: Int(4 * G), free: 10 * G, reserved: 2 * G, floor: 5 * G), "fits: uploads running count")
+    check(!CueInbox.fits(size: Int.max, free: 10 * G, reserved: 0, floor: 5 * G), "fits: Int.max doesn't overflow")
+    check(!CueInbox.fits(size: -1, free: 10 * G, reserved: 0, floor: 5 * G), "fits: negative size")
+}
+
 // Inbox speed limit: the upload never takes the network or the disk from the show
 do {
     check(CueInbox.limit(live: false) == 25_000_000 && CueInbox.limit(live: true) == 12_500_000, "25 MB/s, 12.5 MB/s while outputs run")

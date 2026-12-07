@@ -3,6 +3,14 @@ import CoreGraphics
 
 /// Video Cue (cue-list playback, VideoCue.swift): the parts without AppKit/engine, so tests/videocue can run them.
 
+/// Listening to the inspector's preview: only on the mixer's Headphones output, when it is on, has a device and
+/// uses its first pair (AVPlayer plays on channels 1/2). Never the Mac's default output: often the hall or stream.
+enum CueListen {
+    static func device(enabled: Bool, uid: String, firstChannel: Int) -> String? {
+        enabled && !uid.isEmpty && firstChannel == 0 ? uid : nil
+    }
+}
+
 /// One line of the cue list.
 struct VideoCue: Codable, Identifiable, Equatable {
     enum Kind: String, Codable { case video, still, audio }
@@ -599,6 +607,12 @@ enum CueInbox {
         var n = String(raw.unicodeScalars.filter { !bad.contains($0) }.map(Character.init))
         n = n.replacingOccurrences(of: "..", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         return String(n.prefix(40))
+    }
+
+    /// Room for an upload: the file plus the uploads already running must leave `floor` bytes free (no overflow
+    /// with a silly Content-Length).
+    static func fits(size: Int, free: Int64, reserved: Int64, floor: Int64) -> Bool {
+        size >= 0 && Int64(size) <= free - floor - reserved
     }
 
     /// An editor's note for the director: control characters out (new lines kept), at most 500 characters.

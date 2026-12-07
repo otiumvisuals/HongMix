@@ -35,6 +35,14 @@ enum VideoCueInbox {
         DispatchQueue.main.async { let v = outputsLive(); liveLock.lock(); live = v; liveLock.unlock() }
     }
     private static var isLive: Bool { liveLock.lock(); defer { liveLock.unlock() }; return live }
+    /// Bytes promised to uploads still running: several at once must not eat the free-space floor together.
+    private static var reserved: Int64 = 0
+    private static func claim(_ n: Int64, free: Int64) -> Bool {
+        liveLock.lock(); defer { liveLock.unlock() }
+        guard CueInbox.fits(size: Int(n), free: free, reserved: reserved, floor: Int64(Self.reserve)) else { return false }
+        reserved += n; return true
+    }
+    private static func release(_ n: Int64) { liveLock.lock(); reserved -= n; liveLock.unlock() }
 
     /// The page (GET /videocue/inbox).
     static func route(_ path: String, _ q: [String: String]) -> (String, String, String)? {
@@ -58,13 +66,16 @@ enum VideoCueInbox {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let free = (try? URL(fileURLWithPath: dir).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
             .volumeAvailableCapacityForImportantUsage ?? 0
-        guard Int64(size) + Int64(reserve) < free else { return reply("507 Insufficient Storage", "not enough free space on the HongMix Mac") }
+        guard claim(Int64(size), free: free) else { return reply("507 Insufficient Storage", "not enough free space on the HongMix Mac") }
         var file: InboxFile
         do { file = try InboxFile(path: CueInbox.freePath(name, in: dir), size: size) }
-        catch { return reply("500 Internal Server Error", "can't write the file") }
+        catch { release(Int64(size)); return reply("500 Internal Server Error", "can't write the file") }
+        var claimed = true
+        func unclaim() { if claimed { claimed = false; release(Int64(size)) } }
         AppLog.info("Video Cue inbox: \(editor.isEmpty ? "?" : editor) sends \(name) (\(size / 1_000_000) MB)")
 
         func done() {
+            unclaim()
             let path = file.path
             DispatchQueue.main.async { player.addClips([path], toList: CueInbox.listName(editor: editor), note: note) }
             AppLog.info("Video Cue inbox: \((path as NSString).lastPathComponent) arrived")
@@ -78,7 +89,7 @@ enum VideoCueInbox {
             do {
                 if !d.isEmpty, try file.write(d) { return done() }
             } catch {
-                file.cancel(); return reply("500 Internal Server Error", "can't write the file")
+                file.cancel(); unclaim(); return reply("500 Internal Server Error", "can't write the file")
             }
             // speed limit: not reading makes TCP slow the sender down, so the show keeps its network
             let now = CACurrentMediaTime()
@@ -91,7 +102,7 @@ enum VideoCueInbox {
             conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, isComplete, error in
                 if let data, !data.isEmpty { return next(data) }
                 if isComplete || error != nil {
-                    file.cancel()
+                    file.cancel(); unclaim()
                     AppLog.warn("Video Cue inbox: \(name) cut off at \(file.written / 1_000_000) of \(size / 1_000_000) MB")
                     conn.cancel()
                     return
