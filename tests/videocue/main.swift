@@ -351,6 +351,20 @@ do {
     check(!String(decoding: try! JSONEncoder().encode(VideoCue(path: "/b.mp4")), as: UTF8.self).contains("note"), "no note: not written")
 }
 
+// Per-cue gain: dB → level, kept in range, saved only when set
+do {
+    var c = VideoCue(path: "/a.mp4")
+    check(c.gain == 1, "no gain: level 1")
+    c.gainDB = 6
+    check(abs(c.gain - 1.9953) < 0.001, "+6 dB ≈ ×2")
+    c.gainDB = 40
+    check(abs(c.gain - Float(pow(10, 18.0 / 20))) < 0.001, "at most +18 dB")
+    c.gainDB = 6
+    let back = try! JSONDecoder().decode(VideoCue.self, from: JSONEncoder().encode(c))
+    check(back.gainDB == 6, "gain saved with the cue")
+    check(!String(decoding: try! JSONEncoder().encode(VideoCue(path: "/b.mp4")), as: UTF8.self).contains("gainDB"), "no gain: not written")
+}
+
 // Inbox speed limit: the upload never takes the network or the disk from the show
 do {
     check(CueInbox.limit(live: false) == 25_000_000 && CueInbox.limit(live: true) == 12_500_000, "25 MB/s, 12.5 MB/s while outputs run")
