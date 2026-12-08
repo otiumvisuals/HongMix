@@ -1385,7 +1385,6 @@
  "확대": "Zoom",
  "상하 이동": "Pan up/down",
  "시간": "Time",
- "배경 입력": "Background input",
  "다음 장면 (→)": "Next scene (→)",
  "좌우 이동": "Pan left/right",
  "위로": "Move up",
@@ -1507,7 +1506,6 @@
  "새로 나타나거나 사라지는 상자의 움직임": "How boxes that appear or disappear move",
  "안전 영역": "Safe area",
  "이 장면에서 보이기": "Show in this scene",
- "이 장면에서만 다른 입력": "Other input in this scene only",
  "상자 입력 그대로": "The box's own input",
  "채우기 (잘라서)": "Fill (crop)",
  "맞추기 (전체)": "Fit (whole picture)",
@@ -3012,5 +3010,11 @@
  "두 번째 스트림": "Second stream",
  "해상도": "Resolution",
  "UDP 포트 %@ 를 이 맥으로 포워딩하세요. 상대 스튜디오: '직접 · 상대에 접속', 이 스튜디오의 주소, 포트 %@.": "Forward UDP ports %@ to this Mac. Other studio: 'Direct · call the other studio', this studio's address, port %@.",
- "상대 스튜디오: '직접 · 이 스튜디오가 대기', 포트 %@ (UDP %@ 개방).": "Other studio: 'Direct · this studio listens', port %@ (UDP %@ open)."
+ "상대 스튜디오: '직접 · 이 스튜디오가 대기', 포트 %@ (UDP %@ 개방).": "Other studio: 'Direct · this studio listens', port %@ (UDP %@ open).",
+ "동작": "Behaviour",
+ "캔버스에서 상자를 끌어 옮기고 모서리로 크기를 바꿀 수도 있습니다": "You can also drag a box on the canvas to move it, and drag its corner to resize it",
+ "세부 조정": "Fine-tune",
+ "그림": "Picture",
+ "이 장면에서만": "This scene only",
+ "전체 레이아웃": "Whole layout"
 }
