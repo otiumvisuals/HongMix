@@ -139,7 +139,7 @@ struct HongMixApp: App {
                 .environment(engine)
                 .preferredColorScheme(.dark)
         }
-        .defaultSize(width: 900, height: 640)
+        .defaultSize(width: 1120, height: 800)
         Window("Teleprompter", id: "prompter") {
             PrompterWindow()
                 .id(language + skin + look)
