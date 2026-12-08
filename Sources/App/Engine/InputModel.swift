@@ -555,7 +555,7 @@ struct InputConfig: Codable, Identifiable, Equatable {
     var collapsed: Bool = false
     /// Fully fold an input card to its title bar while leaving the switcher input available.
     var folded: Bool = false
-    /// Not listed among the input tiles (audio inputs: they live in the mixer; new ones start hidden)
+    /// Not listed among the input tiles (audio inputs: they live in the mixer; off by default)
     var hiddenInInputs: Bool = false
     /// Signal loss (live inputs): 0 keep last frame, 1 black, 2 colour bars "NO SIGNAL"
     var lossMode: Int = 2
