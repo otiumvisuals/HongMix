@@ -149,7 +149,7 @@ final class SwitcherEngine {
     private(set) var remoteOutputs: [OutputChannel] = []
     private var inputChildRevision = 0
     private var outputChildRevision = 0
-    private(set) var programID: UUID? { didSet { if programID != oldValue { programBefore = oldValue; programIDSubject.send(programID); videoCueOnAir(oldValue) } } }
+    private(set) var programID: UUID? { didSet { if programID != oldValue { programBefore = oldValue; programIDSubject.send(programID); videoCueOnAir(oldValue); HyperDeckEngine.shared.programChanged(from: oldValue, to: programID) } } }
     /// Video Cue: start the next cue when its input goes on air / ready the next one when it leaves (per cue).
     private func videoCueOnAir(_ old: UUID?) {
         // per player: a cut from one player's input to another's is one leaving and the other going on air
