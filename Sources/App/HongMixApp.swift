@@ -133,6 +133,13 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 520, height: 640)
+        Window("Videohub", id: "videohub") {
+            VideohubWindow()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1100, height: 700)
         Window("Data Sources", id: "datasources") {
             DataSourcesSheet(manager: engine.dataSources)
                 .id(language + skin + look)
@@ -331,6 +338,7 @@ enum AfterLaunch {
         if UserDefaults.standard.bool(forKey: FullscreenOutput.showingKey) { FullscreenOutput.shared.show(engine: engine) }
         DisplayMap.shared.start(engine: engine)
         OutputWindows.shared.start(engine: engine)
+        VideohubEngine.shared.start()
         FocusGuard.shared.launch {
             if SystemCheck.showAtLaunch { StartupCheckWindow.show(engine: engine) }
         }
@@ -599,6 +607,7 @@ struct ToolsCommands: Commands {
 private struct ToolsMenuItems: View {
     @Environment(\.openWindow) private var openWindow
     @AppStorage(GuestCallEngine.enabledKey) private var remoteGuests = false
+    @AppStorage(VideohubEngine.enabledKey) private var videohub = false
     var body: some View {
         Button("ToolViewer") { openWindow(id: "toolviewer") }
             .keyboardShortcut("t", modifiers: [.command, .shift])
@@ -617,6 +626,7 @@ private struct ToolsMenuItems: View {
         Button("Talent Cue") { openWindow(id: "talentcue") }
         Button("Teleprompter") { openWindow(id: "prompter") }
         Button("Remote Studio") { openWindow(id: "remotestudio") }
+        if videohub { Button("Videohub") { openWindow(id: "videohub") } }
         Button("Video Cue") { openWindow(id: "videocue") }
         Button("MultiLayouts") { openWindow(id: "multilayouts") }
         Divider()
