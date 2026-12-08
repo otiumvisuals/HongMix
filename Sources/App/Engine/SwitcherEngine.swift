@@ -2504,7 +2504,8 @@ final class SwitcherEngine {
         for p in VideoCueEngine.players {   // also with no output: the decks never back up
             p.pumpAudio(into: cueIns.filter { $0.player === p }.map { (output: $0.id, ring: $0.audio) }, frames: frames)
         }
-        let n = audioMixer.mix(inputs: ins, weights: weights, me2: me2Audio, frames: frames, isoIDs: Set(isos.keys).union(replayAudioIDs))
+        let n = audioMixer.mix(inputs: ins, weights: weights, me2: me2Audio, frames: frames, isoIDs: Set(isos.keys).union(replayAudioIDs),
+                                minusIDs: Set(liveOuts.compactMap { $0.routing.minus }))
         tickMarks.append(("audio", CACurrentMediaTime()))
         captions.feed(UnsafePointer(audioMixer.bus(captions.feedBus)), frames: n)
         // Instant replay: record the selected cameras (program format) + master audio, feed live angles
@@ -2535,7 +2536,9 @@ final class SwitcherEngine {
             if let f = r.source.flatMap({ frame(for: $0) }) ?? busFrames[r.bus] ?? program {
                 push(frame: f, to: o, fmt: fmt, tick: tick)
             }
-            if r.extra.isEmpty {
+            if let id = r.minus, let p = audioMixer.minus(id) {
+                o.pushAudio(UnsafePointer(p), frames: n)
+            } else if r.extra.isEmpty {
                 o.pushAudio(UnsafePointer(audioMixer.bus(r.audioBus)), frames: n)
             } else {
                 o.pushAudio(UnsafePointer(audioMixer.bus(r.audioBus)),
