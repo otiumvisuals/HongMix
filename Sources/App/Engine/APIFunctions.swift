@@ -154,6 +154,9 @@ enum APIProcessor {
         if fn.hasPrefix("multilayout") { return MultiLayoutInput.api(fn, value, input, e) }
         if fn.hasPrefix("guestcall") { return GuestCallEngine.shared.api(fn, value) }   // refused with the option off
         if fn.hasPrefix("toolviewer") { return ToolViewerAPI.api(fn, value) }
+        if fn.hasPrefix("script") { return ScriptManager.shared.api(fn, value, e) }
+        if fn.hasPrefix("prompter") { return PrompterEngine.shared.api(fn, value) }
+        if fn.hasPrefix("remotestudio") { return e.remoteStudioAPI(fn, value) }
         // --- ME 2 (Mix=1), Master Overlays, Master FTB
         let me = MixEffectsAPI.perform(fn, q, input: input, durationMs: durationMs, e)
         if me.handled { return me.error }

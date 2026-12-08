@@ -133,6 +133,13 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 520, height: 640)
+        Window("Scripts", id: "scripts") {
+            ScriptsWindow()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 860, height: 560)
         Window("Remote Studio", id: "remotestudio") {
             RemoteLinkWindow()
                 .id(language + skin + look)
@@ -590,6 +597,7 @@ private struct ToolsMenuItems: View {
             .keyboardShortcut("t", modifiers: [.command, .shift])
         Divider()
         Button("Rundown") { openWindow(id: "rundown") }
+        Button("Scripts") { openWindow(id: "scripts") }
         Button("Audio Mixer") { openWindow(id: "audiomixer") }
         Button("Replay") { openWindow(id: "replay") }
         Button("Scopes") { openWindow(id: "scopes") }
