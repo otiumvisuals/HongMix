@@ -2533,7 +2533,7 @@ final class SwitcherEngine {
             let r = o.routing
             if let id = r.minus { minusScratch[id] = r.minus2 ?? id }
         }
-        let n = audioMixer.mix(inputs: ins, weights: weights, frames: frames, isoIDs: Set(isos.keys).union(replayAudioIDs),
+        let n = audioMixer.mix(inputs: ins, weights: weights, me2: me2Audio, frames: frames, isoIDs: Set(isos.keys).union(replayAudioIDs),
                                 minus: minusScratch)
         tickMarks.append(("audio", CACurrentMediaTime()))
         captions.feed(UnsafePointer(audioMixer.bus(captions.feedBus)), frames: n)

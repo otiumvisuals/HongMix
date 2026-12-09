@@ -133,6 +133,13 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1120, height: 800)
+        Window("ME 2", id: "me2") {
+            ME2Window()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1280, height: 820)
         Window("Videohub", id: "videohub") {
             VideohubWindow()
                 .id(language + skin + look)
@@ -204,13 +211,6 @@ struct HongMixApp: App {
         }
         .defaultSize(width: 1920, height: 1080)
         .commandsRemoved()       // only in Window › Tools (option, off by default): the Window menu stays as it was
-        Window("ME 2", id: "me2") {
-            ME2Window()
-                .id(language + skin + look)
-                .environment(engine)
-                .preferredColorScheme(.dark)
-        }
-        .defaultSize(width: 1280, height: 820)
         Window("Remote Guests", id: "videocall") {
             GuestCallWindow()
                 .id(language + skin + look)
@@ -324,7 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Quit from the menu / Dock / logout: Backstage stops too. Stopped from outside (Force Quit, a signal):
         // Backstage keeps the Talent screen up and starts HongMix again.
         if !ProjectIO.terminatingFromSignal { BackstageLink.stop() }
-        AppLog.info("HongMix quits")
+        ProjectIO.markCleanQuit()
         PTZManager.shared.stopAll()
         guard let engine = engine else { return }
         ProjectIO.autosave(engine)
@@ -594,54 +594,29 @@ enum WindowCloser {
     }
 }
 
-/// PR #28 as an option (Settings › General, off by default): a Tools menu next to Window with the tool windows and
-/// the ToolViewer; off, the menus are exactly as before (the tool windows stay in the Window menu either way).
-enum ToolsMenu {
-    static let key = "toolsMenu"
-}
-
-struct ToolsCommands: Commands {
-    @AppStorage(ToolsMenu.key) private var on = false
+/// View › Modules, only with the modules layout on (Settings › General).
+struct ModuleCommands: Commands {
+    let engine: SwitcherEngine
+    @AppStorage(ModulesLayout.key) private var on = false
 
     var body: some Commands {
-        // its own menu next to Window (only with the option on)
-        if on {
-            CommandMenu("Tools") { ToolsMenuItems() }
+        CommandGroup(after: .sidebar) {
+            if on { Menu(L("모듈")) { ModuleMenuItems(engine: engine) } }
         }
     }
 }
 
-/// Window › Tools: the tool windows (also on the buttons below the switcher).
-private struct ToolsMenuItems: View {
-    @Environment(\.openWindow) private var openWindow
-    @AppStorage(GuestCallEngine.enabledKey) private var remoteGuests = false
-    @AppStorage(VideohubEngine.enabledKey) private var videohub = false
-    @AppStorage(HyperDeckEngine.enabledKey) private var hyperdeck = false
-    var body: some View {
-        Button("ToolViewer") { openWindow(id: "toolviewer") }
-            .keyboardShortcut("t", modifiers: [.command, .shift])
-        Divider()
-        Button("Rundown") { openWindow(id: "rundown") }
-        Button("Scripts") { openWindow(id: "scripts") }
-        Button("Data Sources") { openWindow(id: "datasources") }
-        Button("Audio Mixer") { openWindow(id: "audiomixer") }
-        Button("Replay") { openWindow(id: "replay") }
-        Button("Scopes") { openWindow(id: "scopes") }
-        Button("PTZ") { openWindow(id: "ptz") }
-        Button("MultiView") { openWindow(id: "multiview") }
-        Button("ME 2") { openWindow(id: "me2") }
-        Divider()
-        if remoteGuests { Button("Remote Guests") { openWindow(id: "videocall") } }
-        Button("Talent Cue") { openWindow(id: "talentcue") }
-        Button("Teleprompter") { openWindow(id: "prompter") }
-        Button("Remote Studio") { openWindow(id: "remotestudio") }
-        if videohub { Button("Videohub") { openWindow(id: "videohub") } }
-        if hyperdeck { Button("HyperDeck") { openWindow(id: "hyperdeck") } }
-        Button("Video Cue") { openWindow(id: "videocue") }
-        Button("MultiLayouts") { openWindow(id: "multilayouts") }
-        Divider()
-        Button(L("통계 및 모니터링")) { openWindow(id: "statistics") }
-    }
+/// PR #47 as an option: one click acts in a control window that isn't in front (off = the click only brings it forward).
+enum FirstClick {
+    static let key = "firstClickActs"
+    static var acts: Bool { UserDefaults.standard.bool(forKey: key) }
+}
+
+/// PR #59 as an option (Settings › General › Mistake guard), ON by default (operator's decision): ⌘N / Open
+/// while an output runs asks first, because it stops every output.
+enum ReplaceGuard {
+    static let key = "confirmReplaceWhileLive"
+    static var asks: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 }
 
 /// Window › Zoom In / Out: scales the main window's controls for big or small screens. Only the window
@@ -753,14 +728,19 @@ struct InterfaceZoomCommands: Commands {
     }
 }
 
-/// View › Modules, only with the modules layout on (Settings › General).
-struct ModuleCommands: Commands {
-    let engine: SwitcherEngine
-    @AppStorage(ModulesLayout.key) private var on = false
+/// PR #28 as an option (Settings › General, off by default): a Tools menu next to Window with the tool windows and
+/// the ToolViewer; off, the menus are exactly as before (the tool windows stay in the Window menu either way).
+enum ToolsMenu {
+    static let key = "toolsMenu"
+}
+
+struct ToolsCommands: Commands {
+    @AppStorage(ToolsMenu.key) private var on = false
 
     var body: some Commands {
-        CommandGroup(after: .sidebar) {
-            if on { Menu(L("모듈")) { ModuleMenuItems(engine: engine) } }
+        // its own menu next to Window (only with the option on)
+        if on {
+            CommandMenu("Tools") { ToolsMenuItems() }
         }
     }
 }
@@ -785,6 +765,7 @@ private struct ToolsMenuItems: View {
         Divider()
         if remoteGuests { Button("Remote Guests") { openWindow(id: "videocall") } }
         Button("Talent Cue") { openWindow(id: "talentcue") }
+        Button("ME 2") { openWindow(id: "me2") }
         Button("Remote Studio") { openWindow(id: "remotestudio") }
         Button("Teleprompter") { openWindow(id: "prompter") }
         if videohub { Button("Videohub") { openWindow(id: "videohub") } }

@@ -388,7 +388,7 @@ final class AudioMixer: ObservableObject {
     /// Returns the number of frames produced; read buses with `bus(_:)` and ISO feeds with `iso(_:)`.
     /// `minus`: key = mix-minus id (its main excluded input), value = a second input excluded too (or the key itself).
     @discardableResult
-    func mix(inputs: [InputSource], weights: [UUID: Float], frames requested: Int, isoIDs: Set<UUID>, minus: [UUID: UUID] = [:]) -> Int {
+    func mix(inputs: [InputSource], weights: [UUID: Float], me2: (bus: Int, weights: [UUID: Float])? = nil, frames requested: Int, isoIDs: Set<UUID>, minus: [UUID: UUID] = [:]) -> Int {
         let n = min(requested, maxFrames)
         diagDSP = 0
         let tm0 = CACurrentMediaTime()

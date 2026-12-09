@@ -139,8 +139,6 @@ struct CallGuest: Equatable {
     var confirmRejoin = false
     /// For `confirmRejoin`: the stream ID that guest had, so that guest coming back themselves gets the place back.
     var claimedFrom: String? = nil
-    /// VDO.Ninja sub-groups the director page reports for this guest (`GuestCall.stageGroup` / `greenGroup`).
-    var groups: [String] = []
     /// The director page's report had a `group` list for this guest. Missing (VDO.Ninja changed): grouping can't be
     /// confirmed, so it is switched off for the session instead of toggling blind.
     var groupsReported = false
