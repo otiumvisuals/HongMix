@@ -68,7 +68,7 @@ struct VideoCue: Codable, Identifiable, Equatable {
 
     private enum K: String, CodingKey { case id, path, name, kind, inPoint, outPoint, fadeIn, fadeOut, endAction, stillSeconds,
                                         fit, zoom, panX, panY, cropL, cropT, cropR, cropB, hiddenOn,
-                                        goOnAir, nextOnLeave, offAction, group, me, note, gainDB }
+                                        goOnAir, nextOnLeave, offAction, group, note, gainDB }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
@@ -95,7 +95,6 @@ struct VideoCue: Codable, Identifiable, Equatable {
         offAction = (try? c.decode(OffAction.self, forKey: .offAction))
             ?? (((try? c.decode(Bool.self, forKey: .nextOnLeave)) ?? false) ? .stop : .nothing)
         group = try? c.decode(UUID.self, forKey: .group)
-        me = (try? c.decode(String.self, forKey: .me)) ?? ""
         note = (try? c.decode(String.self, forKey: .note)) ?? ""
         gainDB = (try? c.decode(Double.self, forKey: .gainDB)) ?? 0
     }
@@ -112,7 +111,6 @@ struct VideoCue: Codable, Identifiable, Equatable {
         try c.encode(nextOnLeave, forKey: .nextOnLeave)     // older builds read this
         try c.encode(offAction, forKey: .offAction)
         try c.encodeIfPresent(group, forKey: .group)
-        if !me.isEmpty { try c.encode(me, forKey: .me) }
         if !note.isEmpty { try c.encode(note, forKey: .note) }
         if gainDB != 0 { try c.encode(gainDB, forKey: .gainDB) }
     }
@@ -260,7 +258,9 @@ struct CueMachine {
         var out = disarm(keeping: cues.indices.contains(selected) ? cues[selected] : nil)
         if let d = armed {          // the readied cue: already loaded and shown, it only has to play
             armed = nil; live = d; deckSource[d] = (listToken, cues, playThrough); selected += 1
-            return [.play(deck: d)]
+            // …with its fade-in, as an unreadied GO (readying showed it at full level)
+            guard let f = deckCue[d]?.fadeIn, f > 0 else { return [.play(deck: d)] }
+            return [.fade(deck: d, to: 0, seconds: 0), .play(deck: d), .fade(deck: d, to: 1, seconds: f)]
         }
         guard cues.indices.contains(selected) else { return out }
         out += start(cues[selected], source: (listToken, cues, playThrough))
@@ -544,7 +544,7 @@ extension VideoCueList {
         return out
     }
 
-    enum PackageError: Error { case holdsMedia }
+    enum PackageError: Error { case holdsMedia, notPackage }
 
     /// This playlist as a package in `folder` (made here): `<name>.hmcues` + a Media folder with a copy
     /// of each file, so it can be sent on and loaded on another Mac. Returns how many media files were missing.
@@ -552,8 +552,18 @@ extension VideoCueList {
         let fm = FileManager.default
         let inside = folder.standardizedFileURL.path + "/"
         if cues.contains(where: { URL(fileURLWithPath: $0.path).standardizedFileURL.path.hasPrefix(inside) }) { throw PackageError.holdsMedia }
-        // the save panel already asked before replacing: the old folder goes to the Trash
-        if fm.fileExists(atPath: folder.path) { try fm.trashItem(at: folder, resultingItemURL: nil) }
+        // the save panel already asked before replacing: the old folder goes to the Trash, but only an older
+        // package (an .hmcues inside) or an empty folder: "replace" on a folder of other work must not bin it
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: folder.path, isDirectory: &isDir) {
+            if isDir.boolValue {
+                let inner = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+                if !inner.isEmpty && !inner.contains(where: { $0.pathExtension.lowercased() == Self.fileExtension }) {
+                    throw PackageError.notPackage
+                }
+            }
+            try fm.trashItem(at: folder, resultingItemURL: nil)
+        }
         let media = folder.appendingPathComponent("Media")
         try fm.createDirectory(at: media, withIntermediateDirectories: true)
         let names = packageNames()

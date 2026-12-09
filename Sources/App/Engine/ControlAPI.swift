@@ -74,7 +74,8 @@ enum APIAccess {
     /// Paths that check their own link key, plus the view-only tally.
     static func isLinkPath(_ p: String) -> Bool {
         WebRemote.publicPaths.contains(p) || TalentRemote.isTalentPath(p) || VideoCueRemote.isPath(p) || AudioMixerRemote.isPath(p)
-            || VideoCueInbox.isPath(p) || PrompterRemote.isPath(p)
+            || VideoCueInbox.isPath(p)
+            || PrompterRemote.isPath(p)
     }
 
     /// true = this connection may talk to the API.
@@ -244,7 +245,7 @@ final class HTTPAPIServer {
                 return
             }
             DispatchQueue.main.async {
-                let (status, contentType, bodyData) = self.routeData(target, local: local)
+                let (status, contentType, bodyData) = self.routeData(target, local: local, peer: peer)
                 self.reply(conn, status, contentType, bodyData, extra: cors)
             }
         }
@@ -273,7 +274,8 @@ final class HTTPAPIServer {
         let pw = APIAccess.password
         // the tally is view-only: no password · Talent Cue paths check their own link key (TalentRemote)
         if !pw.isEmpty && !WebRemote.publicPaths.contains(path) && !TalentRemote.isTalentPath(path) && !VideoCueRemote.isPath(path) && !AudioMixerRemote.isPath(path)
-            && !VideoCueInbox.isPath(path) && !PrompterRemote.isPath(path) {
+            && !VideoCueInbox.isPath(path)
+            && !PrompterRemote.isPath(path) {
             if !(APIRules.basicPassword(h["authorization"]).map { TalentAccess.keyMatches($0, token: pw) } ?? false) { return ("401 Unauthorized", "password required", "WWW-Authenticate: Basic realm=\"HongMix\"\r\n") }
         }
         return nil
@@ -292,8 +294,8 @@ final class HTTPAPIServer {
 
     private let ciContext = CIContext(options: [.cacheIntermediates: false])
 
-    private func routeData(_ target: String, local: Bool) -> (String, String, Data) {
-        let (st, ct, body) = route(target, local: local)
+    private func routeData(_ target: String, local: Bool, peer: String) -> (String, String, Data) {
+        let (st, ct, body) = route(target, local: local, peer: peer)
         return (st, ct, Data(body.utf8))
     }
 
@@ -313,7 +315,7 @@ final class HTTPAPIServer {
         target.firstIndex(of: "?").map { String(target[target.index(after: $0)...]) } ?? ""
     }
 
-    private func route(_ target: String, local: Bool) -> (String, String, String) {
+    private func route(_ target: String, local: Bool, peer: String) -> (String, String, String) {
         let pathPart = target.split(separator: "?", maxSplits: 1).first.map(String.init) ?? "/"
         let queryPart = HTTPAPIServer.queryPart(target)
         let path = pathPart.lowercased()
@@ -321,7 +323,7 @@ final class HTTPAPIServer {
         if let r = TalentRemote.route(path, q) { return r }     // also served by Backstage, which has no engine
         if let r = VideoCueRemote.route(path, q) { return r }   // Video Cue remote link (its own key)
         if let r = VideoCueInbox.route(path, q) { return r }    // Video Cue inbox link for editors (its own key)
-        if let r = PrompterRemote.route(path, q) { return r }   // teleprompter views (own key) and control (PIN)
+        if let r = PrompterRemote.route(path, q, client: peer) { return r }   // teleprompter views (own key) and control (PIN)
         guard let engine = engine else { return ("500 Internal Server Error", "text/plain", "engine unavailable") }
         if let r = AudioMixerRemote.route(path, q, engine) { return r }   // Audio Mixer link (its own key)
         if path == "/" || path == "/index.html" {

@@ -416,6 +416,8 @@ final class SwitcherEngine {
     @ObservationIgnored private var running = false
     @ObservationIgnored private var renderFormat: VideoFormat
     @ObservationIgnored private var audioAccumulator: Int = 0
+    /// Mix-minus requests for this tick (render thread), reused so a running Remote Studio link allocates nothing per tick.
+    @ObservationIgnored private var minusScratch: [UUID: UUID] = [:]
     @ObservationIgnored private var statsTimer: Timer?
     @ObservationIgnored private var mediaTimer: Timer?
     private let childChangeSubject = PassthroughSubject<UUID, Never>()
@@ -460,8 +462,6 @@ final class SwitcherEngine {
         GuestCallEngine.shared.engine = self
         VideoCueEngine.inputs = { [weak self] in self?.inputs.compactMap { $0 as? VideoCueInput } ?? [] }
         VideoCueInbox.outputsLive = { [weak self] in self?.outputs.contains { $0.running } ?? false }
-        VideoCueEngine.cueStarted = { [weak self] p, cue in self?.videoCueStarted(cue, player: p) }
-        VideoCueEngine.cueEnded = { [weak self] p, cue, next in self?.videoCueEnded(cue, next: next, player: p) }
     }
 
     private func watch(_ id: UUID, _ publisher: ObservableObjectPublisher, output: Bool = false) {
@@ -700,6 +700,12 @@ final class SwitcherEngine {
         watch(fresh.id, fresh.objectWillChange)
         syncRenderLists()
         fresh.start()
+        // the input on Program now shows another Video Cue player (same id, so programID's didSet won't see it):
+        // the old player leaves the air, the new one goes on
+        if input.id == programID {
+            let was = (input as? VideoCueInput)?.player, now = (fresh as? VideoCueInput)?.player
+            if was !== now { was?.programChanged(onAir: false); now?.programChanged(onAir: true) }
+        }
     }
 
     func moveInput(from: Int, to: Int) {
@@ -805,8 +811,8 @@ final class SwitcherEngine {
         return out
     }
 
-    /// Live directly, or visible inside a layer of something that is live.
-    private func isOnAir(_ id: UUID) -> Bool {
+    /// Live directly, or visible inside a layer of something that is live. (Internal: Video Cue's click-to-ready asks.)
+    func isOnAir(_ id: UUID) -> Bool {
         if isLive(id) { return true }
         let roots = airRoots
         return roots.contains { r in layerSources(of: r).contains { $0.id == id } }
@@ -948,6 +954,7 @@ final class SwitcherEngine {
         fireTriggers(i, overlay ? .overlayIn : .transitionIn)
         startTransportIfAuto(i)
         if let t = i as? TitleInput { t.setOffAir(false) }   // full rate before the first on-air frame
+        if !overlay, HyperDeckEngine.enabled { HyperDeckEngine.shared.goingLive(i.id) }   // linked deck rolls during the mix
         // [MultiLayout] on Program: animate in from what was there (a transition calls this before the swap)
         if !overlay, let ml = i as? MultiLayoutInput {
             ml.enterAir(from: programID == i.id ? programBefore : programID, seconds: layoutAutoSeconds)
@@ -2521,8 +2528,13 @@ final class SwitcherEngine {
         for p in VideoCueEngine.players {   // also with no output: the decks never back up
             p.pumpAudio(into: cueIns.filter { $0.player === p }.map { (output: $0.id, ring: $0.audio) }, frames: frames)
         }
-        let n = audioMixer.mix(inputs: ins, weights: weights, me2: me2Audio, frames: frames, isoIDs: Set(isos.keys).union(replayAudioIDs),
-                                minusIDs: Set(liveOuts.compactMap { $0.routing.minus }))
+        minusScratch.removeAll(keepingCapacity: true)
+        for o in liveOuts {
+            let r = o.routing
+            if let id = r.minus { minusScratch[id] = r.minus2 ?? id }
+        }
+        let n = audioMixer.mix(inputs: ins, weights: weights, frames: frames, isoIDs: Set(isos.keys).union(replayAudioIDs),
+                                minus: minusScratch)
         tickMarks.append(("audio", CACurrentMediaTime()))
         captions.feed(UnsafePointer(audioMixer.bus(captions.feedBus)), frames: n)
         // Instant replay: record the selected cameras (program format) + master audio, feed live angles
@@ -2685,7 +2697,7 @@ final class SwitcherEngine {
             dropTimes.removeAll { $0.t < Date().addingTimeInterval(-600) }
         }
         droppedTicks = dropped
-        for o in outputs { o.refreshStats() }
+        for o in outputs + remoteOutputs { o.refreshStats() }   // Remote Studio's SEND bitrate too
         recordingSafety.update(self)   // [Recording safety hook]
         // 2-minute health history for the Statistics graphs
         var rtt = 0.0, loss = 0.0
@@ -2834,7 +2846,15 @@ final class SwitcherEngine {
         stingerActive = nil
         DispatchQueue.global(qos: .userInitiated).async { old.forEach { $0.stop() } }
         AUHost.shared.projectWillLoad()     // [Audio Units] the file's plugin settings, not the last session's
-        _ = setFormat(VideoFormat.preset(id: project.formatID))
+        // Remote Studio outputs survive a project load; a running one would block the format change,
+        // so stop them around it and send again in the new format.
+        let newFormat = VideoFormat.preset(id: project.formatID)
+        let resend = newFormat == format ? [OutputChannel]() : remoteOutputs.filter { $0.running }
+        resend.forEach { stopOutput($0) }
+        _ = setFormat(newFormat)
+        if resend.map({ startOutput($0) }).contains(where: { $0 != nil }) {   // start every one, then report
+            lastMessage = L("원격 스튜디오 송출을 다시 시작하지 못했습니다. 원격 스튜디오 창에서 다시 연결하세요")
+        }
         if let t = project.transitions, t.count == 4 { transitionSlots = t }
         if let b = project.busSettings, b.count == AudioMixer.busCount { busSettings = b }
         ducking = project.ducking ?? DuckSettings()

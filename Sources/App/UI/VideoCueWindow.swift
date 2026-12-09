@@ -76,6 +76,8 @@ struct VideoCuePlayerWindow: View {
     @ViewState private var dropAtEnd = false
     /// Measured height of a cue row (the drop delegate's upper / lower half); a row is ~48 pt, not 34.
     @ViewState private var rowHeight: CGFloat = 48
+    @AppStorage(VideoCueInbox.enabledKey) private var inboxOn = false
+    @AppStorage(VideoCueEngine.clickReadiesKey) private var clickReadies = false
 
     /// This player's outputs (read through the engine so the window follows inputs being added / removed).
     private var outputs: [InputSource] { engine.inputs.filter { ($0 as? VideoCueInput)?.player === cue } }
@@ -89,7 +91,14 @@ struct VideoCuePlayerWindow: View {
                 keys
                 CueOutputsPanel(cue: cue)
                 CueRemoteLink(player: cue.number)
-                CueRemoteLink(player: cue.number, inbox: true)
+                Toggle(L("편집자 받은함 (브라우저로 파일 받기)"), isOn: $inboxOn).toggleStyle(.checkbox).font(.system(size: 11))
+                    .help(L("편집자가 브라우저로 파일을 보내면 이 맥에 저장되고 'Inbox – 이름' 목록 끝에 추가됩니다. 자동으로 송출되지는 않습니다."))
+                if inboxOn { CueRemoteLink(player: cue.number, inbox: true) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle(L("클릭하면 큐 준비"), isOn: $clickReadies).toggleStyle(.checkbox).font(.system(size: 11))
+                    Text(L("큐를 클릭하면 첫 프레임으로 준비하고 이 입력을 Preview에 올립니다. 송출 중이거나 전환 중에는 선택만 합니다."))
+                        .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer(minLength: 0)
                 // last thing in the column, away from GO
                 key("PANIC – BLACK SCREENS", fill: Theme.live, help: L("모두 즉시 검은 화면 · 무음")) { cue.panic() }
@@ -637,16 +646,6 @@ private struct CueInspector: View {
                             }
                             .help(L("Program에서 빠지면"))
                         }
-                        row(L("GO 하면")) {
-                            Picker("", selection: $c.me) {
-                                Text(L("전환하지 않음")).tag("")
-                                Text(L("Program에 (ME 1, 따라가는 ME 2도)")).tag(InputDestination.normal.rawValue)
-                                Text(L("ME 1에만 (홀)")).tag(InputDestination.me1Only.rawValue)
-                                Text(L("ME 2에만 (방송, 끝나면 ME 2는 다시 ME 1을 따라감)")).tag(InputDestination.me2Only.rawValue)
-                                Text(L("두 ME 모두")).tag(InputDestination.both.rawValue)
-                            }
-                            .help(L("GO 하면 Video Cue 입력을"))
-                        }
                     }
                     .controlSize(.small)
                     if playing {
@@ -1012,11 +1011,17 @@ private struct CueRemoteLink: View {
     var inbox = false
     @ViewState private var token = ""
     @ViewState private var remoteOn = APIAccess.enabled
+    /// This Mac's address, read in .onAppear / on a new link: getifaddrs (and a first token write) stay out of body.
+    @ViewState private var ip: String?
 
     private var key: String { token.isEmpty ? (inbox ? VideoCueInbox.token : VideoCueRemote.token) : token }
     private var link: String {
-        let host = APIAccess.mode == "local" ? "localhost" : (HTTPAPIServer.localIPAddress() ?? "localhost")
-        return "http://\(host):8088/videocue\(inbox ? "/inbox" : "")?key=\(key)" + (player > 1 ? "&p=\(player)" : "")
+        let host = APIAccess.mode == "local" ? "localhost" : (ip ?? "localhost")
+        return "http://\(host):8088/videocue\(inbox ? "/inbox" : "")?key=\(token)" + (player > 1 ? "&p=\(player)" : "")
+    }
+    private func refresh() {
+        if token.isEmpty { token = inbox ? VideoCueInbox.token : VideoCueRemote.token }
+        ip = HTTPAPIServer.localIPAddress()
     }
 
     var body: some View {
@@ -1038,11 +1043,12 @@ private struct CueRemoteLink: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(link, forType: .string)
                     }.cueKey()
-                    Button(L("새 링크")) { token = inbox ? VideoCueInbox.newToken() : VideoCueRemote.newToken() }.cueKey()
+                    Button(L("새 링크")) { token = inbox ? VideoCueInbox.newToken() : VideoCueRemote.newToken(); refresh() }.cueKey()
                         .help(L("새 링크를 만들면 예전 링크는 더 이상 작동하지 않습니다"))
                 }
             }
         }
+        .onAppear { refresh() }
     }
 }
 
@@ -1205,6 +1211,8 @@ extension CueListTabs {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 case .failure(VideoCueList.PackageError.holdsMedia):
                     let a = NSAlert(); a.messageText = L("이 폴더에 목록의 미디어가 있습니다. 다른 이름이나 위치를 고르세요."); a.runModal()
+                case .failure(VideoCueList.PackageError.notPackage):
+                    let a = NSAlert(); a.messageText = L("이 폴더에는 패키지가 아닌 파일이 있어 바꾸지 않았습니다. 다른 이름이나 위치를 고르세요."); a.runModal()
                 case .failure(let e): NSAlert(error: e).runModal()
                 }
             }

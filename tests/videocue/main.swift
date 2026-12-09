@@ -303,19 +303,6 @@ do {
     check(VideoCuePlayerFile.save([(empty, 0, true)])?.count == 1, "a player with an input but no cues is kept")
 }
 
-// Replay clips go to the end of the playlist "Replays", made when there is none
-do {
-    var show = VideoCueList(cues: [cue("A")]); show.name = "Show"; show.goOnAirDefault = true
-    var (all, k) = VideoCueList.adding([cue("R1")], toListNamed: "Replays", in: [show])
-    check(all.count == 2 && k == 1 && all[1].name == "Replays" && all[1].cues.map(\.displayName) == ["R1"], "first clip: a new Replays playlist")
-    check(all[0] == show, "the show's playlist is untouched")
-    (all, k) = VideoCueList.adding([cue("R2")], toListNamed: "replays", in: all)
-    check(all.count == 2 && k == 1 && all[1].cues.map(\.displayName) == ["R1", "R2"], "next clip: at the end of the same playlist (name in any case)")
-    var r = VideoCueList(); r.name = "Replays"; r.goOnAirDefault = true; r.offActionDefault = .stop
-    (all, _) = VideoCueList.adding([cue("R3")], toListNamed: "Replays", in: [r])
-    check(all[0].cues[0].goOnAir && all[0].cues[0].offAction == .stop, "a clip takes the playlist's switch settings")
-}
-
 // Editors' uploads: safe names, only media, never overwriting, one inbox playlist per editor
 do {
     check(CueInbox.fileName("../../etc/clip.MP4") == "clip.MP4", "a path in the name: only its last part")
@@ -351,6 +338,15 @@ do {
     check(!String(decoding: try! JSONEncoder().encode(VideoCue(path: "/b.mp4")), as: UTF8.self).contains("note"), "no note: not written")
 }
 
+// Inbox free space: the floor holds with several uploads at once, a silly Content-Length can't overflow
+do {
+    let G: Int64 = 1_000_000_000
+    check(CueInbox.fits(size: 1_000_000, free: 10 * G, reserved: 0, floor: 5 * G), "fits: small file")
+    check(!CueInbox.fits(size: Int(4 * G), free: 10 * G, reserved: 2 * G, floor: 5 * G), "fits: uploads running count")
+    check(!CueInbox.fits(size: Int.max, free: 10 * G, reserved: 0, floor: 5 * G), "fits: Int.max doesn't overflow")
+    check(!CueInbox.fits(size: -1, free: 10 * G, reserved: 0, floor: 5 * G), "fits: negative size")
+}
+
 // Per-cue gain: dB → level, kept in range, saved only when set
 do {
     var c = VideoCue(path: "/a.mp4")
@@ -373,14 +369,6 @@ do {
     check(CueListen.device(enabled: false, uid: "phones", firstChannel: 0) == nil, "listen: Headphones output off")
     check(CueListen.device(enabled: true, uid: "iface", firstChannel: 2) == nil, "listen: headphones on channels 3/4 → no")
 }
-// Inbox free space: the floor holds with several uploads at once, a silly Content-Length can't overflow
-do {
-    let G: Int64 = 1_000_000_000
-    check(CueInbox.fits(size: 1_000_000, free: 10 * G, reserved: 0, floor: 5 * G), "fits: small file")
-    check(!CueInbox.fits(size: Int(4 * G), free: 10 * G, reserved: 2 * G, floor: 5 * G), "fits: uploads running count")
-    check(!CueInbox.fits(size: Int.max, free: 10 * G, reserved: 0, floor: 5 * G), "fits: Int.max doesn't overflow")
-    check(!CueInbox.fits(size: -1, free: 10 * G, reserved: 0, floor: 5 * G), "fits: negative size")
-}
 
 // Inbox speed limit: the upload never takes the network or the disk from the show
 do {
@@ -388,6 +376,19 @@ do {
     check(CueInbox.wait(bytes: 25_000_000, elapsed: 1, limit: 25_000_000) == 0, "on pace: no wait")
     check(abs(CueInbox.wait(bytes: 50_000_000, elapsed: 1, limit: 25_000_000) - 1) < 0.001, "twice too fast after 1 s: wait 1 s")
     check(CueInbox.wait(bytes: 1_000, elapsed: 0, limit: 25_000_000) < 0.001, "the start is never held up")
+}
+
+// Replay clips go to the end of the playlist "Replays", made when there is none
+do {
+    var show = VideoCueList(cues: [cue("A")]); show.name = "Show"; show.goOnAirDefault = true
+    var (all, k) = VideoCueList.adding([cue("R1")], toListNamed: "Replays", in: [show])
+    check(all.count == 2 && k == 1 && all[1].name == "Replays" && all[1].cues.map(\.displayName) == ["R1"], "first clip: a new Replays playlist")
+    check(all[0] == show, "the show's playlist is untouched")
+    (all, k) = VideoCueList.adding([cue("R2")], toListNamed: "replays", in: all)
+    check(all.count == 2 && k == 1 && all[1].cues.map(\.displayName) == ["R1", "R2"], "next clip: at the end of the same playlist (name in any case)")
+    var r = VideoCueList(); r.name = "Replays"; r.goOnAirDefault = true; r.offActionDefault = .stop
+    (all, _) = VideoCueList.adding([cue("R3")], toListNamed: "Replays", in: [r])
+    check(all[0].cues[0].goOnAir && all[0].cues[0].offAction == .stop, "a clip takes the playlist's switch settings")
 }
 
 // Dropping on the lower half of a cue: after it, in its group
@@ -488,12 +489,16 @@ do {
     c = r.arm()
     check(c == [.stop(deck: 0), .load(deck: 0, cue: r.cues[0]), .fade(deck: 0, to: 1, seconds: 0)], "another cue: the readied one is replaced (\(c))")
     c = r.go()
-    check(c == [.play(deck: 0)] && r.live == 0 && r.armed == nil && r.selected == 1, "GO plays the readied deck, no new load (\(c))")
+    check(c == [.fade(deck: 0, to: 0, seconds: 0), .play(deck: 0), .fade(deck: 0, to: 1, seconds: 1)] && r.live == 0 && r.armed == nil && r.selected == 1,
+          "GO plays the readied deck with the cue's fade-in, no new load (\(c))")
     check(r.arm().isEmpty, "nothing is readied while a cue is live")
     _ = r.panic()
     r.select(0); _ = r.arm(); r.select(1)
     c = r.go()
     check(c == [.stop(deck: 0), .load(deck: 0, cue: r.cues[1]), .play(deck: 0), .fade(deck: 0, to: 1, seconds: 0)], "GO on another cue than the readied one: that one goes, the readied one away (\(c))")
+    var q = CueMachine(cues: [cue("A")]); _ = q.arm()
+    c = q.go()
+    check(c == [.play(deck: 0)], "GO on a readied cue without fade-in: only play (\(c))")
     var s = CueMachine(cues: [cue("A")]); _ = s.arm()
     c = s.stop()
     check(c == [.stop(deck: 0)] && s.armed == nil && s.deckCue == [nil, nil], "STOP takes a readied cue away (\(c))")

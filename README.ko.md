@@ -12,25 +12,31 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HongMix/HongMix/releases/latest"><b>⬇️ HongMix 2.6.6 다운로드</b></a>
+  <a href="https://github.com/HongMix/HongMix/releases/tag/v2.8.1"><b>⬇️ HongMix 2.8.1 다운로드</b></a>
   &nbsp;·&nbsp; <a href="README.md">English</a>
   &nbsp;·&nbsp; <a href="https://github.com/HongMix/HongMix/issues">의견 남기기</a>
 </p>
 
 > **처음 실행할 때 “열지 않음” 또는 “휴지통으로 이동”만 보이면:** **시스템 설정 › 개인정보 보호 및 보안**의 아래쪽에서 **그래도 열기**를 누르세요. 고급 사용자는 `xattr -dr com.apple.quarantine /Applications/HongMix.app`을 실행해도 됩니다. HongMix는 공개용 임시 서명이며 아직 Apple 공증 전입니다.
 
-### 최신 업데이트 · 2.6.6
-- 오디오 버튼 우클릭 AUTO/ON/MUTE, FX 메뉴 Gain, 우클릭 오버레이·MultiLayout 지정을 추가했습니다.
-- MultiCorder 설정에도 디스크 속도 시험을 넣고 필요한 속도 계산에 MultiCorder를 포함했습니다.
-- exFAT 여유 공간 표시, 리플레이 AI 슬로모션 메모리 증가, 원격 게스트 자리 가로채기, 동시 녹화 파일 이름 충돌과 방송 중 MultiLayout 메뉴 문제를 고쳤습니다.
-- 빌드 223은 시험 30개, 메모리·스레드 검사, 실행 12회와 두 차례 무드롭 안정성 시험을 통과했습니다. [한국어 릴리스 노트](docs/RELEASE-NOTES-2.6.6.ko.md) · [English](docs/RELEASE-NOTES-2.6.6.md)
+### 최신 업데이트 · 2.8.1
+- 기본으로 꺼진 **Videohub 라우팅**과 **HyperDeck 재생 데크 제어**를 추가했습니다.
+- vMix식 **Scripts**, 완전한 **텔레프롬프터**, 믹스마이너스를 보내는 SRT **Remote Studio**를 추가했습니다.
+- **Video Cue**에 여러 플레이어, 편집자 받은함, 미리보기·헤드폰, 큐별 게인, 리플레이 클립과 선택형 클릭 준비를 넣었습니다.
+- **PTZ 사람 추적**, 부드러운 이동, 축 잠금과 선택형 하드웨어 컨트롤 화면을 추가했습니다.
+- 선택형 VDO.Ninja **Remote Guests 그룹**, Tools의 Data Sources, 티커용 모든 행 연결을 추가했습니다.
+- 빌드 229는 시험 35개, ASan/TSan, Companion 시험 10개, 운영 프로젝트 A/B와 무드롭 소크를 통과했습니다. [2.8.1 전체 설명 보기](https://github.com/HongMix/HongMix/releases/tag/v2.8.1)
 
-이번 2.6.6도 6개 PR로 기여해 주신 [@otiumvisuals](https://github.com/otiumvisuals) 님께 감사드립니다! 이전 2.6.5·2.6.4·2.6.3과 2.6.2 기능 대부분, MultiView·Talent Cue·Video Cue·MultiLayouts도 기여해 주셨습니다. 렌더 스레드 개선 아이디어는 Reddit의 Hawk_Super 님께 받았습니다.
+HongMix 2.8.1에 18개 커뮤니티 PR을 기여해 주신 [@otiumvisuals](https://github.com/otiumvisuals) 님께 감사드립니다! 여기에 리뷰와 방송 안전 수정을 더했습니다. 렌더 스레드 개선 아이디어는 Reddit의 Hawk_Super 님께 받았습니다.
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="docs/screenshots/2.5.1/ko-main.png" alt="HongMix 2.5.1 메인 스위처" width="100%"><br><sub>메인 스위처</sub></td>
-    <td width="50%" align="center"><img src="docs/screenshots/2.5.1/ko-audio-mixer.png" alt="HongMix 2.5.1 오디오 믹서" width="100%"><br><sub>버스 믹스와 오디오 플러그인</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/2.8.1/02-Videohub-라우터-PR117-ko.png" alt="HongMix 2.8.1 Videohub 라우터" width="100%"><br><sub>Videohub 라우팅 · 가짜 40×40 장비</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/2.8.1/03-HyperDeck-PR118-ko.png" alt="HongMix 2.8.1 HyperDeck 제어" width="100%"><br><sub>HyperDeck 재생 데크 · 가짜 장비</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/2.8.1/05-텔레프롬프터-PR106-ko.png" alt="HongMix 2.8.1 텔레프롬프터" width="100%"><br><sub>디스플레이 프로필이 있는 텔레프롬프터</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/2.8.1/07-VideoCue-받은함-클릭준비-PR102-103-120-ko.png" alt="HongMix 2.8.1 Video Cue" width="100%"><br><sub>Video Cue 플레이어·받은함·클릭 준비</sub></td>
   </tr>
 </table>
 
@@ -38,6 +44,21 @@
 <summary>HongMix의 다른 화면 캡처 보기</summary>
 
 <table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/2.8.1/01-설정-추가기능-Videohub-HyperDeck-ko.png" alt="HongMix 2.8.1 추가 기능" width="100%"><br><sub>기본으로 꺼진 Videohub·HyperDeck 옵션</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/2.8.1/04-Scripts-PR116-ko.png" alt="HongMix 2.8.1 Scripts" width="100%"><br><sub>API와 Sleep으로 만드는 짧은 자동 순서</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/screenshots/2.8.1/06-RemoteStudio-PR119-ko.png" alt="HongMix 2.8.1 Remote Studio" width="75%"><br><sub>믹스마이너스가 포함된 Remote Studio SRT 연결</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/2.7.0/01-파일메뉴-프로젝트저장-PR95-ko.png" alt="HongMix 2.7.0 프로젝트 저장 메뉴" width="100%"><br><sub>macOS 26에 돌아온 프로젝트 저장…</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/2.7.0/02-Tools메뉴-PR99-ko.png" alt="HongMix 2.7.0 Tools 메뉴" width="100%"><br><sub>선택해서 켜는 독립 Tools 메뉴</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/2.7.0/05-오디오입력-목록숨김-PR96-ko.png" alt="HongMix 2.7.0 오디오 입력 목록 옵션" width="100%"><br><sub>오디오 입력을 믹서에만 표시</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/2.7.0/07-원격제어-웹페이지허용-PR109-ko.png" alt="HongMix 2.7.0 X-HongMix-Key 안내" width="100%"><br><sub>X-HongMix-Key 안내와 보호</sub></td>
+  </tr>
   <tr>
     <td width="50%" align="center"><img src="docs/screenshots/2.0.5/2.0.5-main-switcher-test-patterns.png" alt="생성한 테스트 패턴을 사용한 HongMix 2.0.5 메인 스위처" width="100%"><br><sub>메인 스위처 · 생성한 테스트 패턴</sub></td>
     <td width="50%" align="center"><img src="docs/screenshots/2.0.5/2.0.5-ptz-control-test-patterns.png" alt="HongMix 2.0.5 PTZ 제어 창" width="100%"><br><sub>독립된 다중 카메라 PTZ 제어</sub></td>
