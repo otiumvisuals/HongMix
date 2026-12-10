@@ -54,11 +54,16 @@ enum Backstage {
 private final class BackstageController {
     private let cue = TalentCue.shared
     private var main = Backstage.MainInfo(pid: 0, screens: [])
-    private let http = HTTPAPIServer()          // engine nil: only the Talent paths answer
+    private let http: HTTPAPIServer = {         // engine nil; only the Talent paths answer (talentOnly)
+        let s = HTTPAPIServer()
+        s.talentOnly = true
+        return s
+    }()
     private var windows: [String: NSWindow] = [:]
     private var watchedPID: Int32 = 0
     private var exitSource: DispatchSourceProcess?
     private var budget = RelaunchBudget()
+    private let freeze = FreezeWatch()           // 2.8.4: a frozen HongMix is restarted too (option)
     private var tick: Timer?
     private let failover = FailoverWatch()
     private let underlays = UnderlayWindows()
@@ -102,6 +107,9 @@ private final class BackstageController {
         underlays.reconcile(main.underlays ?? [])     // also refreshes their pictures (twice a second)
         // watch the HongMix that wrote its pid last
         if main.pid != 0 && main.pid != watchedPID { watch(main.pid) }
+        if watchedPID != 0 && exitSource != nil {
+            freeze.check(pid: watchedPID, canRestart: budget.wouldAllow(at: Date()))
+        }
     }
 
     private func watch(_ pid: Int32) {
@@ -125,6 +133,7 @@ private final class BackstageController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {    // the process is already gone: no need to wait long
             let c = NSWorkspace.OpenConfiguration()
             c.activates = true
+            c.arguments = [RecoverySettings.relaunchedFlag]      // HongMix brings back what was live (option)
             NSWorkspace.shared.openApplication(at: app, configuration: c)
         }
     }
