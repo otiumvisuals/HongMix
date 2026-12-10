@@ -3283,5 +3283,9 @@
   "Master Overlay 1·2는 두 ME 모두 위에, Master FTB는 모든 것을 검게 합니다. 메인 창 아래 ME 2 줄이나 ME 2 창에서 조작합니다 (우클릭 = 입력 지정).": "Master Overlay 1 and 2 show on top of both MEs; Master FTB takes everything to black. Use them from the ME 2 row at the bottom of the main window or in the ME 2 window (right-click = choose an input).",
   "ME 1 전용 입력: ME 2에 올리지 않음": "Only ME 1 input: it does not go to ME 2",
   "GO 하면": "On GO",
-  "VDO.Ninja에서 HongMix가 보이는 이름 (Enter로 적용)": "HongMix's name in VDO.Ninja (Enter to apply)"
+  "VDO.Ninja에서 HongMix가 보이는 이름 (Enter로 적용)": "HongMix's name in VDO.Ninja (Enter to apply)",
+  "ME 2 출력 중": "On air on ME 2",
+  "ME 2에만 나가는 입력의 탈리": "Tally for inputs live only on ME 2",
+  "빨강 (ME 1과 같이)": "Red (like ME 1)",
+  "노랑은 X-Touch, 입력 모니터, MultiView 테두리에 보입니다. NDI, MIDI LED, 웹 탈리, API는 빨강으로 표시합니다.": "Yellow shows on the X-Touch, input monitors and MultiView borders. NDI, MIDI LEDs, web tally and the API show red."
 }
