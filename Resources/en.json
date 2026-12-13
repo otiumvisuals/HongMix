@@ -3885,5 +3885,7 @@
   "재생목록 삭제": "Delete playlist",
   "재생목록 — 클릭: 보기 (▶는 이 목록에서 재생) · 우클릭: 이름 · 저장 · 삭제 (재생 중인 곡은 계속)": "Playlist: click = show (▶ plays from this list) · right-click: rename · save · delete (the playing track keeps playing)",
   "목록 반복": "Repeat list",
-  "한 곡 반복": "Repeat one"
+  "한 곡 반복": "Repeat one",
+  "새 텔레프롬프터 입력은 송출 안 함": "New Teleprompter inputs: Never on air",
+  "새로 만든 텔레프롬프터 입력에 '송출 안 함'이 켜진 채로 시작합니다 (진행자 모니터용, Program에는 안 나감). 이미 있는 입력은 그대로입니다.": "A new Teleprompter input starts with \"Never on air\" on (it is for the talent's monitor, not Program). Existing inputs keep their setting."
 }
