@@ -1471,6 +1471,25 @@ enum APIProcessor {
             s.anchor = a
             if p.count > 1 { guard let gap = Double(p[1]), gap.isFinite else { return "Gap 0…0.3" }; s.gap = CGFloat(min(max(gap, 0), 0.3)) }
             ARFollowEngine.shared.set(s, for: g.id)
+        case "titledesktake":      // HongMix extension: TAKE the NEXT card (or Value = card name)
+            let d = TitleDeskEngine.shared
+            if !value.isEmpty {
+                guard let c = d.card(named: value) else { return "Card not found" }
+                d.next = c
+            }
+            guard d.next != nil else { return "No card" }
+            d.take(nil, e)
+        case "titledeskout":       // HongMix extension: OUT the NEXT card's overlay (Value = 1…8: that overlay)
+            TitleDeskEngine.shared.out(Int(value).flatMap { (1...SwitcherEngine.overlayCount).contains($0) ? $0 : nil }, e)
+        case "titledeskallout":    // HongMix extension: every overlay the desk uses out
+            TitleDeskEngine.shared.allOut(e)
+        case "titledesknext":      // HongMix extension: select the next card of the group
+            TitleDeskEngine.shared.select(next: true)
+        case "titledeskprevious":
+            TitleDeskEngine.shared.select(next: false)
+        case "titledeskselect":    // HongMix extension: Value = card name
+            guard let c = TitleDeskEngine.shared.card(named: value) else { return "Card not found" }
+            TitleDeskEngine.shared.next = c
 
         case "layertrim":
             // HongMix extension: Value = layer — "Trim Transparent Background" (crop the layer to the visible
