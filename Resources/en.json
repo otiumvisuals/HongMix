@@ -3858,5 +3858,7 @@
   "버스 %@에서만 음소거 — 마스터와 다른 버스에는 그대로 나감. 누르면 다시 켜짐": "Muted on bus %@ only: Master and the other buses still get it. Click to turn back on",
   "MUTE (전체)": "MUTE (everywhere)",
   "MUTE 마스터만": "MUTE Master only",
-  "MUTE 버스 %@만": "MUTE bus %@ only"
+  "MUTE 버스 %@만": "MUTE bus %@ only",
+  "외부 출력 목록에 출력마다 소스 표시": "Show each output's source in the External Outputs list",
+  "External Outputs 왼쪽 목록에서 이름 뒤에 보내는 그림을 보여 줍니다 (→ Program, → Output 2: Preview, → 3. 카메라).": "The External Outputs list shows the picture each output sends after its name (→ Program, → Output 2: Preview, → 3. Camera)."
 }
