@@ -3043,6 +3043,7 @@ final class SwitcherEngine {
         p.stingers = stingers
         p.multiCorder = multiCorderSettings
         p.overlaySettings = overlaySettings
+        p.titleDesk = TitleDeskEngine.shared.saved(inputs: inputs)
         p.dataSources = dataSources.configs
         p.dataBindings = dataSources.bindings
         p.schedule = scheduler.actions
@@ -3123,6 +3124,7 @@ final class SwitcherEngine {
             overlaySettings = migrated
         }
         dataSources.load(project.dataSources ?? [], project.dataBindings ?? [])
+        TitleDeskEngine.shared.load(project.titleDesk, inputs: inputs)
         scheduler.load(project.schedule ?? [])
         rundown.load(project.rundown ?? [])
         bottomLayout = project.bottomLayout ?? .standard      // before modules: just the mixer
@@ -3645,6 +3647,8 @@ struct ProjectFile: Codable {
     var stingers: [StingerConfig]? = nil
     var multiCorder: MultiCorderSettings? = nil
     var overlaySettings: [OverlaySettings]? = nil
+    /// Title Desk: title groups and cards (TitleDesk.swift); nil = not used.
+    var titleDesk: TitleDeskDoc? = nil
     var dataSources: [DataSourceConfig]? = nil
     var dataBindings: [DataBinding]? = nil
     var schedule: [ScheduledAction]? = nil
