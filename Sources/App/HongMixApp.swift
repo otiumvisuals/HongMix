@@ -231,6 +231,13 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1100, height: 720)
+        Window("Audio Player", id: "audioplayer") {
+            AudioPlayerWindow()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 520, height: 600)
         Window("Video Cue", id: "videocue") {
             VideoCueWindow()
                 .id(language + skin + look)
@@ -868,6 +875,7 @@ private struct ToolsMenuItems: View {
         Button("Video Cue") { openWindow(id: "videocue") }
         Button("Title Desk") { openWindow(id: "titledesk") }
         Button("Camera Control") { openWindow(id: "ccu") }
+        Button("Audio Player") { openWindow(id: "audioplayer") }
         Button("MultiLayouts") { openWindow(id: "multilayouts") }
         Divider()
         Button(L("통계 및 모니터링")) { openWindow(id: "statistics") }
