@@ -143,6 +143,14 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1280, height: 820)
+        // B1: A/V sync measure (flash + beep / face check); AVSyncModel.open(input:) opens it for one input
+        Window(L("A/V 싱크 측정"), id: "avsync") {
+            AVSyncWindow()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 600, height: 760)
         Window("Videohub", id: "videohub") {
             VideohubWindow()
                 .id(language + skin + look)
@@ -364,6 +372,7 @@ enum AfterLaunch {
         VideohubEngine.shared.start()
         HyperDeckEngine.shared.start()
         RecoveryModel.shared.resume(engine)   // restarted after a crash or freeze: bring back what was live
+        UpdateCheck.shared.start { UpdateNotice.onAir }   // 10 s after launch, once per 24 h, never while live
         FocusGuard.shared.launch {
             if SystemCheck.showAtLaunch { StartupCheckWindow.show(engine: engine) }
         }
@@ -513,7 +522,8 @@ enum ProjectIO {
 
     static func newProject(_ engine: SwitcherEngine) {
         guard confirmReplace(engine) else { return }
-        let empty = ProjectFile(formatID: engine.format.id, inputs: [], outputs: [], programIndex: nil,
+        // 2.8.10: a new project keeps the scan too (was: 1080i50 silently became 1080p50)
+        let empty = ProjectFile(formatID: engine.format.id, interlaced: engine.scanInterlaced ? true : nil, inputs: [], outputs: [], programIndex: nil,
                                 previewIndex: nil, transitions: nil, masterVolume: 1)
         engine.load(project: empty)
         engine.bottomLayout = BottomLayout.savedDefault()     // "make this my default layout"
@@ -796,6 +806,7 @@ private struct ToolsMenuItems: View {
         Button("MultiLayouts") { openWindow(id: "multilayouts") }
         Divider()
         Button(L("통계 및 모니터링")) { openWindow(id: "statistics") }
+        Button(L("A/V 싱크 측정…")) { openWindow(id: "avsync") }
     }
 }
 

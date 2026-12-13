@@ -99,7 +99,7 @@ enum APIProcessor {
     /// Test hooks and diagnostics: they click, read or write anywhere, so only from this Mac.
     static let localOnly: Set<String> = ["browserevaljs", "testreplacefile", "dismisssheet", "snapshotallwindows",
                                          "snapshotview", "clickwindow", "dragwindow", "snapshotwindow",
-                                         "testscreenschanged", "showfocusapproval", "testhittest"]
+                                         "testscreenschanged", "showfocusapproval", "testhittest", "avsyncopen", "avsyncclose"]
     /// Set while a call from another device runs (main thread): no local files, no test hooks.
     private static var remoteCaller = false
 
@@ -155,8 +155,8 @@ enum APIProcessor {
         if fn.hasPrefix("guestcall") { return GuestCallEngine.shared.api(fn, value) }   // refused with the option off
         if fn.hasPrefix("toolviewer") { return ToolViewerAPI.api(fn, value) }
         if fn.hasPrefix("script") { return ScriptManager.shared.api(fn, value, e) }
-        if fn.hasPrefix("videohub") { return VideohubEngine.shared.api(fn, value) }
-        if fn.hasPrefix("hyperdeck") { return HyperDeckEngine.shared.api(fn, value) }
+        if fn.hasPrefix("videohub") { return VideohubEngine.shared.api(fn, value, device: q["device"]) }   // Device = number or name, else 1
+        if fn.hasPrefix("hyperdeck") { return HyperDeckEngine.shared.api(fn, value, device: q["device"], input: input?.id) }
         // --- ME 2 (Mix=1), Master Overlays, Master FTB
         let me = MixEffectsAPI.perform(fn, q, input: input, durationMs: durationMs, e)
         if me.handled { return me.error }
@@ -1234,6 +1234,16 @@ enum APIProcessor {
             guard let open = ContentView.apiOpenWindow, !value.isEmpty else { return "Value=window id" }
             if value.lowercased() == "videocall" && !GuestCallEngine.enabled { return "Remote Guests is off (Settings)" }
             open(value.lowercased())
+        case "avsyncopen":   // HongMix extension (test hook): Input=… Value=face|flash — opens A/V Sync on that input
+            guard let i = input else { return needInput() }
+            AVSyncModel.open(input: i.id, face: value.lowercased() == "face")
+        case "avsyncclose":  // HongMix extension (test hook): closes A/V Sync like ⌘W (the measure / face check stops)
+            guard let w = NSApp.windows.first(where: { w in
+                guard w.isVisible else { return false }
+                let id = w.identifier?.rawValue.lowercased() ?? ""
+                return id == "avsync" || id.hasPrefix("avsync-")
+            }) else { return "Window not open" }
+            w.performClose(nil)
         case "closewindow":  // HongMix extension: Value=window title (e.g. Replay, Scopes, Audio Mixer) or the OpenWindow id
             let v = value.lowercased()   // (videocue, multilayouts, audiomixer …) — closes it like ⌘W
             guard !v.isEmpty, let w = NSApp.windows.first(where: { w in
@@ -1606,7 +1616,7 @@ enum APIProcessor {
     /// "Stream|srt://…", "Title|LowerThird", "VideoCue", "MultiLayout"
     private static func addInput(_ value: String, _ e: SwitcherEngine) -> String? {
         var parts = value.split(separator: "|", maxSplits: 1).map(String.init)
-        if parts.count == 1, ["videocue", "multilayout", "clock", "videocall", "guest"].contains(parts[0].lowercased()) { parts.append("") }    // no path needed
+        if parts.count == 1, ["videocue", "multilayout", "clock", "videocall", "guest", "testsignal"].contains(parts[0].lowercased()) { parts.append("") }    // no path needed
         guard parts.count == 2 else { return "Value=Type|Path" }
         let type = parts[0].lowercased(), arg = parts[1]
         var c: InputConfig
@@ -1646,6 +1656,11 @@ enum APIProcessor {
         case "colour", "color":
             c = InputConfig(kind: .color, name: "Colour")
             c.color = arg
+        case "testsignal":                     // Value=TestSignal  or  TestSignal|{"pattern":"bars100","countdown":true,…}
+            c = InputConfig(kind: .color, name: L("테스트 신호"))
+            c.color = "bars"
+            c.testSignal = arg.isEmpty ? TestSignalSettings()
+                : ((try? JSONDecoder().decode(TestSignalSettings.self, from: Data(arg.utf8))) ?? TestSignalSettings())
         case "ndi":
             c = InputConfig(kind: .ndi, name: arg)
             c.ndiSource = arg
@@ -1773,7 +1788,7 @@ enum APIProcessor {
         var x = "<vmix>"
         // version is reported for protocol compatibility with existing control surfaces
         x += "<version>27.0.0.0</version><edition>HongMix</edition><preset></preset>"
-        x += "<format>\(esc(e.format.name))</format>"
+        x += "<format>\(esc(e.apiFormatName))</format>"
         x += "<inputs>"
         for (idx, i) in e.inputs.enumerated() {
             let m = e.audioMixer.meter(for: i.id)
@@ -1962,6 +1977,11 @@ enum APIProcessor {
                 x += String(format: "<srtStats input=\"%d\" mode=\"%@\" peer=\"%@\" rttMs=\"%.1f\" rateMbps=\"%.2f\" lossPct=\"%.2f\" lost=\"%lld\" retrans=\"%lld\" dropped=\"%lld\" bufferMs=\"%d\" latencyMs=\"%d\" />",
                             e.number(of: i), st.mode, st.peer, st.rttMs, st.rateMbps, st.lossPercent, st.lost, st.retransmitted, st.dropped, st.bufferMs, st.latencyMs)
             }
+            if let ns = (i as? NDIInput)?.ndiStats() {   // HongMix extension: NDI receive health (read-only)
+                x += String(format: "<ndiStats input=\"%d\" connected=\"%@\" connections=\"%d\" fps=\"%.2f\" width=\"%d\" height=\"%d\" dropped=\"%lld\" queued=\"%d\" ageMs=\"%lld\" health=\"%d\" />",
+                            e.number(of: i), tf(ns.connected), ns.connections, ns.fps, ns.width, ns.height,
+                            ns.dropped, ns.queued, ns.frameAgeMs, ns.health.rawValue)
+            }
         }
         for o in e.outputs {
             if let st = o.srtStats() {
@@ -1984,8 +2004,8 @@ enum APIProcessor {
             x += String(format: "<browserCapture title=\"%@\" mode=\"%@\" updateFps=\"%.1f\" engine=\"%@\" />",
                         esc(b.name), b.captureMode, st.updateFPS, String(cString: mc_web_version()))
         }
-        x += String(format: "<renderStats avgMs=\"%.2f\" maxMs=\"%.2f\" dropped=\"%d\" uiStallMs=\"%.0f\" outputMonitorFps=\"%d\" uiUpdates=\"%@\" slowTick=\"%@\" />",
-                    e.renderMs, e.renderMsPeak, e.droppedTicks, e.uiStallMs, MonitorRenderer.drawsPerSecond, esc(e.uiUpdateReport), esc(e.slowTickReport))
+        x += String(format: "<renderStats avgMs=\"%.2f\" maxMs=\"%.2f\" dropped=\"%d\" droppedRaw=\"%d\" uiStallMs=\"%.0f\" outputMonitorFps=\"%d\" uiUpdates=\"%@\" slowTick=\"%@\" />",
+                    e.renderMs, e.renderMsPeak, e.droppedTicks, e.droppedRawTicks, e.uiStallMs, MonitorRenderer.drawsPerSecond, esc(e.uiUpdateReport), esc(e.slowTickReport))
         x += "<schedule>"
         let now = Date()
         let iso = ISO8601DateFormatter()
@@ -1993,6 +2013,8 @@ enum APIProcessor {
             x += "<action index=\"\(k + 1)\" name=\"\(esc(a.name))\" enabled=\"\(tf(a.enabled))\" time=\"\(a.timeText)\" days=\"\(a.weekdays.map(String.init).joined(separator: ","))\" function=\"\(esc(a.function))\" input=\"\(esc(a.input))\" value=\"\(esc(a.value))\" next=\"\(a.nextFire(after: now).map { iso.string(from: $0) } ?? "")\" lastFired=\"\(a.lastFired.map { iso.string(from: $0) } ?? "")\" />"
         }
         x += "</schedule>"
+        x += HyperDeckEngine.shared.xml { esc($0) }   // HongMix: decks for Companion feedback (option on)
+        x += VideohubEngine.shared.xml { esc($0) }
         x += "</vmix>"
         return x
     }
