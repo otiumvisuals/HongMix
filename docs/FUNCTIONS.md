@@ -692,7 +692,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `TestScreensChanged` <sup>HM</sup> |  | macOS 화면 구성 변경 알림을 흉내 냅니다. | 이 맥만 |
 | `ShowFocusApproval` <sup>HM</sup> |  | 방해금지 승인 시트를 보입니다. | 이 맥만 |
 | `TestHitTest` <sup>HM</sup> | Value=title,x,y | 그 위치에 있는 뷰 클래스 이름을 돌려줍니다. | 이 맥만 |
-| `TestReframeOutput` <sup>HM</sup> | Value=url,9:16\|1:1\|original,crop\|blur\|black[,height][,fx][,start] | 'Reframe Test' 송출 출력을 만들거나 다시 설정합니다. | 모든 기기 |
+| `TestReframeOutput` <sup>HM</sup> | Value=url,9:16\|1:1\|original,crop\|blur\|black[,height][,fx][,start] | 'Reframe Test' 송출 출력을 만들거나 다시 설정합니다. | 이 맥만 |
 | `OutputWindowFill` <sup>HM</sup> |  | 출력 창의 초록 버튼(채우기) 동작을 실행합니다. | 모든 기기 |
 | `OutputWindowZoomButton` <sup>HM</sup> |  | 출력 창의 초록 버튼을 실제로 클릭합니다. | 모든 기기 |
 | `OutputWindowSystemFullScreen` <sup>HM</sup> |  | 출력 창에 ⌃⌘F를 실행합니다. | 모든 기기 |

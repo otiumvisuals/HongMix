@@ -692,7 +692,7 @@ For development and screenshots; don't use them on air. Functions marked “this
 | `TestScreensChanged` <sup>HM</sup> |  | Fakes the macOS screen-parameters-changed notification. | this Mac only |
 | `ShowFocusApproval` <sup>HM</sup> |  | Shows the Do Not Disturb approval sheet. | this Mac only |
 | `TestHitTest` <sup>HM</sup> | Value=title,x,y | Returns the view classes under that point. | this Mac only |
-| `TestReframeOutput` <sup>HM</sup> | Value=url,9:16\|1:1\|original,crop\|blur\|black[,height][,fx][,start] | Adds or reconfigures a stream output named Reframe Test. | any device |
+| `TestReframeOutput` <sup>HM</sup> | Value=url,9:16\|1:1\|original,crop\|blur\|black[,height][,fx][,start] | Adds or reconfigures a stream output named Reframe Test. | this Mac only |
 | `OutputWindowFill` <sup>HM</sup> |  | The output window's green button (fill). | any device |
 | `OutputWindowZoomButton` <sup>HM</sup> |  | A real click on the output window's green button. | any device |
 | `OutputWindowSystemFullScreen` <sup>HM</sup> |  | ⌃⌘F on the output window. | any device |

@@ -4706,7 +4706,7 @@
   "en": "Adds or reconfigures a stream output named Reframe Test.",
   "ko": "'Reframe Test' 송출 출력을 만들거나 다시 설정합니다.",
   "aliases": [],
-  "scope": "all",
+  "scope": "this Mac only",
   "hongmix_extension": true
  },
  {

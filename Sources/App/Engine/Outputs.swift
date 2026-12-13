@@ -955,6 +955,7 @@ final class OutputChannel: ObservableObject, Identifiable {
     }
 
     func stop(waitForClose: Bool = false) {
+        let failedBefore = state == Int32(MC_STATE_ERROR)    // 2.9.3: keep the error, don't say "Saved"
         lock.lock()
         let f = ffOut, n = ndiOut, d = dlOut, box = ffBox
         ffOut = nil
@@ -997,7 +998,12 @@ final class OutputChannel: ObservableObject, Identifiable {
         backupRemainingSeconds = nil
         connectedSince = nil
         state = Int32(MC_STATE_STOPPED)
-        message = config.kind == .record && !lastFile.isEmpty ? Lf("저장됨: %@", "\((lastFile as NSString).lastPathComponent)") : L("중지됨")
+        if failedBefore && config.kind == .record {
+            // the error message stays (it says why); the file, if any, may be incomplete
+        } else {
+            let saved = config.kind == .record && !lastFile.isEmpty     // (no stat on main: a hung NAS would stall the UI)
+            message = saved ? Lf("저장됨: %@", "\((lastFile as NSString).lastPathComponent)") : L("중지됨")
+        }
         statsText = ""
     }
 

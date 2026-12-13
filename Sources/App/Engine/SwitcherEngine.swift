@@ -706,6 +706,9 @@ final class SwitcherEngine {
         if !CanvasFormat.interlaceAllowed(width: f.width, height: f.height, num: f.fpsNum, den: f.fpsDen) { interlaced = false }
         SwitcherEngine.liveFormat = f
         SwitcherEngine.liveInterlaced = scanInterlaced
+        // 2.9.3: replay kept recording at the old size / rate (its player timed to the old fps): stop it before the
+        // new render thread runs (no new-size frames into old-size encoders), start it again in the new format
+        ReplayEngine.shared.restartForNewFormat()
         startRenderThread()
         return true
     }
