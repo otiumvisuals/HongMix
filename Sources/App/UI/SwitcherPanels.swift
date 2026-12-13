@@ -2375,14 +2375,8 @@ struct InputChannelStrip: View {
     /// The fader: the channel volume, or (sends on faders) this input's own level into the chosen bus.
     private var faderValue: Binding<Float> {
         guard faderBus > 0 else { return $input.volume }
-        // Follows fader: the fader shows what reaches the bus (channel fader × send), so it moves with the channel
-        // fader; dragging sets the send (it can't go above the channel fader). Own level: the send alone.
-        return Binding(get: { input.send(busName).followsFader ? input.volume * input.send(busName).level : input.send(busName).level },
-                       set: { v in
-                           var s = input.send(busName)
-                           s.level = s.followsFader ? (input.volume > 0.0001 ? min(1, v / input.volume) : s.level) : v
-                           input.setSend(busName, s)
-                       })
+        return Binding(get: { input.send(busName).level },
+                       set: { v in var s = input.send(busName); s.level = v; input.setSend(busName, s) })
     }
 
     var body: some View {
