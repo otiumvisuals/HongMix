@@ -742,6 +742,10 @@ final class SwitcherEngine {
 
     func removeInput(_ input: InputSource) {
         InputMonitorWindow.close(input.id)
+        ARFollowWindow.close(input.id)
+        // a removed graphic stops following; follows on a removed camera stop too
+        let ar = ARFollowEngine.shared
+        for (g, f) in ar.follows where g == input.id || f.camera == input.id { ar.stop(graphic: g) }
         inputs.removeAll { $0.id == input.id }
         (input as? VirtualInput)?.link(nil)
         linkVirtualInputs()
@@ -2352,11 +2356,16 @@ final class SwitcherEngine {
         return ids
     }
 
-    private func overlayLayer(_ input: InputSource?, alpha: Float, settings os: OverlaySettings) -> LayerInput {
+    private func overlayLayer(_ input: InputSource?, alpha: Float, settings os: OverlaySettings, program: UUID? = nil) -> LayerInput {
         var l = layer(input, mixAlpha: alpha)
-        guard input != nil else { return l }
+        guard let input else { return l }
         let e = alpha * alpha * (3 - 2 * alpha)
-        if os.pip {
+        // AR follow: the graphic sits next to an object in the Program camera (and only over that camera)
+        if let f = ARFollowEngine.shared.shift(graphic: input.id, onAir: program, at: CACurrentMediaTime()) {
+            l.params.panX += Float(f.dx * 2)
+            l.params.panY -= Float(f.dy * 2)
+            l.params.mixAlpha *= Float(f.alpha)
+        } else if os.pip {
             l.params.zoom *= os.pipZoom
             l.params.panX += os.pipX
             l.params.panY += os.pipY
@@ -2412,11 +2421,11 @@ final class SwitcherEngine {
         layers[0] = layer(find(m.programID))
         layers[1] = m.transitionActive ? layer(find(m.previewID)) : LayerInput.empty
         for (i, o) in m.overlays.enumerated() where o.alpha > 0 {
-            layers[2 + i] = overlayLayer(find(o.id), alpha: o.alpha, settings: m.overlaySettings[i])
+            layers[2 + i] = overlayLayer(find(o.id), alpha: o.alpha, settings: m.overlaySettings[i], program: m.programID)
         }
         if let sg = m.stinger { layers[10] = layer(find(sg.id)) }
         for (i, o) in master.overlays.enumerated() where o.alpha > 0 {
-            layers[11 + i] = overlayLayer(find(o.id), alpha: o.alpha, settings: master.overlaySettings[i])
+            layers[11 + i] = overlayLayer(find(o.id), alpha: o.alpha, settings: master.overlaySettings[i], program: m.programID)
         }
         return layers
     }
