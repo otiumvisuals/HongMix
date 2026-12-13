@@ -3853,5 +3853,10 @@
   "실장비 확인 전": "untested on hardware",
   "맞춤 결과가 불확실합니다. 그래도 적용할까요?": "The match result is uncertain. Apply it anyway?",
   "그래도 적용": "Apply anyway",
-  "NDI 이름 '%@'을(를) '%@' 출력이 이미 쓰고 있습니다. 출력마다 다른 NDI 이름을 정하세요": "NDI name '%@' is already used by output '%@'. Give each output its own NDI name"
+  "NDI 이름 '%@'을(를) '%@' 출력이 이미 쓰고 있습니다. 출력마다 다른 NDI 이름을 정하세요": "NDI name '%@' is already used by output '%@'. Give each output its own NDI name",
+  "마스터에서만 음소거 — 버스에는 그대로 나감. 누르면 다시 켜짐": "Muted on Master only: the buses still get it. Click to turn back on",
+  "버스 %@에서만 음소거 — 마스터와 다른 버스에는 그대로 나감. 누르면 다시 켜짐": "Muted on bus %@ only: Master and the other buses still get it. Click to turn back on",
+  "MUTE (전체)": "MUTE (everywhere)",
+  "MUTE 마스터만": "MUTE Master only",
+  "MUTE 버스 %@만": "MUTE bus %@ only"
 }
