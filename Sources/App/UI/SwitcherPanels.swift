@@ -2407,10 +2407,10 @@ struct InputChannelStrip: View {
                 if faderBus > 0 {
                     // this bus follows the channel fader, or has its own level (Master is not touched)
                     let follows = input.send(busName).followsFader
-                    MixerKey(color: follows ? MixerLook.key : MixerLook.blue, height: 24, action: {
+                    MixerKey(color: follows ? BC.ok : BC.pre, height: 24, action: {
                         var s = input.send(busName); s.followsFader.toggle(); input.setSend(busName, s)
                     }) {
-                        Text(follows ? L("페이더 따라감") : L("자체 레벨")).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(follows ? "POST" : "PRE").lineLimit(1).minimumScaleFactor(0.6)
                     }
                     .help(follows ? Lf("버스 %@: 채널 페이더를 따라갑니다 (×). 누르면 자체 레벨", busName)
                                   : Lf("버스 %@: 채널 페이더와 상관없는 자체 레벨. 누르면 페이더 따라감", busName))
