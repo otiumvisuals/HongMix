@@ -3860,5 +3860,7 @@
   "MUTE 마스터만": "MUTE Master only",
   "MUTE 버스 %@만": "MUTE bus %@ only",
   "외부 출력 목록에 출력마다 소스 표시": "Show each output's source in the External Outputs list",
-  "External Outputs 왼쪽 목록에서 이름 뒤에 보내는 그림을 보여 줍니다 (→ Program, → Output 2: Preview, → 3. 카메라).": "The External Outputs list shows the picture each output sends after its name (→ Program, → Output 2: Preview, → 3. Camera)."
+  "External Outputs 왼쪽 목록에서 이름 뒤에 보내는 그림을 보여 줍니다 (→ Program, → Output 2: Preview, → 3. 카메라).": "The External Outputs list shows the picture each output sends after its name (→ Program, → Output 2: Preview, → 3. Camera).",
+  "오디오 키로 한 버스만 음소거": "Audio key can mute one bus only",
+  "버스 보기(위쪽 A·B…)에서 입력의 오디오 키는 그 버스만 음소거합니다 (주황 MUTE A). 마스터 보기에서는 오른쪽 클릭 › MUTE 마스터만: 버스에는 그대로 나갑니다. 끄면(기본) 오디오 키는 언제나 전체 음소거.": "In a bus view (A, B… at the top) an input's audio key mutes that bus only (orange MUTE A). In the Master view: right-click › MUTE Master only, the buses still get it. Off (default): the audio key always mutes everywhere."
 }

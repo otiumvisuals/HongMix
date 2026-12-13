@@ -2369,6 +2369,7 @@ struct InputChannelStrip: View {
     @ViewState private var renaming = false
     @ViewState private var nameDraft = ""
     @AppStorage("mixerShowsNumbers") private var showsNumbers = true
+    @AppStorage(MuteOnly.key) private var muteOnlyOn = false     // off: the audio key mutes everywhere, as before
     let number: Int
     /// 0: the fader is the channel fader; 1…7: the fader is this input's level into that bus
     var faderBus = 0
@@ -2390,12 +2391,12 @@ struct InputChannelStrip: View {
         let onAir = engine.programID == id || !engine.overlayChannels(of: id).isEmpty
         // muted everywhere, or only off the bus this view is about (Master view: M; bus view: that bus)
         let only = faderBus > 0 ? busName : "M"
-        let state: InputAudioState = input.muted ? .mute : (!input.onBus(only) ? .muteOnly(only) : (!input.audioFollowsVideo ? .on : (onAir ? .onAir : .auto)))
+        let state: InputAudioState = input.muted ? .mute : (muteOnlyOn && !input.onBus(only) ? .muteOnly(only) : (!input.audioFollowsVideo ? .on : (onAir ? .onAir : .auto)))
         let label = showsNumbers ? "\(number) \(input.name)" : input.name
         ChannelStrip(title: faderBus > 0 ? "→\(busName)  \(label)" : label,
                      volume: faderValue, muted: $input.muted,
                      meter: { mixer.meter(for: id) }, highlight: hl, meterSupported: input.hasAudio,
-                     audioState: state, onAudioState: { press(state) }, setAudioState: { set($0) }, muteOnly: only,
+                     audioState: state, onAudioState: { press(state) }, setAudioState: { set($0) }, muteOnly: muteOnlyOn ? only : nil,
                      meterDim: { !mixer.reachesMaster(id) },
                      tint: faderBus > 0 ? BusLook.color(engine, faderBus) : nil, fx: $input.audioFX, gain: $input.gainDB, delayInput: input,
                      eqStrip: DetailedEQ.ref(input: input.id), onTitleDoubleTap: { renaming = true }) {
@@ -2472,8 +2473,8 @@ struct InputChannelStrip: View {
     /// Right-click on the audio button: pick the mode directly (the click cycle never leads back to AUTO).
     private func set(_ state: InputAudioState) {
         switch state {
-        case .auto, .onAir: input.audioFollowsVideo = true; input.muted = false; input.setBus(muteTarget, true)
-        case .on: input.audioFollowsVideo = false; input.muted = false; input.setBus(muteTarget, true)
+        case .auto, .onAir: input.audioFollowsVideo = true; input.muted = false; if muteOnlyOn { input.setBus(muteTarget, true) }
+        case .on: input.audioFollowsVideo = false; input.muted = false; if muteOnlyOn { input.setBus(muteTarget, true) }
         case .mute: input.muted = true
         case .muteOnly(let b): input.muted = false; input.setBus(b, false)
         }
@@ -2484,7 +2485,7 @@ struct InputChannelStrip: View {
         switch state {
         case .muteOnly(let b): input.setBus(b, true)
         case .mute: input.muted = false
-        case _ where faderBus > 0: input.setBus(busName, false)      // bus view: the key mutes this bus only
+        case _ where muteOnlyOn && faderBus > 0: input.setBus(busName, false)      // bus view: the key mutes this bus only
         case .auto: input.audioFollowsVideo = false; input.muted = false
         case .on, .onAir: input.muted = true
         }
@@ -2505,6 +2506,9 @@ struct InputChannelStrip: View {
         return ["A", "B", "C", "D", "E", "F", "G"].filter { input.onBus($0) && !inline.contains($0) }.joined()
     }
 }
+
+/// Settings key: the audio key can mute one bus only (bus view: that bus; Master view: right-click › Master only).
+enum MuteOnly { static let key = "mixerMuteOnly" }
 
 /// Input channel audio state shown on its strip button (vMix: Audio On / Audio Auto).
 enum InputAudioState: Equatable {
