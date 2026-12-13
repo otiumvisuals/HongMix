@@ -107,6 +107,24 @@ struct OverlayState {
 struct StingerConfig: Codable, Equatable {
     var inputID: UUID?
     var cutPointMs: Int = 500
+    /// 2.9.4: a name for the button ("" = the media input's name), and whether its sound goes out
+    var name = ""
+    var audio = true
+    /// 2.9.4 v2: the stinger's sound level (dB, -40…0) and "program −10 dB while it plays"
+    var levelDB: Float = 0
+    var duckProgram = false
+
+    init() {}
+    init(inputID: UUID?, cutPointMs: Int = 500) { self.inputID = inputID; self.cutPointMs = cutPointMs }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        inputID = try c.decodeIfPresent(UUID.self, forKey: .inputID)
+        cutPointMs = (try? c.decodeIfPresent(Int.self, forKey: .cutPointMs)) ?? 500
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        audio = (try? c.decodeIfPresent(Bool.self, forKey: .audio)) ?? true
+        levelDB = (try? c.decodeIfPresent(Float.self, forKey: .levelDB)) ?? 0
+        duckProgram = (try? c.decodeIfPresent(Bool.self, forKey: .duckProgram)) ?? false
+    }
 }
 
 struct StingerState {
@@ -114,6 +132,9 @@ struct StingerState {
     var id: UUID
     var start: CFTimeInterval
     var cutMs: Int
+    var audio = true
+    var level: Float = 1          // linear
+    var duck = false
     var cutDone = false
 }
 
@@ -242,7 +263,11 @@ extension MEState {
         for o in overlays where o.alpha > 0 {
             if let id = o.id { weights[id] = max(weights[id] ?? 0, o.alpha) }
         }
-        if let sg = stinger { weights[sg.id] = 1 }
+        if let sg = stinger {
+            // 2.9.4 v2: "program −10 dB while the stinger plays" (everything else on air), then its own level
+            if sg.duck { for k in weights.keys where k != sg.id { weights[k] = (weights[k] ?? 0) * 0.316 } }
+            if sg.audio { weights[sg.id] = sg.level }
+        }
         return weights
     }
 }
