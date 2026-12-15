@@ -124,26 +124,4 @@ enum UpdateNotice {
         guard let e = ProjectIO.engineRef else { return false }
         return e.outputs.contains { $0.running && ($0.config.kind == .record || $0.config.kind == .stream) }
     }
-
-    private static var offered = false
-
-    /// Local build: once per launch a popup when GitHub has a newer version (never on air, not for a version
-    /// turned off). It downloads nothing: this build has local-only parts, so updating means merging upstream.
-    static func offerPopup() {
-        guard !offered, !onAir, let n = UpdateCheck.shared.newerNotDismissed else { return }
-        offered = true
-        let a = NSAlert()
-        a.messageText = Lf("새 버전 %@이 나왔습니다", n.version)
-        a.informativeText = L("업데이트를 권장합니다. 지금 버전도 그대로 쓸 수 있습니다. 방송이 끝난 뒤 설치하세요.")
-        a.addButton(withTitle: L("변경 내용"))
-        a.addButton(withTitle: L("나중에"))
-        a.addButton(withTitle: L("이 버전 알림 끄기"))
-        NonModalAlert.show(a, id: "updateAvailable") { r in
-            if r == .alertFirstButtonReturn {
-                NSWorkspace.shared.open(URL(string: n.url) ?? URL(string: UpdateCheck.fallbackPage)!)
-            } else if r == .alertThirdButtonReturn {
-                UpdateCheck.shared.setDismissed(true, version: n.version)
-            }
-        }
-    }
 }

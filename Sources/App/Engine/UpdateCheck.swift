@@ -35,8 +35,6 @@ final class UpdateCheck: ObservableObject {
     static let interval: TimeInterval = 24 * 3600
     static let retryAfterFailure: TimeInterval = 3600
     static let launchDelay: TimeInterval = 10
-    /// Called on main after a successful check (local build: the update popup).
-    static var onChecked: (() -> Void)?
 
     @Published private(set) var state: State = .unknown
     /// Release notes (plain text from GitHub, cut short) for "변경 내용".
@@ -161,7 +159,6 @@ final class UpdateCheck: ObservableObject {
                     d.set(r.notes, forKey: Self.notesKey)
                     self.notes = r.notes
                     self.state = Self.state(latest: r.version, url: r.url, current: Self.current)
-                    Self.onChecked?()
                 case .none:
                     d.set(false, forKey: Self.lastOKKey)
                     // keep a known result from earlier; otherwise "확인 못 함" / "인터넷에 연결되어 있지 않음"
