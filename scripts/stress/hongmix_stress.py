@@ -17,6 +17,7 @@ import stresslib as sl
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 API = "http://127.0.0.1:8088/api/"
+PING_BG = "http://127.0.0.1:8088/api/ping-bg"   # 2.9.6: answered off HongMix's main thread
 # HongMix's HTTP password (Basic auth, any user name), only from the environment: never stored or logged
 _pw = os.environ.get("HONGMIX_API_PASSWORD", "")
 AUTH = ("Basic " + __import__("base64").b64encode((":" + _pw).encode()).decode()) if _pw else ""
@@ -26,6 +27,8 @@ SRT_PORT = 9119
 SRT_OUT_PORT = 9201          # STREAM output → a local ffmpeg listener (nothing leaves the Mac)
 WEB_PORT = 8766              # local page for the Browser input
 NDI_NAME = "HongMix Stress"
+# HONGMIX_STRESS_BACKGROUND=1: launch with open -g (HongMix stays behind the frontmost app; the screen is not taken)
+OPEN_BG = ["-g"] if os.environ.get("HONGMIX_STRESS_BACKGROUND") == "1" else []
 NDI_COUNT = 6
 NDI_LIB = "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib"
 
@@ -108,7 +111,118 @@ def api(fn=None, timeout=8, **params):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status == 200, r.read().decode("utf-8", "replace")
     except Exception as e:
+        if HANG_WATCH is not None and is_timeout(e):
+            HANG_WATCH.on_timeout(fn or "state")
         return False, str(e)
+
+
+def is_timeout(e):
+    if isinstance(e, TimeoutError):          # socket.timeout is TimeoutError since 3.10
+        return True
+    r = getattr(e, "reason", None)
+    return isinstance(r, TimeoutError) or "timed out" in str(e).lower()
+
+
+def ping_bg(timeout=2):
+    """/api/ping-bg (2.9.6): HongMix's hang watchdog counters, answered on the HTTP queue, so it still answers while
+    the main thread is stuck. None = no answer (the app is gone or its HTTP server is stuck too)."""
+    req = urllib.request.Request(PING_BG)
+    if AUTH:
+        req.add_header("Authorization", AUTH)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8", "replace")).get("mainHangs") or {}
+    except Exception:
+        return None
+
+
+class HangWatch:
+    """On an API timeout: ask /api/ping-bg whether HongMix's main thread is hung ("main hung N ms") or the API was just
+    slow, and the first time in each hang run `sample <pid> 3` into the run folder (HongMix writes its own stacks to
+    ~/Movies/HongMix/Incidents too; `sample` is the outside view). At the end, this run's uiHang incident folders are
+    copied into the run folder with their stacks demangled (`xcrun swift-demangle`)."""
+
+    INCIDENTS = os.path.expanduser("~/Movies/HongMix/Incidents")
+
+    def __init__(self, folder, log, pid_fn):
+        self.folder, self.log, self.pid_fn = folder, log, pid_fn
+        self.t0 = time.time()
+        self.lock = threading.Lock()
+        self.sampled, self.procs, self.events = set(), [], []
+
+    def on_timeout(self, where):
+        h = ping_bg()
+        if h is None:
+            self.log.write("note", msg=f"API timeout ({where}); /api/ping-bg didn't answer either (app gone or HTTP stuck)")
+            with self.lock:
+                self.events.append({"t": self.log.t(), "where": where, "pingBg": False})
+            return
+        lag, hung, n = h.get("mainLagMs") or 0, bool(h.get("hungNow")), h.get("count") or 0
+        if not hung:
+            self.log.write("note", msg=f"API timeout ({where}) but main answers (lag {lag} ms): slow, not hung")
+            with self.lock:
+                self.events.append({"t": self.log.t(), "where": where, "hung": False, "lagMs": lag})
+            return
+        self.log.write("error", where=where, msg=f"main hung {lag} ms", hang=n, longestMs=h.get("longestMs"))
+        with self.lock:
+            self.events.append({"t": self.log.t(), "where": where, "hung": True, "lagMs": lag, "hang": n})
+            if n in self.sampled:
+                return
+            self.sampled.add(n)
+            pid = self.pid_fn()
+            if not pid:
+                return
+            path = os.path.join(self.folder, f"sample-hang{n}-pid{pid}.txt")
+            try:
+                self.procs.append(subprocess.Popen(["/usr/bin/sample", str(pid), "3", "-file", path],
+                                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                self.log.write("note", msg=f"sampling the hung app (hang #{n}) → {os.path.basename(path)}")
+            except OSError as e:
+                self.log.write("error", where="sample", msg=str(e)[:200])
+
+    def collect_stacks(self):
+        """This run's <date>_uiHang folders → <run>/hangs/<folder>/, stacks*.txt also as *.demangled.txt."""
+        out = []
+        try:
+            names = sorted(os.listdir(self.INCIDENTS))
+        except OSError:
+            return out
+        for n in names:
+            src = os.path.join(self.INCIDENTS, n)
+            if not n.endswith("_uiHang") or not os.path.isdir(src) or os.path.getmtime(src) < self.t0 - 5:
+                continue
+            dst = os.path.join(self.folder, "hangs", n)
+            shutil.copytree(src, dst, dirs_exist_ok=True)
+            for f in sorted(os.listdir(dst)):
+                if not (f.startswith("stacks") and f.endswith(".txt")) or f.startswith("stacks-raw") or ".demangled" in f:
+                    continue
+                try:
+                    with open(os.path.join(dst, f), "rb") as i:
+                        r = subprocess.run(["xcrun", "swift-demangle"], stdin=i, capture_output=True, timeout=60)
+                    if r.returncode == 0 and r.stdout:
+                        with open(os.path.join(dst, f[:-4] + ".demangled.txt"), "wb") as o:
+                            o.write(r.stdout)
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    self.log.write("error", where="swift-demangle", msg=str(e)[:200])
+            out.append(os.path.relpath(dst, self.folder))
+        return out
+
+    def summary(self):
+        for p in self.procs:                 # a running `sample` takes ~3 s
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        h = ping_bg() or {}
+        folders = self.collect_stacks()
+        with self.lock:
+            hung = [e for e in self.events if e.get("hung")]
+            return {"apiTimeouts": len(self.events), "hungSeen": len(hung),
+                    "maxLagMsSeen": max((e["lagMs"] for e in hung), default=0), "samples": len(self.sampled),
+                    "appCount": h.get("count"), "appLongestMs": h.get("longestMs"), "stackFolders": folders}
+
+
+HANG_WATCH = None
 
 
 def state():
@@ -145,8 +259,17 @@ def quit_app(log):
     time.sleep(3)
 
 
+def set_silent(on):
+    """2.9.5: HongMix's alert sounds (signal-loss Tink/Sosumi, wake Funk, Video Cue beep) stay quiet while a test
+    runs (`stressSilent`, honoured by the app, never set by it). Deleted again at the end of every run."""
+    if on:
+        subprocess.run(["defaults", "write", BUNDLE, "stressSilent", "-bool", "true"], capture_output=True)
+    else:
+        subprocess.run(["defaults", "delete", BUNDLE, "stressSilent"], capture_output=True)
+
+
 def launch_app(app, log, wait=60):
-    subprocess.run(["open", "-n", app])
+    subprocess.run(["open", *OPEN_BG, "-n", app])
     deadline = time.time() + wait
     while time.time() < deadline:
         try:
@@ -226,6 +349,8 @@ class Runner:
         self.rec_dir = os.path.join(self.dir, "recordings")
         os.makedirs(self.rec_dir, exist_ok=True)
         self.log = Log(self.dir, self.seed)
+        global HANG_WATCH
+        HANG_WATCH = HangWatch(self.dir, self.log, lambda: self.pid)
         self.samples, self.restarts = [], []
         self.stop_sampling = threading.Event()
         self.pid = None
@@ -253,8 +378,19 @@ class Runner:
                 rec = {"t": self.log.t(), "render": s["render"], "cpu": cpu, "rssMB": rss,
                        "audioUnder": sum((x.get("mixUnderflows") or 0) for x in s["inputStats"].values())
                                      + sum((x.get("underflowCallbacks") or 0) for x in s["audioOut"].values()),
+                       # 2.9.6: ring starved (HongMix) vs source silent; without the split starved = all
+                       "audioSplit": sl.audio_underflows(s["inputStats"], s["audioOut"]),
+                       "starvedByInput": {str(k): v.get("mixUnderflowsRingStarved") for k, v in s["inputStats"].items()},
+                       "jitterExtraMs": {str(k): v.get("audioJitterExtraMs") for k, v in s["inputStats"].items()},
                        "audioBufMs": {str(k): v.get("audioBufferMs") for k, v in s["inputStats"].items()},
+                       # NDI inputs: longest gap between audio frames since the last read (late sound shows here)
+                       "ndiAudioGapMs": {str(k): v.get("ndiAudioGapMaxMs") for k, v in s["inputStats"].items()
+                                         if v.get("ndiAudioGapMaxMs") is not None},
                        "underByInput": {str(k): v.get("mixUnderflows") or 0 for k, v in s["inputStats"].items()},
+                       # 2.9.6 (248): sound skipped / held back while audible (re-align), no underflow counter sees it
+                       "skipsByInput": {str(k): (v.get("audioSkips") or 0) + (v.get("audioRealignWaits") or 0)
+                                        for k, v in s["inputStats"].items()},
+                       "skipMaxMs": max([v.get("audioSkipMaxMs") or 0 for v in s["inputStats"].values()] or [0]),
                        "srtBufMs": {str(k): v.get("bufferMs") for k, v in s["srt"].items()},
                        "reconnects": sum((o.get("reconnects") or 0) for o in s["outputs"].values()),
                        "positions": {i["title"]: (i.get("position"), i.get("duration"), i.get("state")) for i in s["inputs"]},
@@ -294,6 +430,7 @@ class Runner:
             self.log.write("note", msg="user session backed up", to=self.backup)
         write_test_project(self.rec_dir)
         set_hardware_look(True)
+        set_silent(True)
         launch_app(self.args.app, self.log)
         self.pid = app_pid(self.args.app)
         st = state()
@@ -332,6 +469,8 @@ class Runner:
         self.act("SetOutput4", value="Input", input="02_h264_720p5994.mp4")
         self.ndi_ok = self.act("StartExternal")
         names = [f"{NDI_NAME} {k}" for k in range(1, NDI_COUNT + 1)]
+        if self.args.obs_like:
+            names += self.start_obs_like()
         external = []
         found = ndi_find(names, others=external) if self.ndi_ok else {}
         self.log.write("check", msg="NDI sources found", found=list(found.values()), external=external)
@@ -355,6 +494,23 @@ class Runner:
             raise SetupError(f"LoopOn did not take: {not_looping}")
         self.act("CutDirect", input="04_h264_1080p50_bars.mp4")
         self.act("PreviewInput", input="01_h264_1080p2997_stereo48k.mp4")
+        # silent on the operator's Mac: Program audio off the monitor / headphone output (not saved in any
+        # project or setting; the next launch starts at full level again)
+        self.act("SetHeadphonesVolume", value="0")
+
+    def start_obs_like(self):
+        """2.9.5: two local senders shaped like OBS's NDI output (UYVY/UYVA 1080p60 + audio; optional flapping and
+        format changes), instead of devices on the LAN. Returns their NDI source names."""
+        exe = os.path.join(ROOT, "build", "ndi_obs_sender")
+        if not os.path.exists(exe):
+            subprocess.run(["bash", os.path.join(ROOT, "tests", "ndi_obs_sender", "build.sh")], check=True,
+                           stdout=subprocess.DEVNULL)
+        modes = [m for m in self.args.obs_like.split(",") if m and m != "plain"]
+        cmd = [exe, "--seed", str(self.seed)] + [f"--{m}" for m in modes if m in ("alpha", "flap", "change")]
+        self.helper(cmd, "obs-like-sender")
+        self.log.write("note", msg="OBS-like NDI sender started", modes=modes or ["uyvy"])
+        time.sleep(2)
+        return ["HongMix OBS-like PGM", "HongMix OBS-like Preview"]
 
     def helper(self, cmd, name, **kw):
         p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=open(os.path.join(self.dir, name + ".log"), "a"), **kw)
@@ -477,9 +633,31 @@ class Runner:
             self.log.write("phase", name="ndi-loss")
             self.act("StopExternal"); time.sleep(6); self.act("StartExternal"); time.sleep(8)
 
+    def stop_outputs(self):
+        """2.9.5: before the TEST HongMix quits (mid-run restart and cleanup), stop every output and wait until
+        none runs. A quit while one still runs shows HongMix's "송출/녹화가 진행 중입니다" alert on the operator's
+        screen. Never used on the operator's own HongMix (setup), where that alert protects a live show."""
+        for fn in ("StopRecording", "StopExternal", "StopStreaming", "StopMultiCorder", "GuestCallStop"):
+            try:
+                api(fn)
+            except Exception:
+                pass
+        live = []
+        for _ in range(30):
+            try:
+                live = [k for k, o in state()["outputs"].items() if o.get("state") in (1, 2, 3)]
+            except Exception:
+                live = []
+            if not live:
+                break
+            time.sleep(0.5)
+        if live:
+            self.log.write("note", msg="outputs still running before quit", outputs=live)
+
     def restart_app(self, look):
         self.log.write("phase", name="restart", hardwareLook=look)
         self.stop_srt()
+        self.stop_outputs()
         quit_app(self.log)
         set_hardware_look(look)
         self.restarts.append(self.log.t())
@@ -589,6 +767,13 @@ class Runner:
         """Does [t0, t1] overlap a restart window (5 s before the quit … 30 s after the restart began)?"""
         return any(t1 >= r - 5 and t0 <= r + 30 for r in self.restarts)
 
+    def split_delta(self, key):
+        """Growth of one 2.9.6 audio underflow count ("starved" / "silent") over the run, restarts left out."""
+        if len(self.samples) < 2:
+            return None
+        return sum(max(0, y["audioSplit"][key] - x["audioSplit"][key]) for x, y in zip(self.samples, self.samples[1:])
+                   if not self.in_restart(x["t"], y["t"]))
+
     def check_clips(self):
         moving, total = 0, 0
         by_title = {}
@@ -654,6 +839,10 @@ class Runner:
             "rssGrowthMB": round(rss[-1] - rss[0], 1) if len(rss) > 1 else None,
             "audioUnderflowDelta": sum(max(0, y["audioUnder"] - x["audioUnder"]) for x, y in zip(self.samples, self.samples[1:])
                                        if not self.in_restart(x["t"], y["t"])) if len(au) > 1 else None,
+            # 2.9.6: the verdict counts only what HongMix starved; source-silent underflows are reported beside it
+            "audioRingStarvedDelta": self.split_delta("starved"),
+            "audioSourceSilentDelta": self.split_delta("silent"),
+            "audioUnderflowSplit": all(x["audioSplit"]["split"] for x in self.samples) if self.samples else None,
             "outputReconnects": max((x["reconnects"] for x in self.samples), default=None),
             "clipsAdvancingPct": self.check_clips(),
             "recordingDecodeErrors": self.check_recordings(),
@@ -668,6 +857,33 @@ class Runner:
         if self.samples:
             first, last = self.samples[0].get("underByInput", {}), self.samples[-1].get("underByInput", {})
             self.results["tests"]["audioUnderflowsByInput"] = {k: v - first.get(k, 0) for k, v in last.items() if v - first.get(k, 0) > 0}
+            # 2.9.6 (246): summed sample to sample with restarts left out, like audioRingStarvedDelta (first vs last
+            # sample lost everything before the last restart, so the rest looked like output underflows)
+            by = {}
+            for x, y in zip(self.samples, self.samples[1:]):
+                if self.in_restart(x["t"], y["t"]):
+                    continue
+                xs = x.get("starvedByInput") or {}
+                for k, v in (y.get("starvedByInput") or {}).items():
+                    d = (v or 0) - (xs.get(k) or 0)
+                    if d > 0:
+                        by[k] = by.get(k, 0) + d
+            self.results["tests"]["audioRingStarvedByInput"] = by
+            sk = {}
+            for x, y in zip(self.samples, self.samples[1:]):
+                if self.in_restart(x["t"], y["t"]):
+                    continue
+                xs = x.get("skipsByInput") or {}
+                for k, v in (y.get("skipsByInput") or {}).items():
+                    d = (v or 0) - (xs.get(k) or 0)
+                    if d > 0:
+                        sk[k] = sk.get(k, 0) + d
+            self.results["tests"]["audioSkipsByInput"] = sk
+            self.results["tests"]["audioSkipMaxMs"] = max((x.get("skipMaxMs") or 0 for x in self.samples), default=0)
+            jx = [v for x in self.samples for v in x.get("jitterExtraMs", {}).values() if v]
+            self.results["tests"]["audioJitterExtraMsMax"] = max(jx) if jx else 0
+            ng = [v for x in self.samples for v in x.get("ndiAudioGapMs", {}).values() if v]
+            self.results["tests"]["ndiAudioGapMsMax"] = max(ng) if ng else None
         bufs = [v for x in self.samples for v in x["audioBufMs"].values() if v is not None]
         srt = [v for x in self.samples for v in x["srtBufMs"].values() if v is not None]
         self.results["buffers"] = {"audioBufferMs": [min(bufs), max(bufs)] if bufs else None,
@@ -691,15 +907,13 @@ class Runner:
         self.results["skipped"] += ["DeckLink / SDI: no hardware test set up"]
         self.results["notTested"] += ["A/V sync: no measurement set up (needs a flash/beep test signal and analysis)",
                                       "External picture check (monitor / capture of the outputs): not set up"]
+        self.results["tests"]["mainHangs"] = HANG_WATCH.summary() if HANG_WATCH else None
         self.results["failures"] = sl.evaluate(self.criteria, measured)
         self.results["passed"] = not self.results["failures"]
 
     def cleanup(self, keep_files):
         self.stop_srt()
-        try:
-            api("StopRecording"); api("StopExternal"); api("StopStreaming"); api("GuestCallStop")
-        except Exception:
-            pass
+        self.stop_outputs()
         for p in self.helpers:
             if p.poll() is None:
                 p.terminate()
@@ -708,6 +922,7 @@ class Runner:
                 except subprocess.TimeoutExpired:
                     p.kill()
         quit_app(self.log)
+        set_silent(False)
         if os.path.exists(self.backup):
             shutil.copy2(self.backup, SESSION)
             self.log.write("note", msg="user session restored")
@@ -718,7 +933,7 @@ class Runner:
                 os.remove(os.path.join(self.dir, f))
         if not keep_files and os.path.isdir(self.rec_dir):
             shutil.rmtree(self.rec_dir)
-        subprocess.run(["open", "-n", self.args.app])
+        subprocess.run(["open", *OPEN_BG, "-n", self.args.app])
 
     def report(self):
         r = self.results
@@ -742,7 +957,15 @@ class Runner:
             lines.append(f"- {x['file']}: {x['duration']:.1f} s, decode errors {x['decodeErrors']}, streams "
                          + ", ".join(f"{s.get('codec_type')}:{s.get('codec_name')}" for s in x["streams"]))
         lines += ["", f"Clips keep playing: {r['tests'].get('clipsKeepPlaying')}", f"Source loss seen (signalLost): {r['tests'].get('sourceLossSeen')}",
-                  f"Buffers: {r.get('buffers')}", "", "## NOT TESTED", ""] + [f"- {x}" for x in r["notTested"]]
+                  f"Audio underflows by input (all): {r['tests'].get('audioUnderflowsByInput')}",
+                  f"Audio ring starved by input (HongMix side, the verdict): {r['tests'].get('audioRingStarvedByInput')}"
+                  f"  ·  adaptive buffer max +{r['tests'].get('audioJitterExtraMsMax')} ms"
+                  f"  ·  NDI audio arrival gap max {r['tests'].get('ndiAudioGapMsMax')} ms",
+                  f"Audio skips / re-align gaps by input (heard, no underflow): {r['tests'].get('audioSkipsByInput')}"
+                  f"  ·  longest skip {r['tests'].get('audioSkipMaxMs')} ms",
+                  f"Buffers: {r.get('buffers')}",
+                  f"Main-thread hangs (API timeouts → /api/ping-bg, `sample` files in the run folder): {r['tests'].get('mainHangs')}",
+                  "", "## NOT TESTED", ""] + [f"- {x}" for x in r["notTested"]]
         lines += ["", "## SKIPPED", ""] + [f"- {x}" for x in r["skipped"]]
         with open(os.path.join(self.dir, "report.md"), "w") as f:
             f.write("\n".join(lines) + "\n")
@@ -759,7 +982,11 @@ def main():
     ap.add_argument("--interval", type=float, default=2.0, help="seconds between samples")
     ap.add_argument("--max-steps", type=int, default=15, help="stress: load steps before giving up")
     ap.add_argument("--keep", action="store_true", help="keep recordings even when the run passes")
-    ap.add_argument("--ndi-external", type=int, default=4, help="also receive up to N NDI sources from other senders")
+    ap.add_argument("--ndi-external", type=int, default=0,
+                    help="also receive up to N NDI sources from other senders on the LAN (default 0: no outside devices)")
+    ap.add_argument("--obs-like", nargs="?", const="plain", default=None, metavar="MODES",
+                    help="start the local OBS-like NDI sender (tests/ndi_obs_sender) and add its PGM + Preview; "
+                         "MODES: comma list of alpha, flap, change (e.g. --obs-like flap,change); no value = UYVY 1080p60")
     args = ap.parse_args()
     run = Runner(args)
     print(f"run folder: {run.dir}  seed: {run.seed}", flush=True)

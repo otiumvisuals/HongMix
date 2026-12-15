@@ -1,4 +1,4 @@
-<sub>HongMix 2.9.1 Manual · [Contents](README.md)</sub>
+<sub>HongMix 3.0.0 Manual · [Contents](README.md)</sub>
 
 # 9. Outputs
 
@@ -100,6 +100,8 @@ While recording, the section shows **Time left on this disk** and the backup fil
 
 <img src="../../screenshots/2.8.2/01-stream-settings-en.png" width="640" alt="Streaming settings">
 
+<p align="center"><img src="../../screenshots/3.0.0/d-rtmps-target-en.png" width="480" alt="Verify TLS certificate"></p>
+
 1. Open **Streaming Settings** with the gear on **STREAM**. Click **Add Stream**.
 2. Choose YouTube, Twitch or another service under **Platform** and the **Recommended** settings (resolution and bitrate) are filled in. **↺ Use recommended** restores them, and **Official recommended settings** opens the platform's guidance page.
 3. Enter the **Server URL** and **Stream Key**. For SRT: **Caller (connect to remote)** or **Listener (wait for caller)**, latency, passphrase, Stream ID.
@@ -112,7 +114,7 @@ While recording, the section shows **Time left on this disk** and the backup fil
 
 <img src="../../screenshots/2.9.0/encoding-en.png" width="640" alt="SRT CBR encoding">
 
-- While connecting, reconnecting or in error, **STREAM** blinks orange; once connected it is red. The **Stream monitor** shows the last 60 seconds of bitrate (orange = drops), SRT RTT and loss, and reconnects.
+- While connecting, reconnecting or in error, **STREAM** blinks orange; once connected it is red. A failed connection says why: the server refused the stream key (expired or single-use key, or the live isn't set up, e.g. Facebook Live Producer), the secure connection (RTMPS) failed, the server address can't be found, or the server can't be reached (port/firewall). FFmpeg's own message is on the line below and on hover. The **Stream monitor** shows the last 60 seconds of bitrate (orange = drops), SRT RTT and loss, and reconnects.
 - **Dual Path (Backup Stream)**: makes one more output with the same settings and sends it to a second server (YouTube's backup URL, a second SRT address).
 - **Broadcast delay**: see [Broadcast delay and DUMP](#broadcast-delay-and-dump).
 - **Return feed (SRT, back to the field)**: choose it under Add Output. It sends the program picture back to the field as an SRT listener. It runs independently of STREAM.
@@ -281,7 +283,7 @@ MultiCorder records each chosen input to its own file, showing that input's own 
 
 <img src="../../screenshots/2.9.0/talentcue-en.png" width="640" alt="Talent Cue">
 
-**Talent Cue** on the bottom bar. This is the picture for the stage monitor that presenters and hosts see.
+**⋯ Tools › Talent Cue** on the bottom bar. This is the picture for the stage monitor that presenters and hosts see.
 
 1. Countdown or count-up, **Length**, **+1 min** / **−1 min**, **Reset**. Change color **From remaining time** and **Make it stand out (blink)**.
 2. **Messages (prepare → show / hide)**: prepare phrases such as "Please wrap up" in advance and press them. You can type your own too.
@@ -340,6 +342,21 @@ Latency must be at least 4 times the RTT to avoid dropouts (orange = too low).
 ### Snapshot
 
 **⋯ Tools › Save Snapshot**: saves the current Program as a PNG.
+
+
+## NDI output names and output sources (3.0.0)
+
+Every NDI output gets its own name, and the External Outputs list can show what each output sends.
+
+**Step by step**
+1. **EXTERNAL**'s gear › External Output Settings › add an NDI output: it takes the first free name ("HongMix Program 2", "… 3").
+2. To see each output's source in the list, turn on **Settings › Appearance › Show each output's source in the External Outputs list**. Each row then shows "→ Program", "→ Output 2: Preview" or "→ 3. Camera" after its name.
+
+**Options and defaults**: source display **off** (list as before). Unique NDI names are always on.
+
+**Common mistakes**
+- *"NDI name '…' is already used by output '…'. Choose another name."* Two outputs can't send under the same NDI name: rename one and start it again.
+- *An old project had two outputs with the same name.* It still opens; the later ones are renamed "Name (2)", "Name (3)". Update the receivers (vMix, OBS, monitors) to the new names.
 
 ---
 

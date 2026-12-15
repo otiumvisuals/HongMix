@@ -70,7 +70,7 @@ struct PTZPanel: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(ptz.config.presets) { p in
-                            Button("\(p.number) \(p.name)") { ptz.recallPreset(p.number) }
+                            Button("\(p.number) \(p.displayName)") { ptz.recallPreset(p.number) }
                                 .buttonStyle(.borderedProminent)
                                 .tint(ptz.activePreset == p.number ? .accentColor : .gray)
                                 .contextMenu {
@@ -92,7 +92,7 @@ struct PTZPanel: View {
                 if ptz.config.recallOnPreview, !ptz.config.presets.isEmpty {
                     Picker(L("이동할 프리셋"), selection: Binding(get: { ptz.config.previewPreset ?? ptz.config.presets[0].number },
                                                              set: { ptz.config.previewPreset = $0 })) {
-                        ForEach(ptz.config.presets) { Text("\($0.number) \($0.name)").tag($0.number) }
+                        ForEach(ptz.config.presets) { Text("\($0.number) \($0.displayName)").tag($0.number) }
                     }
                 }
                 Text(L("Program에 나가 있는 카메라는 움직이지 않습니다. 프리셋은 우클릭으로 다시 저장·삭제합니다."))
@@ -111,7 +111,6 @@ struct PTZJoystick: View {
     @ObservedObject var ptz: PTZController
     @ViewState private var offset: CGSize = .zero
     @ViewState private var dragging = false
-    private let keepAlive = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 
     var body: some View {
         GeometryReader { g in
@@ -132,7 +131,13 @@ struct PTZJoystick: View {
                     offset = .zero
                     ptz.stopMove()
                 })
-            .onReceive(keepAlive) { _ in if dragging { send(r * 0.75) } }
+            // 2.9.5: the 200 ms keep-alive runs only while a drag is held (was a timer firing all the time)
+            .task(id: dragging) {
+                while dragging, !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    if dragging, !Task.isCancelled { send(r * 0.75) }
+                }
+            }
         }
     }
 
@@ -146,7 +151,6 @@ struct PTZZoomRocker: View {
     @ObservedObject var ptz: PTZController
     @ViewState private var x: CGFloat = 0
     @ViewState private var dragging = false
-    private let keepAlive = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 
     var body: some View {
         GeometryReader { g in
@@ -168,7 +172,13 @@ struct PTZZoomRocker: View {
                     x = 0
                     ptz.zoomStop()
                 })
-            .onReceive(keepAlive) { _ in if dragging { ptz.zoom(Double(x / (half - 18))) } }
+            // 2.9.5: the 200 ms keep-alive runs only while a drag is held (was a timer firing all the time)
+            .task(id: dragging) {
+                while dragging, !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    if dragging, !Task.isCancelled { ptz.zoom(Double(x / (half - 18))) }
+                }
+            }
         }
     }
 }

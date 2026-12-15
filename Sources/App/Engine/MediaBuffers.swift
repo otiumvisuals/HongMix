@@ -53,9 +53,10 @@ struct VideoFormat: Codable, Hashable, Identifiable {
 
 /// Creates IOSurface-backed, Metal-compatible BGRA pixel buffer pools.
 enum PixelBufferFactory {
-    static func makePool(width: Int, height: Int, minimumCount: Int = 3) -> CVPixelBufferPool? {
+    static func makePool(width: Int, height: Int, minimumCount: Int = 3,
+                         format: OSType = kCVPixelFormatType_32BGRA) -> CVPixelBufferPool? {
         let pixelAttrs: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferPixelFormatTypeKey as String: format,
             kCVPixelBufferWidthKey as String: width,
             kCVPixelBufferHeightKey as String: height,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
@@ -137,6 +138,10 @@ final class VideoSlot {
     private var pool: CVPixelBufferPool?
     private var poolWidth = 0
     private var poolHeight = 0
+    /// 2.9.6 NDI UYVY: its own '422v' pool, so a sender switching to alpha (BGRA) doesn't thrash the BGRA pool.
+    private var yuvPool: CVPixelBufferPool?
+    private var yuvPoolWidth = 0
+    private var yuvPoolHeight = 0
     private var frames: UInt64 = 0
     private var lastTime: CFTimeInterval = 0
     /// 2.8.9 lip sync: when the frame a render that picked frames at `t` showed arrived (file frames arrive when
@@ -151,12 +156,92 @@ final class VideoSlot {
         lock.lock()
         defer { lock.unlock() }
         if let s = _substitute { renderedArrival = 0; return s }
+        if avDelay > 0, !followsProgramRate, let picked = pickDelayedLocked() {
+            renderedArrival = picked.at
+            return picked.pb
+        }
         if InputFrameSync.enabled, !followsProgramRate, let picked = pickSyncedLocked() {
             renderedArrival = picked.at
             return picked.pb
         }
         renderedArrival = buffer == nil ? 0 : lastTime
         return buffer
+    }
+
+    // MARK: 2.9.6 (248) live input lip sync (LiveLipSync)
+    // A live input's sound waits in its ring for the 120 ms capture/network cushion before it is mixed, while its
+    // picture went on air the moment it arrived: sound 120 ms (7 frames at 59.94) behind picture. With a delay
+    // set, the slot keeps its last frames and the render shows the one `avDelay` × source rate frames behind the
+    // newest: the picture is held back as long as the sound (to the nearest source frame).
+    // Thumbnails, snapshots and the signal-loss check keep using the newest frame.
+    private var avDelay: Double = 0
+    private var delayFrames: [CVPixelBuffer?] = Array(repeating: nil, count: VideoSlot.delayCapacity)
+    private var delayTimes: [CFTimeInterval] = Array(repeating: 0, count: VideoSlot.delayCapacity)
+    private var delayIndex = 0
+    private var delayPickTick: UInt64 = .max
+    private var delayPick: (pb: CVPixelBuffer, at: CFTimeInterval)?
+    private var delayK = -1          // source frames behind the newest (-1 = rate not known yet)
+    /// 0.5 s at 60 fps: room for the cushion plus the adaptive buffer's extra (never allocated per frame).
+    static let delayCapacity = 32
+
+    /// Seconds the picture is held back (0 = newest frame, as before). Mixer thread; changes rarely.
+    func setAVDelay(_ seconds: Double) {
+        let d = max(0, min(seconds, 0.45))
+        lock.lock()
+        if d != avDelay {
+            avDelay = d
+            delayPickTick = .max; delayPick = nil; delayK = -1
+            if d == 0 { clearDelayLocked() }
+        }
+        lock.unlock()
+    }
+    var currentAVDelay: Double { lock.lock(); defer { lock.unlock() }; return avDelay }
+
+    /// lock held (store). The delay is kept as a whole number of source frames (`delayK` behind the newest), not
+    /// as an age: an age threshold flips between two frames whenever arrivals sit near it (measured: a doubled
+    /// then a skipped frame every few seconds on NDI). Counting frames keeps the newest-frame cadence exactly.
+    private func noteDelayFrameLocked(_ pb: CVPixelBuffer, at now: CFTimeInterval) {
+        delayIndex = (delayIndex + 1) % delayFrames.count
+        delayFrames[delayIndex] = pb
+        delayTimes[delayIndex] = now
+        let interval = averageInterval()
+        if interval > 0.002 {
+            let exact = avDelay / interval
+            // hysteresis: a source whose rate wobbles around the half frame doesn't hop between two delays
+            if delayK < 0 || abs(exact - Double(delayK)) > 0.6 {
+                delayK = min(delayFrames.count - 3, max(0, Int(exact.rounded())))
+            }
+        }
+        // frames older than the one `delayK` back are never needed again: release them (pool buffers go back)
+        let keep = max(0, delayK) + 1
+        for k in (keep + 1)..<delayFrames.count {
+            let i = (delayIndex - k + delayFrames.count) % delayFrames.count
+            guard delayFrames[i] != nil else { break }
+            delayFrames[i] = nil; delayTimes[i] = 0
+        }
+    }
+
+    /// lock held (render thread): one decision per render tick (Program, Preview and MultiView show the same frame).
+    private func pickDelayedLocked() -> (pb: CVPixelBuffer, at: CFTimeInterval)? {
+        let t = VideoSlot.renderTickID
+        if t == delayPickTick { return delayPick }
+        delayPickTick = t
+        guard delayK >= 0 else { delayPick = nil; return nil }     // rate not known yet: newest frame
+        var pick: Int?
+        for k in 0...delayK {
+            let i = (delayIndex - k + delayFrames.count) % delayFrames.count
+            guard delayFrames[i] != nil else { break }
+            pick = i                      // `delayK` back, or the oldest kept while the queue fills
+        }
+        guard let i = pick, let pb = delayFrames[i] else { delayPick = nil; return nil }
+        delayPick = (pb, delayTimes[i])
+        return delayPick
+    }
+
+    /// lock held.
+    private func clearDelayLocked() {
+        for i in 0..<delayFrames.count { delayFrames[i] = nil; delayTimes[i] = 0 }
+        delayPick = nil; delayPickTick = .max; delayK = -1
     }
 
     // MARK: 2.9.5 B-6 input frame sync (off by default: defaults `inputFrameSync`)
@@ -172,6 +257,12 @@ final class VideoSlot {
     private var syncInterval: Double = 0      // smoothed arrival interval
     private var syncDanger: Double = 0        // smoothed share of ticks whose newest frame is near the pick time
     private var syncGuard = false
+    /// 2.9.5: the pick is decided once per render tick (Program, Preview, MultiView all get the same frame and
+    /// the hysteresis advances once a tick, not once per call).
+    private var syncPickTick: UInt64 = .max
+    private var syncPick: (pb: CVPixelBuffer, at: CFTimeInterval)?
+    /// Render tick number, set by the render loop at the start of each tick (render thread only).
+    nonisolated(unsafe) static var renderTickID: UInt64 = 0
 
     /// lock held (store).
     private func noteSyncFrameLocked(_ pb: CVPixelBuffer, at now: CFTimeInterval, previous: CFTimeInterval) {
@@ -186,6 +277,14 @@ final class VideoSlot {
 
     /// lock held (render thread). nil = use the newest frame (option has nothing to add here).
     private func pickSyncedLocked() -> (pb: CVPixelBuffer, at: CFTimeInterval)? {
+        let t = VideoSlot.renderTickID
+        if t == syncPickTick { return syncPick }
+        syncPickTick = t
+        syncPick = decidePickLocked()
+        return syncPick
+    }
+
+    private func decidePickLocked() -> (pb: CVPixelBuffer, at: CFTimeInterval)? {
         guard buffer != nil, syncFrames[syncIndex] != nil else { return nil }
         let tick = 1 / max(1, VideoSlot.programFPS)
         let now = CACurrentMediaTime()
@@ -211,6 +310,7 @@ final class VideoSlot {
     /// lock held.
     private func clearSyncLocked() {
         for i in 0..<syncFrames.count { syncFrames[i] = nil; syncTimes[i] = 0 }
+        syncPick = nil; syncPickTick = .max
         syncGuard = false
         syncDanger = 0
     }
@@ -221,6 +321,11 @@ final class VideoSlot {
     private var monitorTransfer: VTPixelTransferSession?
     private var monitorLastSchedule: CFTimeInterval = 0
     private var monitorJobPending = false
+    /// 2.9.6: thumbnails picked by frame count (every k-th source frame), not by a 2 ms-tolerance clock, so a
+    /// 59.94 source gives an even 29.97 / 5.99 instead of 33 / 50 ms steps. srcInterval = smoothed frame spacing.
+    private var monitorFrameCount = 0
+    private var monitorLastArrival: CFTimeInterval = 0
+    private var monitorSrcInterval: Double = 1.0 / 30
     private var monitorGeneration: UInt64 = 0
     private var monitorConsumers = 0
     /// AVFoundation camera/capture NV12 IOSurfaces can turn black when resized by
@@ -261,6 +366,7 @@ final class VideoSlot {
             if avg > 0, now - lastTime > avg * 1.5, now - lastTime < 1 { lateFrames += 1 }
         }
         if InputFrameSync.enabled && !followsProgramRate { noteSyncFrameLocked(pb, at: now, previous: lastTime) }
+        if avDelay > 0 && !followsProgramRate { noteDelayFrameLocked(pb, at: now) }
         buffer = pb
         frames &+= 1
         lastStoredSequence &+= 1
@@ -342,9 +448,20 @@ final class VideoSlot {
         }
         let now = CACurrentMediaTime()
         monitorLock.lock()
-        guard monitorConsumers > 0, !monitorJobPending, now - monitorLastSchedule >= 1.0 / Double(InputTileRate.fps) - 0.002 else {
+        if monitorLastArrival > 0 {
+            let d = min(0.2, max(1.0 / 240, now - monitorLastArrival))
+            monitorSrcInterval += (d - monitorSrcInterval) * 0.05
+        }
+        monitorLastArrival = now
+        monitorFrameCount &+= 1
+        let tileFPS = Double(max(1, InputTileRate.fps))
+        let k = max(1, Int((1.0 / monitorSrcInterval / tileFPS).rounded()))
+        // every k-th frame; a frame long overdue (source slowed or stalled) goes at once
+        let due = monitorFrameCount >= k || now - monitorLastSchedule >= 1.5 / tileFPS
+        guard monitorConsumers > 0, !monitorJobPending, due else {
             monitorLock.unlock(); return
         }
+        monitorFrameCount = 0
         monitorJobPending = true
         monitorLastSchedule = now
         let generation = monitorGeneration
@@ -399,8 +516,9 @@ final class VideoSlot {
         } else {
             monitorConsumers = max(0, monitorConsumers - 1)
             if monitorConsumers == 0 {
+                // 2.9.5: keep the last thumbnail (a scrolled-off tile of a paused file, a still or a stopped input
+                // comes back with its picture at once, never black); a job still running is dropped
                 monitorGeneration &+= 1
-                monitorBuffer = nil
             }
         }
         monitorLock.unlock()
@@ -585,6 +703,7 @@ final class VideoSlot {
         lock.lock()
         buffer = nil
         clearSyncLocked()
+        clearDelayLocked()
         lock.unlock()
         for m in currentMirrors() { m.clear() }
         monitorLock.lock()
@@ -643,6 +762,36 @@ final class VideoSlot {
         if let t = monitorTransfer { VTPixelTransferSessionInvalidate(t) }
     }
 
+    /// 2.9.6 NDI receive as UYVY (option): packed 4:2:2 from C memory → pooled bi-planar 4:2:2 IOSurface ('422v',
+    /// 2 bytes/pixel instead of BGRA's 4). The shaders read it like NV12 (luma + CbCr planes, normalized
+    /// sampling), so there is no extra GPU pass. Video range; BT.709 from 720 lines up, BT.601 below (NDI's rule).
+    /// Called on the producer thread.
+    func ingest(uyvy: UnsafePointer<UInt8>, width: Int, height: Int, stride: Int, ptsUs: Int64 = -1) {
+        guard width > 1, height > 0, width % 2 == 0 else { return }
+        if yuvPool == nil || yuvPoolWidth != width || yuvPoolHeight != height {
+            yuvPool = PixelBufferFactory.makePool(width: width, height: height,
+                                                  format: kCVPixelFormatType_422YpCbCr8BiPlanarVideoRange)
+            yuvPoolWidth = width
+            yuvPoolHeight = height
+        }
+        guard let pool = yuvPool, let pb = PixelBufferFactory.makeBuffer(pool: pool) else { return }
+        CVPixelBufferLockBaseAddress(pb, [])
+        if let y = CVPixelBufferGetBaseAddressOfPlane(pb, 0), let c = CVPixelBufferGetBaseAddressOfPlane(pb, 1) {
+            mc_uyvy_to_422bi(uyvy, Int32(stride),
+                             y.assumingMemoryBound(to: UInt8.self), Int32(CVPixelBufferGetBytesPerRowOfPlane(pb, 0)),
+                             c.assumingMemoryBound(to: UInt8.self), Int32(CVPixelBufferGetBytesPerRowOfPlane(pb, 1)),
+                             Int32(width), Int32(height))
+        }
+        CVPixelBufferUnlockBaseAddress(pb, [])
+        let hd = height >= 720
+        CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey,
+                              hd ? kCVImageBufferYCbCrMatrix_ITU_R_709_2 : kCVImageBufferYCbCrMatrix_ITU_R_601_4, .shouldPropagate)
+        CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey,
+                              hd ? kCVImageBufferColorPrimaries_ITU_R_709_2 : kCVImageBufferColorPrimaries_SMPTE_C, .shouldPropagate)
+        CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        store(pb, ptsUs: ptsUs)
+    }
+
     /// Copies a BGRA frame from C memory into a pooled pixel buffer. Called on the producer thread.
     func ingest(bgra: UnsafePointer<UInt8>, width: Int, height: Int, stride: Int, ptsUs: Int64 = -1) {
         guard width > 0, height > 0 else { return }
@@ -698,8 +847,6 @@ final class AudioRing {
         data.deallocate()
         mc_audio_drift_destroy(drift)
     }
-
-    var capacitySeconds: Double { lock.lock(); defer { lock.unlock() }; return Double(capacity) / 48000 }
 
     /// 2.8.10: room for a long audio delay (up to 6 s). Only grows; never called on the mixer or an audio I/O
     /// thread (the input's settings call it). The new buffer is allocated outside the lock; the queued
@@ -823,9 +970,6 @@ final class AudioRing {
         mc_audio_drift_reset(drift, keepRate ? 1 : 0)
     }
 
-    /// Current read-rate correction in ppm (+ = source clock faster than the mixer). Diagnostics only.
-    var driftPPM: Double { (mc_audio_drift_ratio(drift) - 1) * 1_000_000 }
-
     func skip(frames: Int) {
         lock.lock()
         let n = min(frames, count)
@@ -867,6 +1011,9 @@ final class AudioRing {
         guard hasDue else { return nil }
         return dueAnchor + Double(written - Int64(count) - dueIndex) / 48000
     }
+
+    /// 2.9.6: frames written since the ring was made (AudioUnderflow.Judge; mixer thread, every 0.5 s).
+    var writtenFrames: Int64 { lock.lock(); defer { lock.unlock() }; return written }
 
     var diagnostics: (available: Int, written: Int64, read: Int64, shortReads: Int64, minReadAvailable: Int?) {
         lock.lock(); defer { lock.unlock() }
@@ -953,11 +1100,21 @@ final class AudioBlockClock {
         t.start()
     }
 
+    /// Stops and waits (up to 0.5 s) until the thread has left its current block, so no block runs after this.
+    func stopAndWait() {
+        let t = thread
+        stop()
+        var waited = 0
+        while let t, !t.isFinished, waited < 250 { usleep(2000); waited += 1 }
+    }
+
     /// Returns at once; the thread ends after its current block.
     func stop() {
         state.withLock { $0.running = false; $0.generation += 1 }
         thread = nil
     }
+
+    private static let gate = OSAllocatedUnfairLock()
 
     private func run(generation: Int) {
         var tb = mach_timebase_info_data_t()
@@ -969,7 +1126,16 @@ final class AudioBlockClock {
         while state.withLock({ $0.running && $0.generation == generation }) {
             let now = Double(mach_absolute_time() - start) / ticksPerSecond
             let n = schedule.due(at: now)
-            for _ in 0..<n { body(blockFrames) }
+            for _ in 0..<n {
+                // One block at a time in the whole app, and never one from a clock already stopped: a clock that
+                // outlived stopAndWait's 0.5 s finishes its block before a new clock's first (2.9.5 review).
+                let ran = Self.gate.withLock { () -> Bool in
+                    guard state.withLock({ $0.running && $0.generation == generation }) else { return false }
+                    body(blockFrames)
+                    return true
+                }
+                if !ran { break }
+            }
             mach_wait_until(start + UInt64(schedule.nextDeadline * ticksPerSecond))
         }
     }
@@ -1091,3 +1257,4 @@ enum Slates {
         return pb
     }
 }
+

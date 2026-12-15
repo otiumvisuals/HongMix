@@ -4,6 +4,8 @@
 #include "mc_util.h"
 #define MC_SRT_INTERNAL 1
 #include "mc_srt.h"
+#include "mc_stream_err.h"
+#include "mc_frame_fit.h"
 
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
@@ -224,7 +226,7 @@ static void vq_clear(mc_output *o) {
 }
 
 static void ostatus(mc_output *o, int state, const char *fmt, ...) {
-    char buf[512];
+    char buf[1024];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
@@ -233,6 +235,26 @@ static void ostatus(mc_output *o, int state, const char *fmt, ...) {
     o->stats.state = state;
     pthread_mutex_unlock(&o->lock);
     if (o->status_cb) o->status_cb(o->user, state, buf);
+}
+
+/* 2.9.5 (#124): FFmpeg error lines logged on this output thread since the connect began (mc_log.c). */
+static __thread char t_avlog[400];
+void mc_output_note_av_error(const char *line) {
+    size_t have = strlen(t_avlog), add = strlen(line);
+    if (have + add + 4 >= sizeof t_avlog) { t_avlog[0] = 0; have = 0; }   /* keep the newest */
+    if (add >= sizeof t_avlog - 4) return;
+    if (have) { memcpy(t_avlog + have, " · ", 4); have += strlen(" · "); }
+    memcpy(t_avlog + have, line, add + 1);
+}
+
+/* "<class>\n<raw>" when the class is known, else `raw` alone (the app shows the first line, the rest on hover). */
+static void stream_err_msg(mc_output *o, char *err, size_t errlen, const char *raw, int averr, int stage, double secs) {
+    int deadline = averr == MC_SE_AVERROR_EXIT && !atomic_load(&o->abort_io) && !atomic_load(&o->stop);
+    int c = o->is_network ? mc_stream_err_class(o->url, averr, t_avlog, deadline, stage, secs) : MC_SE_NONE;
+    const char *t = mc_stream_err_text(c);
+    if (!t) { snprintf(err, errlen, "%s", raw); return; }
+    if (t_avlog[0]) snprintf(err, errlen, "%s\n%s · %s", t, raw, t_avlog);
+    else snprintf(err, errlen, "%s\n%s", t, raw);
 }
 
 static int ointerrupt(void *opaque) {
@@ -976,7 +998,18 @@ static int osession_open(mc_output *o, osession *s, char *err, int errlen) {
     } else if (!(s->oc->oformat->flags & AVFMT_NOFILE)) {
         int listener = strstr(o->url, "mode=listener") != NULL || strstr(o->url, "listen=1") != NULL;
         o->io_deadline_us = (o->is_network && !listener) ? mc_now_us() + 15000000 : 0;
-        ret = avio_open2(&s->oc->pb, o->url, AVIO_FLAG_WRITE, &s->oc->interrupt_callback, NULL);
+        t_avlog[0] = 0;
+        /* 3.0.0 (#124): rtmps:// / https:// check the certificate chain and host name against the system's root
+         * list (/etc/ssl/cert.pem, always on macOS) instead of OpenSSL's build-time path (Homebrew's, missing on
+         * other Macs). "Verify TLS certificate" off (last resort, e.g. a self-signed server) skips the check. */
+        AVDictionary *tls_opts = NULL;
+        if (strncasecmp(o->url, "rtmps://", 8) == 0 || strncasecmp(o->url, "https://", 8) == 0) {
+            /* set both ways: this FFmpeg build's own default may be either */
+            av_dict_set(&tls_opts, "tls_verify", o->cfg.tls_insecure ? "0" : "1", 0);
+            if (!o->cfg.tls_insecure && access("/etc/ssl/cert.pem", R_OK) == 0) av_dict_set(&tls_opts, "ca_file", "/etc/ssl/cert.pem", 0);
+        }
+        ret = avio_open2(&s->oc->pb, o->url, AVIO_FLAG_WRITE, &s->oc->interrupt_callback, &tls_opts);
+        av_dict_free(&tls_opts);
         o->io_deadline_us = 0;
         if (!o->is_network) s->path = strdup(o->url);
         if (ret < 0 && !o->is_network && o->mirror_dir && !o->cfg.packet_cb) {
@@ -998,9 +1031,10 @@ static int osession_open(mc_output *o, osession *s, char *err, int errlen) {
             }
         }
         if (ret < 0) {
-            char e[128];
+            char e[128], raw[200];
             av_strerror(ret, e, sizeof(e));
-            snprintf(err, errlen, o->is_network ? "연결 실패: %s" : "녹화 파일을 만들 수 없음: %s", e);
+            snprintf(raw, sizeof raw, o->is_network ? "연결 실패: %s" : "녹화 파일을 만들 수 없음: %s", e);
+            stream_err_msg(o, err, (size_t)errlen, raw, ret, MC_SE_STAGE_OPEN, 0);
             return -1;
         }
     }
@@ -1011,9 +1045,10 @@ static int osession_open(mc_output *o, osession *s, char *err, int errlen) {
     o->io_deadline_us = 0;
     av_dict_free(&mopts);
     if (ret < 0) {
-        char e[128];
+        char e[128], raw[200];
         av_strerror(ret, e, sizeof(e));
-        snprintf(err, errlen, "헤더 쓰기 실패: %s", e);
+        snprintf(raw, sizeof raw, "헤더 쓰기 실패: %s", e);
+        stream_err_msg(o, err, (size_t)errlen, raw, ret, MC_SE_STAGE_OPEN, 0);
         return -1;
     }
     if (s->path && s->oc->pb) {
@@ -1502,7 +1537,11 @@ static int encode_video_pb(mc_output *o, osession *s, void *pb, int64_t pts) {
     if (CVPixelBufferLockBaseAddress(cv, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess) {
         const uint8_t *base = (const uint8_t *)CVPixelBufferGetBaseAddress(cv);
         int stride = (int)CVPixelBufferGetBytesPerRow(cv);
-        if (base) ret = encode_video(o, s, base, stride, pts);
+        if (!mc_frame_fits((int)CVPixelBufferGetWidth(cv), (int)CVPixelBufferGetHeight(cv), CVPixelBufferGetBytesPerRow(cv),
+                           CVPixelBufferGetPixelFormatType(cv) == kCVPixelFormatType_32BGRA && !CVPixelBufferIsPlanar(cv),
+                           o->cfg.width, o->cfg.height))
+            ret = 0;   /* 2.9.5: wrong size / format: skip this frame (never read past the buffer) */
+        else if (base) ret = encode_video(o, s, base, stride, pts);
         CVPixelBufferUnlockBaseAddress(cv, kCVPixelBufferLock_ReadOnly);
     }
     CFRelease(cv);
@@ -1741,9 +1780,10 @@ static void *output_thread(void *arg) {
     size_t fsize = (size_t)o->cfg.width * o->cfg.height * 4;
     uint8_t *local = o->cfg.pixelbuffer_input ? NULL : (uint8_t *)malloc(fsize);
     int attempt = 0;
+    int sessions = 0;   /* 2.9.5: connections made since start (a hang-up after a reconnect is not the key) */
     while (!atomic_load(&o->stop)) {
         osession s;
-        char err[256] = {0};
+        char err[768] = {0};
         ostatus(o, MC_STATE_CONNECTING, o->is_network ? "연결 중…" : "녹화 준비 중…");
         if (osession_open(o, &s, err, sizeof(err)) < 0) {
             osession_close(o, &s, 0, o->is_network && o->cfg.reconnect);
@@ -1787,6 +1827,10 @@ static void *output_thread(void *arg) {
         ostatus(o, MC_STATE_RUNNING, "%s", o->is_network ? "송출 중" : "녹화 중");
 
         int failed = 0;
+        int keyed = 0;                          /* 2.9.5: err holds "<class>\n<raw>" */
+        int64_t session_us = mc_now_us();       /* connected at (a hang-up soon after = key refused) */
+        sessions++;
+        t_avlog[0] = 0;
         for (;;) {
             pthread_mutex_lock(&o->lock);
             while (!atomic_load(&o->stop) && o->vq_count == 0 && o->afifo.count < s.achunk_frames) {
@@ -1890,6 +1934,11 @@ static void *output_thread(void *arg) {
                 char e[128];
                 av_strerror(ret, e, sizeof(e));
                 snprintf(err, sizeof(err), "%s", e);
+                if (o->is_network) {   /* 2.9.5: a hang-up right after publish = the key was refused */
+                    char cls[512];
+                    stream_err_msg(o, cls, sizeof cls, e, ret, MC_SE_STAGE_WRITE, sessions == 1 ? (mc_now_us() - session_us) / 1e6 : -1);
+                    if (strchr(cls, '\n')) { snprintf(err, sizeof(err), "%s", cls); keyed = 1; }
+                }
                 failed = 1;
                 break;
             }
@@ -1903,6 +1952,19 @@ static void *output_thread(void *arg) {
                        failed && o->is_network && o->cfg.reconnect && !atomic_load(&o->stop));
         if (atomic_load(&o->stop)) break;
         if (failed) {
+            if (keyed) {   /* "<class>\n<raw>": the class first, so it stays readable */
+                char *nl = strchr(err, '\n');
+                *nl = 0;
+                if (o->is_network && o->cfg.reconnect) {
+                    ostatus(o, MC_STATE_ERROR, "%s — 재연결 중\n%s", err, nl + 1);
+                    int64_t until = mc_now_us() + 2000000;
+                    while (!atomic_load(&o->stop) && mc_now_us() < until) mc_sleep_us(50000);
+                    continue;
+                }
+                ostatus(o, MC_STATE_ERROR, "%s\n%s", err, nl + 1);
+                free(local);
+                return NULL;
+            }
             if (o->is_network && o->cfg.reconnect) {
                 ostatus(o, MC_STATE_ERROR, "전송 오류: %s — 재연결 중", err);
                 int64_t until = mc_now_us() + 2000000;

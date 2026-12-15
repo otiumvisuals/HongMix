@@ -559,6 +559,9 @@ struct InputConfig: Codable, Identifiable, Equatable {
     var buses: String = "M"          // any of "MABCDEFG"
     /// Own level per aux bus ("A"…"G"); missing = level 1, follows the fader (as before)
     var busSends: [String: BusSend] = [:]
+    /// 2.9.6 (#131, option "mixerMuteOnly"): buses this input is muted on only ("M" = Master), e.g. "A".
+    /// Separate from `buses`: a bus mute never adds or removes routing. Ignored while the option is off.
+    var mutedBuses: String = ""
     var gainDB: Float = 0
     var balance: Float = 0
     var channel1: Float = 1
@@ -624,8 +627,12 @@ struct InputConfig: Codable, Identifiable, Equatable {
     /// accepted on the first connect (the camera password is never saved)
     var sonyCamera: String? = nil
     var sonyFingerprint: String? = nil
+    /// 2.9.6 CCU: a network camera's address (Blackmagic REST, ATEM, Panasonic AW, Canon XC); nil = not set
+    var ccu: CCUConnection? = nil
     /// Virtual input (vMix Virtual Input, VirtualInput.swift): id of the input whose picture it shares; "" = normal input
     var virtualOf: String = ""
+    /// 3.0.0 Virtual PTZ (VirtualPTZ.swift): a virtual input whose picture is a moving box of the original; nil = none
+    var vptz: VirtualPTZConfig? = nil
 
     /// Settings › Mistake prevention: new Teleprompter inputs start with "Never on air" on (default off).
     static let prompterNeverOnAirKey = "prompterNeverOnAir"
@@ -724,8 +731,11 @@ struct InputConfig: Codable, Identifiable, Equatable {
         cameraBrand = c.value(.cameraBrand, d.cameraBrand)
         sonyCamera = c.value(.sonyCamera, d.sonyCamera)
         sonyFingerprint = c.value(.sonyFingerprint, d.sonyFingerprint)
+        ccu = c.value(.ccu, d.ccu)
         virtualOf = c.value(.virtualOf, d.virtualOf)
+        vptz = c.value(.vptz, d.vptz)
         busSends = c.value(.busSends, d.busSends)
+        mutedBuses = AudioBus.letters(c.value(.mutedBuses, d.mutedBuses))
         if let b: String = try? c.decodeIfPresent(String.self, forKey: .buses) {
             buses = b
         } else {
@@ -753,6 +763,13 @@ enum AudioBus {
     static func letters(_ buses: String) -> String {
         all.filter { buses.uppercased().contains($0) }.joined()
     }
+}
+
+/// 2.9.6 (#131, otiumvisuals): Settings key: the audio key can mute one bus only (bus view: that bus;
+/// Master view: right-click › Master only). Off (default): `mutedBuses` is ignored, the key mutes everywhere.
+enum MuteOnly {
+    static let key = "mixerMuteOnly"
+    static var enabled: Bool { UserDefaults.standard.bool(forKey: key) }
 }
 
 /// What an input sends to one aux bus (A–G). Master always takes the channel fader.
@@ -783,6 +800,7 @@ struct AudioParams {
     var busMask: UInt8 = 1            // bit 0 = Master, 1 = A … 7 = G
     var sendGain = [Float](repeating: 1, count: 8)   // per bus (index as busMask), aux buses only
     var sendOwn: UInt8 = 0            // buses whose send ignores the channel fader
+    var busMute: UInt8 = 0            // 2.9.6: buses this input is muted on only (bits as busMask); routing unchanged
     var solo = false
     var fx = AudioFX()
 }
@@ -812,6 +830,8 @@ class InputSource: ObservableObject, Identifiable {
     @Published var audioFollowsVideo: Bool { didSet { syncAudioParams() } }
     @Published var buses: String { didSet { syncAudioParams() } }
     @Published var busSends: [String: BusSend] { didSet { syncAudioParams() } }
+    /// 2.9.6 (#131): buses muted for this input only (letters, "M" = Master). Never changes `buses`.
+    @Published var mutedBuses: String { didSet { syncAudioParams() } }
     @Published var gainDB: Float { didSet { syncAudioParams() } }
     @Published var balance: Float { didSet { syncAudioParams() } }
     @Published var channel1: Float { didSet { syncAudioParams() } }
@@ -950,8 +970,16 @@ class InputSource: ObservableObject, Identifiable {
             if let old { DispatchQueue.global(qos: .utility).async { withExtendedLifetime(old) {} } }
         }
     }
-    /// Render thread: Vision worker for this input (nil while background removal is off).
-    var bgRemover: BackgroundRemover?
+    /// Vision worker for this input (nil while background removal is off). Set by the render thread, read by the
+    /// UI once a second: guarded like `upscaler` (2.9.5: the UI read a remover the render thread had just freed).
+    private var bgRemoverStore: BackgroundRemover?
+    var bgRemover: BackgroundRemover? {
+        get { paramsLock.lock(); defer { paramsLock.unlock() }; return bgRemoverStore }
+        set {
+            paramsLock.lock(); let old = bgRemoverStore; bgRemoverStore = newValue; paramsLock.unlock()
+            if let old, old !== newValue { DispatchQueue.global(qos: .utility).async { withExtendedLifetime(old) {} } }
+        }
+    }
     /// Render thread: last alpha/key result, reused while fill and key frames don't change.
     var keyCacheFill: CVPixelBuffer?
     var keyCacheKey: CVPixelBuffer?
@@ -979,7 +1007,8 @@ class InputSource: ObservableObject, Identifiable {
     /// Render thread: last LUT result, reused while the source frame doesn't change.
     var lutCacheSrc: CVPixelBuffer?
     var lutCacheOut: CVPixelBuffer?
-    var lutCacheKey = ""
+    var lutCachePath = ""
+    var lutCacheStrength: Float = -1
     /// Engine hook for trigger events (main thread).
     static var eventSink: ((InputSource, TriggerEvent) -> Void)?
     func emit(_ e: TriggerEvent) {
@@ -1100,14 +1129,49 @@ class InputSource: ObservableObject, Identifiable {
     private var _mixUnderflows: Int64 = 0
     func recordMixPrime() { mixDiagnosticsLock.lock(); _mixPrimeTransitions += 1; mixDiagnosticsLock.unlock() }
     func recordMixUnderflow() { mixDiagnosticsLock.lock(); _mixUnderflows += 1; mixDiagnosticsLock.unlock() }
+    /// 2.9.6: underflows split once judged (AudioUnderflow.Judge): the source sent no audio / the ring starved.
+    private var _mixUnderflowsSilent: Int64 = 0
+    private var _mixUnderflowsStarved: Int64 = 0
+    private var _jitterExtraMs = 0
+    func recordUnderflowVerdict(silent: Int, starved: Int) {
+        mixDiagnosticsLock.lock(); _mixUnderflowsSilent += Int64(silent); _mixUnderflowsStarved += Int64(starved); mixDiagnosticsLock.unlock()
+    }
+    func publishJitterExtra(ms: Int) { mixDiagnosticsLock.lock(); _jitterExtraMs = ms; mixDiagnosticsLock.unlock() }
+    /// 2.9.6 (248): sound skipped or held back while audible (lip-sync re-align, safety trim): heard as a short jump
+    /// or gap that no underflow counter sees. `skipMaxMs` = the longest single skip.
+    private var _audioSkips: Int64 = 0
+    private var _audioSkipMaxMs = 0.0
+    private var _audioRealignWaits: Int64 = 0
+    func recordAudioSkip(frames: Int) {
+        mixDiagnosticsLock.lock()
+        _audioSkips += 1
+        _audioSkipMaxMs = max(_audioSkipMaxMs, Double(frames) / 48)
+        mixDiagnosticsLock.unlock()
+    }
+    func recordAudioRealignWait() { mixDiagnosticsLock.lock(); _audioRealignWaits += 1; mixDiagnosticsLock.unlock() }
+    var audioSkipDiagnostics: (skips: Int64, skipMaxMs: Double, waits: Int64) {
+        mixDiagnosticsLock.lock(); defer { mixDiagnosticsLock.unlock() }
+        return (_audioSkips, _audioSkipMaxMs, _audioRealignWaits)
+    }
+    /// 2.9.6 (248) live lip sync: the picture delay (48 kHz frames) last given to `video` (mixer thread).
+    var mixVideoDelayFrames = 0
     var mixAudioDiagnostics: (primes: Int64, underflows: Int64) {
         mixDiagnosticsLock.lock(); defer { mixDiagnosticsLock.unlock() }
         return (_mixPrimeTransitions, _mixUnderflows)
     }
+    /// 2.9.6: `starved` is the one that counts as a HongMix problem; `jitterExtraMs` = the adaptive buffer's extra now.
+    var underflowSplit: (silent: Int64, starved: Int64, jitterExtraMs: Int) {
+        mixDiagnosticsLock.lock(); defer { mixDiagnosticsLock.unlock() }
+        return (_mixUnderflowsSilent, _mixUnderflowsStarved, _jitterExtraMs)
+    }
+    /// Mixer thread only (AudioUnderflow): judge, concealment history, adaptive jitter target.
+    let underflow = UnderflowState()
     func resetAudioDiagnostics() {
         audio.resetDiagnostics()
         (self as? FFmpegInput)?.resetAudioQueueDiagnostics()
-        mixDiagnosticsLock.lock(); _mixPrimeTransitions = 0; _mixUnderflows = 0; mixDiagnosticsLock.unlock()
+        mixDiagnosticsLock.lock(); _mixPrimeTransitions = 0; _mixUnderflows = 0
+        _mixUnderflowsSilent = 0; _mixUnderflowsStarved = 0
+        _audioSkips = 0; _audioSkipMaxMs = 0; _audioRealignWaits = 0; mixDiagnosticsLock.unlock()
     }
     /// Render thread: trim × balance (left, right) used in the last mixed block (nil = not mixed yet), so a change ramps.
     var mixLastTrim: (Float, Float)? = nil
@@ -1132,6 +1196,7 @@ class InputSource: ObservableObject, Identifiable {
         self.audioFollowsVideo = config.audioFollowsVideo
         self.buses = config.buses
         self.busSends = config.busSends
+        self.mutedBuses = config.mutedBuses
         self.gainDB = config.gainDB
         self.balance = config.balance
         self.channel1 = config.channel1
@@ -1191,6 +1256,17 @@ class InputSource: ObservableObject, Identifiable {
     func send(_ bus: String) -> BusSend { busSends[bus.uppercased()] ?? BusSend() }
     func setSend(_ bus: String, _ s: BusSend) { busSends[bus.uppercased()] = s.isDefault ? nil : s }
 
+    /// 2.9.6 (#131): muted on this bus only ("M" = Master). Only counts while the option is on.
+    func mutedOn(_ bus: String) -> Bool { mutedBuses.uppercased().contains(bus.uppercased()) }
+    /// Mute / unmute this input on one bus only. Routing (`buses`) is never touched.
+    func setMutedOn(_ bus: String, _ on: Bool) {
+        var set = Set(mutedBuses.uppercased().map { String($0) })
+        if on { set.insert(bus.uppercased()) } else { set.remove(bus.uppercased()) }
+        mutedBuses = AudioBus.letters(set.joined())
+    }
+    /// Re-reads the settings the audio snapshot depends on (Settings › "mixerMuteOnly" toggled).
+    func refreshAudioParams() { syncAudioParams() }
+
     func setBus(_ bus: String, _ on: Bool) {
         var set = Set(buses.uppercased().map { String($0) })
         if on { set.insert(bus.uppercased()) } else { set.remove(bus.uppercased()) }
@@ -1233,6 +1309,7 @@ class InputSource: ObservableObject, Identifiable {
             p2.sendGain[b] = s.level * s.level
             if !s.followsFader { p2.sendOwn |= UInt8(1 << b) }
         }
+        if !mutedBuses.isEmpty && MuteOnly.enabled { p2.busMute = AudioBus.mask(mutedBuses) }
         audio.ensureCapacity(seconds: AudioFX.ringSeconds(forDelayMs: AudioFX.clampedDelayMs(audioFX.delayMs, file: kind == .media)))
         paramsLock.lock()
         audioParamsStore = p2
@@ -1273,6 +1350,7 @@ class InputSource: ObservableObject, Identifiable {
         c.audioFollowsVideo = audioFollowsVideo
         c.buses = buses
         c.busSends = busSends
+        c.mutedBuses = mutedBuses
         c.gainDB = gainDB
         c.balance = balance
         c.channel1 = channel1

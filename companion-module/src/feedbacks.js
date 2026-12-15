@@ -1,19 +1,24 @@
 import { combineRgb } from '@companion-module/base'
-import { choices } from './actions.js'
+import { choices, ccuCameraOption, ccuControlOption } from './actions.js'
 import { feedbackState } from './state.js'
+import { compare, inputStateFields, valueAt } from './functions.js'
 
 const RED = { bgcolor: combineRgb(200, 0, 0), color: combineRgb(255, 255, 255) }
 const GREEN = { bgcolor: combineRgb(0, 160, 0), color: combineRgb(255, 255, 255) }
 const YELLOW = { bgcolor: combineRgb(230, 190, 0), color: combineRgb(0, 0, 0) }
 const ORANGE = { bgcolor: combineRgb(255, 140, 0), color: combineRgb(0, 0, 0) }
+const GREYED = { bgcolor: combineRgb(20, 20, 20), color: combineRgb(90, 90, 90) }
 
 export function feedbackDefinitions(self) {
 	const c = choices(self.state)
 	const input = { type: 'dropdown', id: 'input', label: 'Input', choices: c.inputs, default: c.inputs[0]?.id ?? '1', allowCustom: true }
+	const ccuCam = ccuCameraOption(c)
+	const vptzIn = { type: 'dropdown', id: 'input', label: 'Virtual PTZ input (empty = the selected one)', choices: c.vptz, default: '', allowCustom: true }
 	const fb = (name, defaultStyle, options = []) => ({ type: 'boolean', name, defaultStyle, options })
 	// Video Cue: which player (buttons made before players existed: player 1)
 	const cuePlayer = { type: 'number', id: 'player', label: 'Video Cue player', default: 1, min: 1, max: 8 }
 	const vcCue = { type: 'dropdown', id: 'cue', label: 'Cue (names: player 1; a number works for any player)', choices: c.cues, default: '1', allowCustom: true }
+	const dataSource = { type: 'textinput', id: 'source', label: 'Data source name (empty = any source)', default: '' }
 	const defs = {
 		program: fb('Input is on Program', RED, [input]),
 		preview: fb('Input is on Preview', GREEN, [input]),
@@ -21,6 +26,12 @@ export function feedbackDefinitions(self) {
 		overlay: fb('Overlay channel is on', RED, [{ type: 'dropdown', id: 'channel', label: 'Channel', choices: c.overlays, default: '1' }]),
 		muted: fb('Input audio is off', RED, [input]),
 		ptz_tracking: fb('PTZ camera is tracking a person', YELLOW, [input]),
+		// Virtual PTZ (HongMix 3.0.0+)
+		vptz_following: fb('Virtual PTZ: auto-follow is on', YELLOW, [vptzIn]),
+		vptz_face: fb('Virtual PTZ: following this person', GREEN, [vptzIn,
+			{ type: 'dropdown', id: 'face', label: 'Person', default: 'A', choices: ['A', 'B', 'C', 'D'].map((f) => ({ id: f, label: f })) }]),
+		vptz_on_air: fb('Virtual PTZ: on air (Program)', RED, [vptzIn]),
+		vptz_selected: fb('Virtual PTZ: selected in HongMix', ORANGE, [vptzIn]),
 		recording: fb('Recording', RED),
 		streaming: fb('Streaming', RED),
 		stream_disconnected: fb('Stream on but not connected (reconnecting)', ORANGE),
@@ -46,7 +57,61 @@ export function feedbackDefinitions(self) {
 		]),
 		changes_on_take: fb('Changes: On take (changes wait)', YELLOW),
 		changes_waiting: fb('Changes: some are waiting for a take', YELLOW),
+		// ME 2 (HongMix 2.9.6+): tally colours as in HongMix's ME 2 window
+		me2_program: fb('ME 2: input is on ME 2 Program', ORANGE, [input]),
+		me2_preview: fb('ME 2: input is on ME 2 Preview', GREEN, [input]),
+		me2_on: fb('ME 2 is on', ORANGE),
+		me2_ftb: fb('ME 2: fade to black is on', RED),
+		master_ftb: fb('Master: fade to black is on', RED),
+		me2_follow: fb('ME 2 follows ME 1', YELLOW),
+		// CCU (HongMix 2.9.6+): camera '' = the CCU's selected camera
+		ccu_tally_program: fb('CCU: camera is on Program', RED, [ccuCam]),
+		ccu_tally_preview: fb('CCU: camera is on Preview', GREEN, [ccuCam]),
+		ccu_selected: fb('CCU: camera is the selected one', ORANGE, [ccuCam]),
+		ccu_auto_iris: fb('CCU: auto iris is on', ORANGE, [ccuCam]),
+		ccu_bars: fb('CCU: colour bars are on', ORANGE, [ccuCam]),
+		ccu_detail: fb('CCU: detail is on', ORANGE, [ccuCam]),
+		ccu_knee: fb('CCU: knee is on', ORANGE, [ccuCam]),
+		ccu_calling: fb('CCU: CALL is blinking', RED, [ccuCam]),
+		ccu_panel_active: fb('CCU: panel is ACTIVE', ORANGE),
+		ccu_coarse: fb('CCU: COARSE is on', ORANGE),
+		ccu_supported: fb('CCU: camera has this control', GREEN, [ccuControlOption(), ccuCam]),
+		ccu_unsupported: fb('CCU: camera lacks this control (greys the button)', GREYED, [ccuControlOption(), ccuCam]),
+		ccu_value: fb('CCU: a control\'s number compares (= / > / <)', ORANGE, [
+			ccuControlOption(true),
+			{ type: 'dropdown', id: 'op', label: 'Is', default: 'eq', choices: [{ id: 'eq', label: '=' }, { id: 'gt', label: '>' }, { id: 'lt', label: '<' }] },
+			{ type: 'textinput', id: 'value', label: 'Number as the panel shows it', default: '0' },
+			ccuCam,
+		]),
+		// data sources (HongMix 3.0.0)
+		data_stale: fb('Data: a source is stale or failed (amber)', ORANGE, [dataSource]),
+		data_freeze: fb('Data: freeze while on air is on', RED, [dataSource]),
 	}
 	for (const [id, d] of Object.entries(defs)) d.callback = (f) => feedbackState(self.state, id, f.options)
+
+	// generated from functions.json's state paths and /api/state (HongMix 2.9.5+)
+	const fields = inputStateFields()
+	defs.input_state = {
+		...fb('Input: a state field is on (from the API state)', RED, [
+			input,
+			{ type: 'dropdown', id: 'field', label: 'Field', choices: fields.map((f) => ({ id: f, label: f })), default: 'tally', allowCustom: true },
+		]),
+		callback: (f) => {
+			const i = self.state?.inputs?.find((x) => x.number === Number(f.options.input))
+			return compare(i?.[f.options.field], 'truthy')
+		},
+	}
+	defs.state_value = {
+		...fb('Any state value (path in /api/state)', RED, [
+			{ type: 'textinput', id: 'path', label: 'Path, e.g. outputs.0.running, inputs.2.meterL, buses.1.muted', default: 'recording' },
+			{ type: 'dropdown', id: 'op', label: 'Is', default: 'eq',
+				choices: [
+					{ id: 'eq', label: '=' }, { id: 'ne', label: '≠' }, { id: 'gt', label: '>' }, { id: 'lt', label: '<' },
+					{ id: 'truthy', label: 'on / true / not 0' },
+				] },
+			{ type: 'textinput', id: 'value', label: 'Value', default: 'true' },
+		]),
+		callback: (f) => compare(valueAt(self.state, f.options.path), f.options.op, f.options.value),
+	}
 	return defs
 }

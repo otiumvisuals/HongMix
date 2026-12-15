@@ -363,9 +363,34 @@ final class FFmpegInput: CallbackInput {
 
 // MARK: - NDI
 
+/// 2.9.5: started by Backstage after a crash loop (`CrashLoopGuard.flag`): during the first minute, NDI inputs
+/// connect one at a time, 1 s apart, instead of all at once. Main thread.
+enum NDIStagger {
+    static let active = CommandLine.arguments.contains(CrashLoopGuard.flag)
+    private static let launched = CACurrentMediaTime()
+    nonisolated(unsafe) private static var nextSlot: CFTimeInterval = 0   // main thread only
+
+    /// Seconds this start waits (0 = now).
+    static func claimDelay() -> Double {
+        let now = CACurrentMediaTime()
+        guard active, now - launched < 60 else { return 0 }
+        let slot = max(now, nextSlot)
+        nextSlot = slot + 1
+        return slot - now
+    }
+}
+
+/// 2.9.6 Settings › Engine: receive NDI as UYVY (4:2:2) instead of BGRA. Off by default (old behaviour). Read when an
+/// NDI receiver opens (input start / restart), never per frame.
+enum NDIReceiveUYVY {
+    static let key = "ndiReceiveUYVY"
+    static var enabled: Bool { UserDefaults.standard.bool(forKey: key) }
+}
+
 final class NDIInput: CallbackInput {
     private var handle: OpaquePointer?
     private let tallyLock = NSLock()
+    private var startToken = 0          // main: bumped by stop(), so a staggered start that is due later is dropped
 
     override var alphaPremultiplied: Bool { false }
 
@@ -375,11 +400,35 @@ final class NDIInput: CallbackInput {
             postStatus(Int32(MC_STATE_ERROR), L("NDI 런타임이 설치되어 있지 않음"))
             return
         }
-        handle = mc_ndi_recv_open(config.ndiSource, config.ndiLowBandwidth ? 1 : 0, makeCallbacks())
+        let wait = Thread.isMainThread ? NDIStagger.claimDelay() : 0
+        if wait > 0.05 {
+            let token = startToken
+            postStatus(Int32(MC_STATE_CONNECTING), L("충돌 반복 후 안전 시작: NDI를 하나씩 연결하는 중"))
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self, self.startToken == token, self.handle == nil else { return }
+                self.openReceiver()
+            }
+            return
+        }
+        openReceiver()
+    }
+
+    private func openReceiver() {
+        var cb = makeCallbacks()
+        if NDIReceiveUYVY.enabled {
+            // opaque senders arrive as UYVY → '422v' (half of BGRA); senders with alpha still come as BGRA (on_video)
+            cb.on_video_uyvy = { user, data, w, h, stride, pts in
+                guard let user = user, let data = data else { return }
+                let me = Unmanaged<CallbackInput>.fromOpaque(user).takeUnretainedValue()
+                me.video.ingest(uyvy: data, width: Int(w), height: Int(h), stride: Int(stride), ptsUs: Int64(pts))
+            }
+        }
+        handle = mc_ndi_recv_open(config.ndiSource, config.ndiLowBandwidth ? 1 : 0, cb)
         if handle == nil { postStatus(Int32(MC_STATE_ERROR), L("NDI 수신을 시작할 수 없음")) }
     }
 
     override func stop() {
+        if Thread.isMainThread { startToken &+= 1 }
         tallyLock.lock()
         let h = handle
         handle = nil
@@ -399,6 +448,17 @@ final class NDIInput: CallbackInput {
         tallyLock.lock()
         defer { tallyLock.unlock() }
         return handle.map { mc_ndi_recv_link($0) != 0 } ?? false
+    }
+
+    /// Operator "Reconnect NDI": the receive thread drops its receiver and makes a fresh one at once (the
+    /// sender's address is looked up again), skipping the 10/20/40 s backoff. Only sets an atomic flag, so it
+    /// never blocks the caller; the input, its tally and its last picture stay. false = no receiver is open.
+    @discardableResult
+    func reconnect() -> Bool {
+        tallyLock.lock(); defer { tallyLock.unlock() }
+        guard let h = handle else { return false }
+        mc_ndi_recv_reconnect(h)
+        return true
     }
 
     /// Diagnostics (API state): longest video callback / longest gap between audio frames (ms), then reset.
@@ -495,6 +555,7 @@ final class DeckLinkInput: CallbackInput {
 
     private func open(index: Int) {
         var err = [CChar](repeating: 0, count: 256)
+        DeckLinkCloser.drain()     // an unplug close still running finishes first
         handle = mc_decklink_in_open(Int32(index), makeCallbacks(), &err, Int32(err.count))
         if handle == nil { postStatus(Int32(MC_STATE_ERROR), String(cString: err)) }
     }
@@ -504,8 +565,9 @@ final class DeckLinkInput: CallbackInput {
     func deckLinkHotplug(arrived: Bool, name: String) {
         guard DeckLinkHotplug.enabled, name == deviceName else { return }
         if !arrived {
-            guard handle != nil else { return }
-            closeHandle()
+            guard let h = handle else { return }
+            handle = nil
+            DeckLinkCloser.close { mc_decklink_in_close(h) }     // 2.9.5: the card is gone; the SDK may be slow to let go
             waitingForDevice = true
             postStatus(Int32(MC_STATE_ERROR), L("DeckLink 장치 분리됨 — 다시 연결되면 자동으로 복구합니다"))
             return

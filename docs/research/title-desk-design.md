@@ -1,5 +1,16 @@
 # Title Desk: design
 
+> **2.9.6 (approved by 승훈, 14-12-2026), what shipped differs from the draft below:**
+> - **One section per title input** (e.g. "5 · Lower third"), not user-made groups such as names / standings. A
+>   section's cards are that input's pages (other text, or one card per data row). A new section takes the first
+>   free overlay. AR follow is an experimental option of a title input (shown only in builds with AR follow).
+> - The window opens on a **gallery**: thumbnails with the real text (drawn once per edit, cached, never per frame),
+>   page numbers, tally borders (red = Program, green = NEXT), search, filters and a size slider. A click opens the
+>   **desk** view (PREVIEW | PROGRAM, fields, data rows) with that card as NEXT.
+> - Keys while the desk is in front: **F1 TAKE · F2 OUT · F3 NEXT** (option, on), Space / Esc / arrows, digits + ↩ =
+>   card by number, ⌘↩ UPDATE (edited on-air text live). Double-click = stage + TAKE is an option, off by default.
+> - API: TitleDeskSelect / Take / Toggle accept a page number or a card name; new TitleDeskUpdate.
+
 A window for the title operator. It works like a downstream key (DSK): one overlay channel belongs to the
 desk. The operator prepares a rundown, checks each title over the live picture, and takes it on air.
 Status: design, nothing built. Date: 13-12-2026.

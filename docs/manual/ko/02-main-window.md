@@ -1,4 +1,4 @@
-<sub>HongMix 2.9.1 설명서 · [목차](README.md)</sub>
+<sub>HongMix 3.0.0 설명서 · [목차](README.md)</sub>
 
 # 2. 화면 구성
 
@@ -40,15 +40,10 @@
 | **DISPLAY** | 전체 화면 모니터 출력 켜기/끄기. 톱니바퀴 = 디스플레이 설정 |
 | **Replay** | 인스턴트 리플레이 창 |
 | **Scopes** | 파형·벡터스코프·히스토그램 창 |
-| **PTZ** | PTZ 카메라 조작 창 |
-| **Talent Cue** | 발표자 화면(무대 타이머·메시지) 창 |
-| **Video Cue** | 큐 목록 재생 창 |
-| **MultiLayouts** | 상자 8개 레이아웃·장면 창 |
-| **Remote Guests** | VDO.Ninja 게스트 창 (옵션을 켰을 때만) |
 | **MultiView** | MultiView 편집기 |
-| 슬라이더 아이콘 | Audio Mixer 보이기/숨기기 |
-| **⋯ 도구** | **MultiCorder 시작**, **MultiCorder 설정…**, **모든 출력 보기…**, **Overlay 설정…**, **Rundown / 큐시트**, **스케줄러…**, **자막…**, **송출 전 점검…**, **상황판 / 블랙박스…**, **스냅샷 저장** |
-| 막대 아이콘 (오른쪽) | **통계 및 모니터링** 창 (입력별 fps·늦은 프레임·최근 2분 그래프) |
+| 슬라이더 아이콘 (오른쪽 끝) | Audio Mixer 보이기/숨기기 |
+| **⋯ 도구** (맨 오른쪽) | **MultiCorder 시작**, **MultiCorder 설정…**, **모든 출력 보기…**, **PTZ**·**Camera Control (CCU)**·**Talent Cue**·**Video Cue**·**Title Desk**·**MultiLayouts**·**Remote Guests**(옵션을 켰을 때만) 창, **Overlay 설정…**, **Rundown / 큐시트**, **스케줄러…**, **자막…**, **송출 전 점검…**, **상황판 / 블랙박스…**, **스냅샷 저장** |
+| 막대 아이콘 (왼쪽 끝) | **통계 및 모니터링** 창 (입력별 fps·늦은 프레임·최근 2분 그래프) |
 
 > [!NOTE]
 > 기본 스킨 **Black & White**에서는 출력 버튼이 **REC / EXTERNAL / STREAM / DISPLAY**, 예전 스킨 **기본**에서는 **Record / External / Stream / Display**로 보입니다. 스킨은 **설정 › 화면 모양 › 스킨**에서 고릅니다.
@@ -60,6 +55,8 @@
 - **보기 › 모듈**: 모듈 열을 켰을 때 모듈을 추가합니다 ([15장 화면 모양](15-settings.md#화면-모양)).
 - **윈도우**: 모든 도구 창(Rundown, Data Sources, Audio Mixer, Replay, Scopes, PTZ Control, MultiView, Talent Cue, Remote Studio, Teleprompter, Scripts, Video Cue, MultiLayouts, 그리고 켰다면 Videohub·HyperDeck·Remote Guests)과 **인터페이스 확대**(⌘+) / **인터페이스 축소**(⌘−) / **실제 크기**(⌘0).
 - **Tools**: **설정 › 일반 › 추가 기능 › Tools 메뉴와 ToolViewer**를 켰을 때만 윈도우 옆에 생깁니다. 도구 창을 한곳에 모으고, **ToolViewer**(⇧⌘T)는 도구 4개까지 한 화면에 보여 줍니다(두 번째 모니터용).
+
+<p align="center"><img src="../../screenshots/3.0.0/d-toolviewer-ko.png" width="760" alt="ToolViewer"></p>
 
 > [!TIP]
 > **이럴 때 쓰세요 — 인터페이스 확대/축소**
@@ -85,6 +82,21 @@
 - 입력 헤더나 타일 우클릭 메뉴에서 **타일 버튼은 마우스를 올렸을 때만**을 켜면 평소에는 그림과 이름만 보입니다(기본 꺼짐).
 - **카테고리**: 입력 ⚙ › **카테고리**로 색을 붙이면, 타일 왼쪽 색 탭으로 걸러 보고 돋보기로 이름·번호를 검색할 수 있습니다.
 - 2.9.1부터는 바뀐 타일만 다시 그립니다(전에는 파일이 재생될 때마다 모든 타일이 초당 최대 10번 다시 그려졌습니다). 입력이 많아도 스크롤·드래그가 부드럽습니다.
+
+
+## 3.0.0의 아래쪽 바
+
+오디오 믹서 버튼과 **⋯ 도구** 메뉴가 아래쪽 바 **오른쪽 끝**에 함께 있습니다. 출력 버튼은 왼쪽에 한 줄로 남습니다.
+
+**순서대로**
+1. 믹서 보이기/숨기기: 오른쪽 끝(오른쪽에서 두 번째)의 슬라이더 아이콘을 누릅니다.
+2. 도구 창 열기: 맨 오른쪽 **⋯ 도구** › **Camera Control (CCU)**, **Title Desk**, **PTZ**, **Talent Cue**, **Video Cue**, **MultiLayouts** … **Audio Player**는 메뉴 막대의 **도구 › Audio Player**에서 엽니다.
+
+**옵션과 기본값**: 없음. 위치는 고정입니다.
+
+**자주 하는 실수**
+- *"믹서 버튼이 없어졌어요."* 오른쪽 끝, **⋯ 도구** 옆으로 옮겼습니다.
+- *"⋯ 도구에 Title Desk / Camera Control이 없어요."* 3.0.0인지 확인하세요 (**설정 › 정보**). 메뉴 막대 **도구**에도 있습니다.
 
 ---
 

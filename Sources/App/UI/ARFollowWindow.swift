@@ -28,6 +28,9 @@ enum ARFollowWindow {
 
     /// The camera was removed from the project.
     static func close(_ id: UUID) { windows[id]?.close() }
+
+    /// On screen (not minimized or hidden behind others): only then does the window look for suggestions.
+    static func isVisible(_ id: UUID) -> Bool { windows[id]?.occlusionState.contains(.visible) ?? false }
 }
 
 struct ARFollowView: View {
@@ -77,7 +80,7 @@ struct ARFollowView: View {
                 Button(L("멈추기")) { if let g = graphicID { ar.stop(graphic: g) } }
                     .disabled(following == nil)
             }
-            Text(L("그래픽은 오버레이 버튼으로 켜고 끕니다. 이 카메라가 Program에 있을 때만 보이고, 대상을 놓치면 사라졌다가 다시 찾으면 나타납니다."))
+            Text(L("그래픽은 오버레이 버튼으로 켜고 끕니다. 이 카메라가 Program에 있을 때만 보이고, 대상을 놓치면 사라졌다가 다시 찾으면 나타납니다. 추적은 이 카메라가 Preview나 Program에 있을 때만 돌아서, Program으로 넘길 때 이미 자리를 잡고 있습니다."))
                 .font(.caption).foregroundColor(.secondary)
         }
         .padding(14)
@@ -133,18 +136,21 @@ struct ARFollowView: View {
 
     private var statusBadge: some View {
         let s = following
-        return Text(s == .following ? L("따라가는 중") : s == .lost ? L("놓침, 다시 찾는 중...") : L("따라가지 않음"))
+        return Text(s == .following ? L("따라가는 중") : s == .lost ? L("놓침, 다시 찾는 중...")
+                    : s == .idle ? L("대기: Program·Preview에 없음") : L("따라가지 않음"))
             .font(.system(size: 11, weight: .semibold))
             .foregroundColor(s == nil ? .secondary : .black)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 3)
-                .fill(s == .following ? Color.green : s == .lost ? Color.orange : Color.clear))
+                .fill(s == .following ? Color.green : s == .lost ? Color.orange : s == .idle ? Color.gray : Color.clear))
     }
 
     private func start(_ box: CGRect) {
         guard let gid = graphicID, let gr = engine.inputs.first(where: { $0.id == gid }), box.width > 0.005, box.height > 0.005 else { return }
+        // a person re-acquires the biggest person after a cut; another subject the operator chose stays as before
+        let target: ARTarget? = people.contains(box) ? .person : suggestions.contains(box) ? .any : nil
         ar.follow(graphic: gr, camera: camera, box: box,
-                  settings: ARFollowSettings(camera: camera.id, anchor: anchor, gap: CGFloat(gap)))
+                  settings: ARFollowSettings(camera: camera.id, anchor: anchor, gap: CGFloat(gap)), target: target)
     }
 
     private func pushSettings() {
@@ -152,17 +158,15 @@ struct ARFollowView: View {
         ar.set(ARFollowSettings(camera: camera.id, anchor: anchor, gap: CGFloat(gap)), for: g)
     }
 
-    /// Suggestions twice a second while the window is open (Vision on a background queue).
+    /// Suggestions twice a second while the window is on screen (Vision on the finder's queue, one at a time).
     private func startFinder() {
         finder?.invalidate()
         var busy = false
+        let id = camera.id
         finder = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak camera] _ in
-            guard !busy, let camera, camera.video.age < 0.5, let pb = camera.video.latest() else { return }
+            guard !busy, ARFollowWindow.isVisible(id), let camera, camera.video.age < 0.5, let pb = camera.video.latest() else { return }
             busy = true
-            DispatchQueue.global(qos: .userInitiated).async {
-                let found = ARFinder.find(pb)
-                DispatchQueue.main.async { people = found.people; suggestions = found.people + found.other; busy = false }
-            }
+            ARFinder.search(pb) { found in people = found.people; suggestions = found.people + found.other; busy = false }
         }
     }
 }

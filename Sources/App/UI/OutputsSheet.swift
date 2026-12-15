@@ -94,7 +94,7 @@ struct OutputsSheet: View {
                         UploadTotal(outputs: scopedOutputs)
                     }
                 }
-                .frame(minWidth: focusKind == .stream ? 230 : 300, idealWidth: focusKind == .stream ? 250 : 320, maxWidth: 380)
+                .frame(minWidth: focusKind == .stream ? 280 : 300, idealWidth: focusKind == .stream ? 300 : 320, maxWidth: 380)
 
                 Group {
                     if let id = selection, let o = engine.outputs.first(where: { $0.id == id }) {
@@ -118,7 +118,7 @@ struct OutputsSheet: View {
             }
             .padding()
         }
-        .frame(minWidth: 980, idealWidth: 1040, minHeight: 700, idealHeight: 760)
+        .frame(minWidth: 1030, idealWidth: 1060, minHeight: 700, idealHeight: 760)   // 2.9.6: wider list (U11)
         .onAppear {
             guard selection == nil else { return }
             if let k = focusKind {
@@ -212,20 +212,24 @@ struct BusSourcesBar: View {
 struct OutputRow: View {
     @Environment(SwitcherEngine.self) var engine
     @ObservedObject var output: OutputChannel
-    @AppStorage("outputsShowSource") private var showsSource = false   // Settings › Appearance; off = the list as before
+    @AppStorage("outputsShowSource") private var showsSource = false   // 2.9.6 (#129, otiumvisuals): Settings › Appearance; off = the list as before
 
     /// "Program", "Output 2: Preview", "3. Camera 2", "MultiView": the picture this output sends.
-    private var sourceText: String {
+    /// Looks inputs up in `inputsUntracked`, so the row does not redraw whenever any input changes.
+    private var source: (text: String, isProgram: Bool) {
         func name(_ src: BusSource) -> String {
-            if case .input(let id) = src { return engine.input(withID: id).map { "\(engine.number(of: $0)). \($0.name)" } ?? L("입력 (없음)") }
+            if case .input(let id) = src {
+                return engine.inputsUntracked.first { $0.id == id }.map { "\(engine.number(of: $0)). \($0.name)" } ?? L("입력 (없음)")
+            }
             if src == .program { return "Program" }
             if let n = engine.multiViewName(src), !n.isEmpty { return n }
             return src.label
         }
-        if let src = output.config.source { return name(src) }
+        if let src = output.config.source { return (name(src), src == .program) }
         let b = output.config.bus
-        guard b > 1, engine.busSources.indices.contains(b - 2) else { return "Program" }
-        return "Output \(b): " + name(engine.busSources[b - 2])
+        guard b > 1, engine.busSources.indices.contains(b - 2) else { return ("Program", true) }
+        let src = engine.busSources[b - 2]
+        return ("Output \(b): " + name(src), src == .program)
     }
 
     var body: some View {
@@ -233,18 +237,27 @@ struct OutputRow: View {
             Image(systemName: output.config.kind.symbol)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Text(output.config.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    // what it sends, so five NDI outputs read at a glance
+                // 2.9.6: name and "→ source" wrap instead of "Regr… → Preview" (U11)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(output.config.name).font(.system(size: 13, weight: .semibold))
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    // what it sends, so five NDI outputs read at a glance (Program in its tally colour)
                     if showsSource {
-                        Text("→ " + sourceText).font(.system(size: 11, weight: .semibold)).foregroundColor(.accentColor)
-                            .lineLimit(1).layoutPriority(1)
+                        let s = source
+                        Text("→ " + s.text).font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(s.isProgram ? Theme.program : .secondary)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Text(output.message.isEmpty ? output.config.kind.label : output.message)
+                // 2.9.5 (#124): an error wraps (two lines) and the whole text, with FFmpeg's own words, is on hover
+                Text(output.message.isEmpty ? output.config.kind.label
+                     : String(output.message.split(separator: "\n", maxSplits: 1).first ?? ""))
                     .font(.system(size: 11))
-                    .foregroundColor(output.state == Int32(MC_STATE_ERROR) ? .orange : .secondary)
-                    .lineLimit(1)
+                    // 2.9.6: `health` keeps a reconnecting stream in error colour between tries (was green-ish "연결 중…")
+                    .foregroundColor(output.health == .failing ? .red : (output.health == .connecting ? .orange : .secondary))
+                    .lineLimit(output.health == .failing ? 3 : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(output.message)
                 if !output.statsText.isEmpty {
                     Text(output.statsText)
                         .font(.system(size: 10).monospacedDigit())
@@ -261,7 +274,7 @@ struct OutputRow: View {
                     .foregroundColor(.white)
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .frame(width: 52, height: 24)
-                    .background(output.running ? Theme.live : Color(red: 0.20, green: 0.62, blue: 0.24))   // start green, stop red (in every skin)
+                    .background(output.running ? Theme.live : BC.ok)   // start = broadcast green, stop = live red (same in every skin)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
                     .hmBevel(cornerRadius: 5)
                     .overlay {
@@ -286,6 +299,7 @@ struct OutputRow: View {
 struct OutputEditor: View {
     @Environment(SwitcherEngine.self) var engine
     @ObservedObject var output: OutputChannel
+    @ViewState private var deckLinkNames: [String]? = nil   // 2.9.5: nil until read (off main)
 
     /// Video Source as one choice: an Output bus ("bus:n") or a source picked directly ("src:…").
     /// The output shows Program (Output 1, possibly with some overlays left off).
@@ -402,17 +416,21 @@ struct OutputEditor: View {
                 OutputFormatSection(output: output).disabled(output.running)
             case .decklink:
                 Section("DeckLink") {
-                    if deckLinkDevices().isEmpty {
+                    if deckLinkNames == nil {
+                        ProgressView().controlSize(.small)
+                    } else if deckLinkNames?.isEmpty == true {
                         Label(L("감지된 DeckLink 장치 없음"), systemImage: "exclamationmark.triangle.fill")
                             .foregroundColor(.orange)
                     } else {
                         Picker(L("출력 장치"), selection: $output.config.deckLinkIndex) {
-                            ForEach(Array(deckLinkDevices().enumerated()), id: \.offset) { index, name in
+                            ForEach(Array((deckLinkNames ?? []).enumerated()), id: \.offset) { index, name in
                                 Text("\(index + 1). \(name)").tag(index)
                             }
                         }
                     }
                     Text(L("기본은 프로그램 포맷과 같은 해상도/프레임레이트입니다. 아래 출력 포맷에서 따로 정할 수 있습니다 (8-bit YUV, 48kHz 2ch)."))
+                        // 2.9.5: the driver is asked once when the section shows, off the main thread (was every redraw)
+                        .task { deckLinkNames = await Task.detached(priority: .utility) { Self.deckLinkDevices() }.value }
                         .font(.caption)
                         .foregroundColor(.secondary)
                     Picker(L("출력 방식"), selection: $output.config.deckLinkAlphaMode) {
@@ -504,6 +522,11 @@ struct OutputEditor: View {
                         GridRow {
                             Text(L("사용자 이름 (선택)"))
                             TextField("", text: $output.config.rtmpUsername).labelsHidden()
+                        }
+                        GridRow {
+                            Color.clear.frame(width: 1, height: 1)
+                            Toggle(L("TLS 인증서 확인 (RTMPS/HTTPS)"), isOn: $output.config.verifyTLS)
+                                .help(L("끄면 서버 인증서를 확인하지 않습니다. 자체 서명 서버처럼 마지막 수단일 때만 끄세요."))
                         }
                         GridRow {
                             Text(L("비밀번호 (선택)"))
@@ -722,7 +745,7 @@ struct OutputEditor: View {
         return Lf("%@분", "\(s / 60)")
     }
 
-    private func deckLinkDevices() -> [String] {
+    nonisolated private static func deckLinkDevices() -> [String] {
         var buf = [CChar](repeating: 0, count: 4096)
         let n = mc_decklink_list(&buf, Int32(buf.count))
         guard n > 0 else { return [] }
@@ -757,7 +780,8 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
                 LabeledContent(L("NDI 런타임"), value: String(cString: mc_ndi_version()))
-                LabeledContent(L("웹 브라우저 엔진"), value: mc_web_available() != 0 ? String(cString: mc_web_version()) : L("Safari/WebKit (내장 엔진 없음)"))
+                LabeledContent(L("웹 브라우저 엔진"), value: mc_web_available() == 0 ? L("Safari/WebKit (내장 엔진 없음)")
+                               : ChromiumLoad.loaded ? String(cString: mc_web_version()) : L("Chromium (다시 시작하면 사용)"))
                 LabeledContent("DeckLink", value: mc_decklink_available() != 0 ? L("사용 가능") : L("없음"))
                 LabeledContent(L("웹 리모트 / API"), value: engine.apiStatus)
                 Text(L("원격 제어·웹 링크·포트는 설정 › 웹 서버에 있습니다.")).font(.caption).foregroundColor(.secondary)
@@ -785,6 +809,9 @@ struct SettingsView: View {
 
             EngineOptionsSettings()
                 .tabItem { Label(L("엔진"), systemImage: "cpu") }
+
+            ME2Settings()
+                .tabItem { Label("ME 2", systemImage: "rectangle.on.rectangle") }
 
             AboutView()
                 .tabItem { Label(L("정보"), systemImage: "info.circle") }

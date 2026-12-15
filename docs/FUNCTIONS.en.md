@@ -41,18 +41,18 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 
 | Section | Entries | Callable names | HongMix-only |
 |---|---:|---:|---:|
-| [Transition](#transition) | 14 | 34 | 1 |
+| [Transition](#transition) | 14 | 38 | 5 |
 | [Overlay](#overlay) | 6 | 49 | 0 |
 | [Output & Recording](#output--recording) | 26 | 28 | 13 |
-| [Streaming](#streaming) | 10 | 10 | 3 |
+| [Streaming](#streaming) | 11 | 11 | 4 |
 | [Audio](#audio) | 39 | 41 | 14 |
 | [Audio Bus](#audio-bus) | 24 | 85 | 6 |
-| [Input](#input) | 39 | 52 | 24 |
+| [Input](#input) | 39 | 53 | 24 |
 | [Input Layers & Position](#input-layers--position) | 22 | 31 | 11 |
-| [Titles, Data, Clocks & Captions](#titles-data-clocks--captions) | 70 | 72 | 40 |
-| [Lists, Media & Video Cue](#lists-media--video-cue) | 46 | 47 | 17 |
+| [Titles, Data, Clocks & Captions](#titles-data-clocks--captions) | 84 | 86 | 54 |
+| [Lists, Media & Video Cue](#lists-media--video-cue) | 53 | 54 | 24 |
 | [Browser](#browser) | 9 | 9 | 1 |
-| [NDI / SRT / OMT](#ndi--srt--omt) | 3 | 3 | 1 |
+| [NDI / SRT / OMT](#ndi--srt--omt) | 4 | 4 | 2 |
 | [MultiView, Monitors & MultiLayout](#multiview-monitors--multilayout) | 15 | 17 | 12 |
 | [ME 2 & Master Overlays](#me-2--master-overlays) | 10 | 21 | 21 |
 | [Replay](#replay) | 33 | 46 | 2 |
@@ -60,9 +60,9 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | [Scoreboard](#scoreboard) | 4 | 4 | 4 |
 | [Rundown, Schedule & Scripts](#rundown-schedule--scripts) | 9 | 9 | 6 |
 | [Windows & UI](#windows--ui) | 17 | 18 | 18 |
-| [Remote Guests, Remote Studio & Devices (PTZ, HyperDeck, Videohub, MIDI)](#remote-guests-remote-studio--devices-ptz-hyperdeck-videohub-midi) | 60 | 67 | 45 |
-| [Test hooks](#appendix-test-hooks) | 21 | 21 | 21 |
-| **Total** | **497** | **684** | **280** |
+| [Remote Guests, Remote Studio & Devices (PTZ, HyperDeck, Videohub, MIDI)](#remote-guests-remote-studio--devices-ptz-hyperdeck-videohub-midi) | 87 | 96 | 74 |
+| [Test hooks](#appendix-test-hooks) | 23 | 23 | 23 |
+| **Total** | **549** | **743** | **338** |
 
 ## Transition
 
@@ -78,8 +78,8 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `Transition1–4` | [Input] | Runs transition button 1–4 with its effect and duration. With Input, that input goes to Preview first. |
 | `SetTransitionEffect1–4` | Value=Fade\|Merge\|Wipe\|Slide\|Fly\|CrossZoom\|Zoom\|FadeToBlack | Sets the effect of transition button 1–4 (FadeToBlack = dip through black). |
 | `SetTransitionDuration1–4` | Value=ms | Sets the duration of transition button 1–4. |
-| `Stinger1–4` | [Input] | Plays the Stinger media over Program and switches at its cut point. Only Stinger1 exists; Stinger2–4 return an error. |
-| `SetStinger` <sup>HM</sup> | Input=media input, [Value=cut point ms] | Sets the media input (and optionally the cut point) of Stinger 1. |
+| `Stinger1–4` | [Input] | Plays that Stinger's media over Program and switches at its cut point (Stinger 1–4, set up in Stinger settings or with SetStinger1–4). |
+| `SetStinger` <sup>HM</sup><br>also: `SetStinger1–4` | Input=media input, [Value=cut point ms] | Sets the media input (and optionally the cut point) of Stinger 1; SetStinger2–4 set Stinger 2–4. |
 | `SetFader` | Value=0–255 | Moves the T-bar; 255 completes the transition. |
 | `FadeToBlack`<br>also: `FTB` |  | Turns Fade to Black on or off. |
 
@@ -139,6 +139,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `StreamingSetKey` | Value=key or index,key | Sets the stream key. |
 | `StreamingSetUsername` | Value=name or index,name | Sets the RTMP user name. |
 | `StreamingSetPassword` | Value=password or index,password | Sets the RTMP password. |
+| `StreamingSetVerifyTLS` <sup>HM</sup> | Value=On/Off or index,On/Off | Turns TLS certificate checking for RTMPS/HTTPS on or off (default On). Off only for a server with a self-signed certificate. |
 
 ## Audio
 
@@ -238,7 +239,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `SetCCExposure` <sup>HM</sup> | Input, Value=-3–3 (stops) | Exposure. |
 | `SetCCContrast/Highlights/Shadows/Blacks` <sup>HM</sup> | Input, Value=-100–100 | Contrast, highlights, shadows or blacks. |
 | `SetCCTemperature/Tint` <sup>HM</sup> | Input, Value=-100–100 | Color temperature (+ warmer) or tint (+ magenta). |
-| `ColourCorrectionReset` | Input | Resets the color correction only. |
+| `ColourCorrectionReset`<br>also: `ColorCorrectionReset` | Input | Resets the color correction only. |
 | `SetLUT` <sup>HM</sup> | Input, Value=.cube file (empty = off) | Applies a LUT to the input. |
 | `SetLUTStrength` <sup>HM</sup> | Input, Value=0–1 | Sets how strongly the LUT applies. |
 | `BackgroundRemovalOn` <sup>HM</sup> | Input | Turns AI background removal on. |
@@ -326,6 +327,19 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `DataSourceTransposeOff` <sup>HM</sup> | Value=name | Reads rows and columns as they are. |
 | `DataSourceAdd` <sup>HM</sup> | Value=name,URL or path | Adds a data source (from another device only http(s) addresses). |
 | `DataSourceBind` <sup>HM</sup> | Input, SelectedName=field, Value=name,column[,text\|image\|color\|visible\|table\|allrows[,+N\|-N\|N]], [Format], [Separator] | Binds a title field to a column (by number or name); the row follows the selection (+N/-N) or is fixed (N). |
+| `DataSourceRefresh` <sup>HM</sup> | [Value=name] | Reads a data source again now (no name: every source). |
+| `DataSourceFreezeOn` <sup>HM</sup> | Value=name | Freeze while on air: a title that is on air keeps its text; new data is applied when it goes off air. |
+| `DataSourceFreezeOff` <sup>HM</sup> | Value=name | Turns freeze while on air off (applies the waiting data). |
+| `DataSourceFreezeOnOff` <sup>HM</sup> | Value=name | Toggles freeze while on air. |
+| `DataSourceKeepLastOn` <sup>HM</sup> | Value=name | On a failed refresh the titles keep the last good value (default). |
+| `DataSourceKeepLastOff` <sup>HM</sup> | Value=name | On a failed refresh the linked text goes blank. |
+| `DataSourceKeepLastOnOff` <sup>HM</sup> | Value=name | Toggles keep last value on error. |
+| `TitleBindField` <sup>HM</sup> | Input, SelectedName=field, Value=name,column, [Format=template], [NumberFormat=true] | Links a title field to a column (the column may be left out when Format is given) and / or a template such as {{country}} · {{chips}}; re-links an existing link. The field kind decides what it drives (text, picture, color, table). |
+| `TitleUnbindField` <sup>HM</sup> | Input, SelectedName=field | Unlinks a title field from its data (back to direct input; the text stays). |
+| `TitleSetRow` <sup>HM</sup> | Input, Value=row | Selects row N (counted from 1) of every data source the title reads. |
+| `TitleNextRow` <sup>HM</sup> | Input | Next row of every data source the title reads. |
+| `TitlePrevRow` <sup>HM</sup> | Input | Previous row of every data source the title reads. |
+| `TitleApplyPendingRow` <sup>HM</sup> | Input | A title frozen while on air takes the data row that is waiting, now (it is applied by itself when the title goes off air). |
 | `ClockStart` <sup>HM</sup> | Input=Clock | Starts the clock input's timer. |
 | `ClockStop` <sup>HM</sup> | Input=Clock | Stops the timer. |
 | `ClockStartStop` <sup>HM</sup> | Input=Clock | Toggles the timer. |
@@ -345,15 +359,16 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `SetCaptionLetterSpacing` <sup>HM</sup> | Value=-4–16 | Letter spacing. |
 | `SetCaptionLineSpacing` <sup>HM</sup> | Value=90–200 (%) | Line spacing. |
 | `SetCaptionChars` <sup>HM</sup> | Value=6–40 | Characters per line. |
-| `TitleDeskTake` <sup>HM</sup> | Value (optional) | Title Desk: puts the NEXT card on its group's overlay (Value = a card name: that card). Something else on that overlay goes out first. |
+| `TitleDeskTake` <sup>HM</sup> | Value (optional) | Title Desk: puts the NEXT card on its title input's overlay (Value = a page number or card name: that card). Something else on that overlay goes out first. |
 | `TitleDeskOut` <sup>HM</sup> | Value (optional) | Title Desk: takes the NEXT card's overlay out (Value = 1–8: that overlay). |
 | `TitleDeskAllOut` <sup>HM</sup> |  | Title Desk: takes every overlay the desk uses out. |
-| `TitleDeskNext` <sup>HM</sup> |  | Title Desk: selects the next card of the group as NEXT. |
-| `TitleDeskPrevious` <sup>HM</sup> |  | Title Desk: selects the previous card of the group as NEXT. |
-| `TitleDeskSelect` <sup>HM</sup> | Value | Title Desk: selects the card with this name as NEXT. |
+| `TitleDeskNext` <sup>HM</sup> |  | Title Desk: the next card becomes NEXT (on into the next title input). |
+| `TitleDeskPrevious` <sup>HM</sup> |  | Title Desk: the previous card becomes NEXT. |
+| `TitleDeskSelect` <sup>HM</sup> | Value | Title Desk: the card with this page number or name becomes NEXT. |
 | `TitleDeskNextRow` <sup>HM</sup> |  | Title Desk: the NEXT card, if it comes from data, shows the next row (the next rider). |
 | `TitleDeskPreviousRow` <sup>HM</sup> |  | Title Desk: the NEXT data card shows the previous row. |
-| `TitleDeskToggle` <sup>HM</sup> | Value | Title Desk: the card with this name goes on air if it isn't, out if it is (a scoreboard or logo button). NEXT stays. |
+| `TitleDeskToggle` <sup>HM</sup> | Value | Title Desk: the card with this page number or name goes on air if it isn't, out if it is (scoreboard / logo buttons). NEXT stays. |
+| `TitleDeskUpdate` <sup>HM</sup> |  | Title Desk: the NEXT card is on air and was edited: its new text goes on air at once (no out / in). |
 | `ARFollow` <sup>HM</sup> | Input=graphic, Value=camera,x,y,w,h | AR follow: the graphic (e.g. a name title on an overlay) sticks next to the object in that box (0…1 from the top left) and moves with it. It shows only while the camera is on Program. |
 | `ARFollowAuto` <sup>HM</sup> | Input=graphic, Value=camera | Like ARFollow, on the biggest person HongMix finds in the camera (else the biggest other subject). |
 | `ARFollowStop` <sup>HM</sup> | [Input=graphic] | Stops an AR follow; without Input, all of them. |
@@ -392,6 +407,13 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `ListShuffle` | Input=list | Shuffles the list. |
 | `NextPicture` | [Input] | Next photo or slide; without Input the Photos / PDF input on Program, else in Preview. |
 | `PreviousPicture` | [Input] | Previous photo or slide (Input as NextPicture). |
+| `AudioPlayerAdd` <sup>HM</sup> | Value=file or folder | Adds an audio file, or a folder's audio files (by name), to the end of the Audio Player list. |
+| `AudioPlayerPlay` <sup>HM</sup> | Value | Value = track number in the shown playlist (1 = first): plays it now (crossfades). Empty: plays the selected (or first) track; resumes when paused. |
+| `AudioPlayerPause` <sup>HM</sup> |  | Pauses the Audio Player (short fade). |
+| `AudioPlayerPlayPause` <sup>HM</sup> |  | Play / pause toggle of the Audio Player. |
+| `AudioPlayerStop` <sup>HM</sup> |  | Stops the Audio Player (0.3 s fade-out). |
+| `AudioPlayerNext` <sup>HM</sup> |  | Next track (crossfade). |
+| `AudioPlayerPrevious` <sup>HM</sup> |  | Previous track; more than 3 s in restarts the track. |
 | `VideoCueGo` <sup>HM</sup> | [Player=n or Input=Video Cue] | Starts the next cue (crossfade). Player=n or a Video Cue Input picks the player (default 1). |
 | `VideoCueStop` <sup>HM</sup> | [Player=n or Input=Video Cue] | Fades the live cue out. |
 | `VideoCuePanic` <sup>HM</sup> | [Player=n or Input=Video Cue] | Black and silence at once. |
@@ -430,6 +452,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 |---|---|---|
 | `NDISelectSourceByName` | Input=NDI, Value=source name | Changes the source of an NDI input. |
 | `NDISelectSourceByIndex` | Input=NDI, Value=index (0-based) | Changes the source to entry n of the discovered NDI sources. |
+| `NDIReconnect` <sup>HM</sup> | Input=NDI | Reconnects an NDI input now: a fresh receiver looks up the sender again, skipping the retry wait. The last picture stays until the new frames arrive. |
 | `OMTSelectSourceByName` <sup>HM</sup> | Input=OMT, Value=HOST (Source) or omt://host:port | Changes the source of an OMT input. |
 
 ## MultiView, Monitors & MultiLayout
@@ -456,16 +479,16 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 
 | Function | Parameters | What it does |
 |---|---|---|
-| `ME2On / ME2Off / ME2OnOff` <sup>HM</sup> |  | Turns ME 2 (the second M/E) on or off; it starts with ME 1's Program, Preview and overlay settings. While on, switching functions take `Mix=1` for ME 2 (as vMix; Companion's Mix 2). While off, `Mix=1` answers `ME 2 is off (ME2On)`. |
-| `SetMEName` <sup>HM</sup> | Value=2,name | ME 2's name. |
-| `SetME2Transition` <sup>HM</sup> | Value=effect[,ms] | ME 2's CUT/AUTO transition (Fade, Merge, Wipe, Slide, Fly, CrossZoom, Zoom). |
-| `SetME2AudioBus` <sup>HM</sup> | Value=A–G or None | Bus that carries ME 2's audio (follows video). Master keeps ME 1's sound. |
-| `ME2Follow / ME2Own` <sup>HM</sup> |  | ME 2 follows ME 1 (takes ME 1's Program with its AUTO) / runs on its own. Switching on ME 2 itself makes it Own. |
-| `CutBoth / AutoBoth` <sup>HM</sup> | [Input] | ME 1's Preview to both MEs at once, CUT / AUTO. Only ME 1 / Only ME 2 inputs stay off the other ME. |
+| `ME2On / ME2Off / ME2OnOff` <sup>HM</sup> | [Value=Force] | Turns ME 2 (the second M/E) on or off. ME2On uses Settings › ME 2 (destination, sound bus, multiview). Off is refused while an output, stream, recording or multiview shows ME 2 (`ME 2 in use: …`) unless Value=Force. While ME 2 is off, every ME 2 and Master function answers `ME 2 off` and does nothing. Switching functions take `Mix=1` for ME 2 (compatibility); Companion: use the HongMix module's ME 2 actions. |
+| `SetMEName` <sup>HM</sup> | Value=2,name | ME 2's name (Value=2,name). |
+| `SetME2Transition` <sup>HM</sup> | Value=effect[,ms] | ME 2's AUTO transition (Fade, Merge, Wipe, Slide, Fly, CrossZoom, Zoom) and duration. |
+| `SetME2AudioBus` <sup>HM</sup> | Value=A\|B\|C\|D\|E\|F\|G\|None | Bus that carries ME 2's sound (follows ME 2's video). Master keeps ME 1's sound. The bus's own sends fade back when ME 2 lets it go. |
+| `ME2Follow / ME2Own` <sup>HM</sup> |  | ME 2 follows ME 1 (takes ME 1's Program with its own AUTO) / switches on its own. Switching on ME 2 itself makes it Own. |
+| `CutBoth / AutoBoth` <sup>HM</sup> | [Input] | ME 1's Preview to both MEs at once, CUT / AUTO. Inputs set to Only ME 1 / Only ME 2 stay off the other ME. |
 | `SetInputDestination` <sup>HM</sup> | Input, Value=Normal\|Both\|ME1\|ME2 | An input's ME destination (XML: `hmDestination` when not Normal). |
 | `SetME2Stinger` <sup>HM</sup> | Value=input[,cut point ms] or None | ME 2's stinger clip (`Stinger1 Mix=1`). None = same as ME 1's Stinger 1. One clip can't play on both MEs at once. |
-| `MasterOverlay1–2/In/Out/Off` <sup>HM</sup> | [Input] | Master Overlay 1–2, shown on top of both MEs. Without Input: the channel's last input. |
-| `MasterFadeToBlack` <sup>HM</sup> |  | Every ME and the Master Overlays to black (toggle). |
+| `MasterOverlay1–2/In/Out/Off` <sup>HM</sup> | [Input] | Master Overlay 1–2, on top of both MEs (ME 2 on only). Without Input: the channel's last input. |
+| `MasterFadeToBlack` <sup>HM</sup> |  | Both MEs and the Master Overlays to black (toggle; ME 2 on only). |
 
 ## Replay
 
@@ -623,6 +646,21 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `PTZTrackZoom` <sup>HM</sup> | Input=camera, Value=On\|Off\|Toggle | Zoom along when the person comes closer or goes farther. |
 | `PTZTrackPanLock` <sup>HM</sup> | Input=camera, Value=On\|Off\|Toggle | Holds pan still while tracking. |
 | `PTZTrackTiltLock` <sup>HM</sup> | Input=camera, Value=On\|Off\|Toggle | Holds tilt still while tracking. |
+| `CCUSelect` <sup>HM</sup> | Input=camera | Selects the camera the CCU panel controls. |
+| `CCUSet` <sup>HM</sup> | [Input=camera], Value=iris\|gain\|shutter\|nd\|wb\|tint\|masterblack\|whiter\|whiteg\|whiteb\|gammar\|gammag\|gammab\|blackr\|blackg\|blackb\|saturation\|contrast\|hue\|detail\|knee\|bars\|autoiris,number | Sets a CCU control to the number the panel shows (F2.8 → 2.8, +6 dB → 6, 1/50 → 50, 5600K → 5600, paint −100…100; on/off for detail, knee, bars, autoiris). |
+| `CCUStep` <sup>HM</sup> | [Input=camera], Value=iris\|gain\|shutter\|nd\|wb\|tint\|masterblack\|whiter\|whiteg\|whiteb\|gammar\|gammag\|gammab\|blackr\|blackg\|blackb\|saturation\|contrast\|hue\|detail\|knee\|bars\|autoiris,up\|down[,steps] | Moves a CCU control one step (or n steps) along the camera's values. |
+| `CCUAWB` <sup>HM</sup> | [Input=camera] | Auto white balance (one push) on the camera. |
+| `CCUABB` <sup>HM</sup> | [Input=camera] | Auto black balance on the camera (where the protocol has it). |
+| `CCUAF` <sup>HM</sup> | [Input=camera] | One-push autofocus on the camera. |
+| `CCUCall` <sup>HM</sup> | [Input=camera] | CALL: the CAM key blinks (and the camera's tally lamp, where the protocol allows). |
+| `CCUBars` <sup>HM</sup> | [Input=camera], [Value=on\|off\|toggle] | Colour bars on the camera on / off. |
+| `CCUDetail` <sup>HM</sup> | [Input=camera], [Value=on\|off\|toggle] | Detail (sharpening) on / off. |
+| `CCUKnee` <sup>HM</sup> | [Input=camera], [Value=on\|off\|toggle] | Knee on / off. |
+| `CCUAutoIris` <sup>HM</sup> | [Input=camera], [Value=on\|off\|toggle] | AUTO IRIS on / off. |
+| `CCUPanelActive` <sup>HM</sup> | [Value=on\|off\|toggle] | PANEL ACTIVE (on) or locked (off): locked = no control reaches a camera. |
+| `CCUCoarse` <sup>HM</sup> | [Value=on\|off\|toggle] | COARSE: knobs, joystick and CCUStep move 4 steps at a time. |
+| `CCUScene` <sup>HM</sup> | [Input=camera], Value=recall\|store,1–6 | Recalls or stores CCU scene 1–6 of the camera (stored in HongMix). |
+| `CCUSetCamera` <sup>HM</sup> | Input=camera, Value=protocol,host[,port[,id]] | Sets the camera's control protocol (visca, sonyVISCA, blackmagic, atem, panasonicPTZ, canon, sony, sonyHDC, none) and address; id = ATEM camera number or VISCA address. |
 | `HyperDeckPlay` <sup>HM</sup> | [Device=number or name] | Plays the HyperDeck (Device, else the deck linked to Input=, else the first). |
 | `HyperDeckStop` <sup>HM</sup> | [Device=number or name] | Stops the deck. |
 | `HyperDeckPlayPause` <sup>HM</sup> | [Device=number or name] | Toggles play. |
@@ -639,6 +677,18 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `VideohubSetOutputLabel` <sup>HM</sup> | [Device], Value=number,name | Renames a Videohub output. |
 | `MIDILearn` <sup>HM</sup> | Value=Function\|Input\|Value (empty/cancel = stop) | Maps the next MIDI message to that function. |
 | `MIDIEnable` <sup>HM</sup> | Value=on\|off (empty = toggle) | Turns MIDI control on or off. |
+| `VirtualPTZCreate` <sup>HM</sup> | Input=source, Value=name[,name…][,start=center\|full\|people] | Makes Virtual PTZ inputs: each shows a moving region of the source's picture (no second decode). One input per name; start=people frames the people found in the picture (the extra name: a two-shot of everyone). |
+| `VirtualPTZSelect` <sup>HM</sup> | Input=Virtual PTZ | Selects the Virtual PTZ input the window, joystick and functions without Input work on. |
+| `VirtualPTZPan` <sup>HM</sup> | [Input=Virtual PTZ], [Value=step −1…1] | Moves the box left (−) or right (+) by a share of its width (default 0.1). Turns auto-follow off. |
+| `VirtualPTZTilt` <sup>HM</sup> | [Input=Virtual PTZ], [Value=step −1…1] | Moves the box up (−) or down (+) by a share of its height (default 0.1). Turns auto-follow off. |
+| `VirtualPTZZoom` <sup>HM</sup> | [Input=Virtual PTZ], [Value=step] | Zooms in (+0.1 = 10 % closer, the default) or out (−). Turns auto-follow off. |
+| `VirtualPTZSetBox` <sup>HM</sup> | [Input=Virtual PTZ], Value=x,y,w[,smooth] | Sets the box: top-left corner and width as 0…1 of the source (the height follows the output's shape). smooth = eased move. |
+| `VirtualPTZRecallPreset` <sup>HM</sup> | [Input=Virtual PTZ], Value=preset | Recalls a preset of the input (eased when on air or in one-camera mode). |
+| `VirtualPTZSavePreset` <sup>HM</sup> | [Input=Virtual PTZ], Value=preset (1–99)[,name] | Saves the current box as a preset. |
+| `VirtualPTZFollowOn / VirtualPTZFollowOff / VirtualPTZFollowOnOff` <sup>HM</sup> | [Input=Virtual PTZ] | Auto-follow of the chosen person on / off / toggle. Never zooms: the box keeps its size. |
+| `VirtualPTZFollowFace` <sup>HM</sup> | [Input=Virtual PTZ], Value=A\|B\|C\|D | Follows person A–D (letters as shown in the Virtual PTZ window) and turns auto-follow on. |
+| `VirtualPTZSpeed` <sup>HM</sup> | [Input=Virtual PTZ], Value=0–1 | Follow speed: 0 = smooth, 1 = fast. |
+| `VirtualPTZMode` <sup>HM</sup> | [Input=Virtual PTZ], Value=Cut\|Glide | Cut = a separate camera (default). Glide = one camera that moves: taken from another Virtual PTZ input of the same source, the box glides from there. |
 
 ## Not supported
 
@@ -707,9 +757,11 @@ For development and screenshots; don't use them on air. Functions marked “this
 | `DragWindow` <sup>HM</sup> | Value=title\|sheet,x,y,x2,y2 | Sends a drag to that window. | this Mac only |
 | `TestScreensChanged` <sup>HM</sup> |  | Fakes the macOS screen-parameters-changed notification. | this Mac only |
 | `ShowFocusApproval` <sup>HM</sup> |  | Shows the Do Not Disturb approval sheet. | this Mac only |
-| `TestHitTest` <sup>HM</sup> | Value=title,x,y | Returns the view classes under that point. | this Mac only |
+| `TestHitTest` <sup>HM</sup> | Value=title,x,y | Returns the view classes under that point. | any device |
 | `TestReframeOutput` <sup>HM</sup> | Value=url,9:16\|1:1\|original,crop\|blur\|black[,height][,fx][,start] | Adds or reconfigures a stream output named Reframe Test. | this Mac only |
 | `OutputWindowFill` <sup>HM</sup> |  | The output window's green button (fill). | any device |
 | `OutputWindowZoomButton` <sup>HM</sup> |  | A real click on the output window's green button. | any device |
 | `OutputWindowSystemFullScreen` <sup>HM</sup> |  | ⌃⌘F on the output window. | any device |
 | `OutputWindowExit` <sup>HM</sup> |  | Esc on the output window. | any device |
+| `ColorMatchTest` <sup>HM</sup> | Input=reference, Value=targets[;chart\|scene\|face[;parade\|vector\|wave]] | Opens Color Match with that reference and targets (test hook). | this Mac only |
+| `StingerSettingsTab` <sup>HM</sup> | Value=1–4 | Opens Stinger settings on that tab (test hook). | this Mac only |

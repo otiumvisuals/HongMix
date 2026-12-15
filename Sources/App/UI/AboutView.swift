@@ -12,6 +12,7 @@ struct GeneralSettings: View {
     @AppStorage(ToolsMenu.key) private var toolsMenu = false
     @AppStorage(InputConfig.newVideoLoopKey) private var newVideoLoop = false
     @AppStorage(InputTileRate.key) private var tileFPS = 6
+    @AppStorage(TileScroll.key) private var tileScrollPause = false
     @AppStorage(InputCloseConfirm.key) private var confirmClose = true
     @AppStorage(FirstClick.key) private var firstClickActs = false
     @AppStorage(ReplaceGuard.key) private var confirmReplaceLive = true
@@ -71,7 +72,7 @@ struct GeneralSettings: View {
                 Toggle(L("Tools 메뉴와 ToolViewer"), isOn: $toolsMenu)
                 Text(L("메뉴 막대의 윈도우 옆에 도구 창을 모은 Tools 메뉴를 둡니다. ToolViewer (⇧⌘T)는 도구 4개까지 한 화면에 보여 줍니다 (두 번째 모니터용). 끄면(기본) 메뉴는 예전 그대로입니다."))
                     .font(.caption).foregroundColor(.secondary)
-                        }
+            }
             Section(L("충돌 안전망")) {
                 Toggle(L("Backstage: HongMix가 멈춰도 Talent Display·사회자 링크 유지, 자동 재시작"), isOn: Binding(
                     get: { Backstage.enabled },
@@ -116,6 +117,10 @@ struct GeneralSettings: View {
                 Text(L("송출이 켜져 있지만 모든 송출의 연결이 끊기면(플랫폼이 종료, 네트워크 끊김, 다시 연결 중) 위쪽 ON AIR가 주황색 NOT CONNECTED로 바뀝니다."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(L("오디오 키로 한 버스만 음소거"), isOn: $muteOnly)
+                    .onChange(of: muteOnly) { _, _ in
+                        // the audio snapshot honors bus mutes only while this is on: re-read it now
+                        ProjectIO.engineRef?.inputs.forEach { $0.refreshAudioParams() }
+                    }
                 Text(L("버스 보기(위쪽 A·B…)에서 입력의 오디오 키는 그 버스만 음소거합니다 (주황 MUTE A). 마스터 보기에서는 오른쪽 클릭 › MUTE 마스터만: 버스에는 그대로 나갑니다. 끄면(기본) 오디오 키는 언제나 전체 음소거."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(L("뒤에 있는 창도 첫 클릭으로 바로 동작"), isOn: $firstClickActs)
@@ -137,6 +142,9 @@ struct GeneralSettings: View {
                 }
                 .pickerStyle(.segmented)
                 Text(L("입력 칸의 작은 화면만 해당합니다. 6 fps는 CPU를 아끼려고 일부러 끊어 그리는 것이고, Program·Preview·송출·녹화는 항상 원래 속도(예: 59.94)로 나갑니다. 사양이 넉넉한 맥은 30 fps로 두면 부드럽게 보입니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(L("스크롤 중 썸네일 잠시 멈춤"), isOn: $tileScrollPause)
+                Text(L("입력이 많을 때 입력 칸을 스크롤하는 동안 작은 화면을 멈췄다가, 스크롤이 끝나면 약 0.15초 뒤 다시 움직입니다. 탤리·이름은 계속 바뀝니다. Program·출력에는 영향이 없습니다."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(L("새 영상 입력 기본 루프"), isOn: $newVideoLoop)
                 Text(L("새로 추가하는 영상(Add Input · Finder 드래그 · API)에 적용됩니다. 이미 있는 입력은 각 타일의 Loop 버튼으로 바꿉니다."))
@@ -179,8 +187,9 @@ struct GeneralSettings: View {
                     if v { UpdateCheck.shared.checkIfDue() }
                 }))
                 Text(L("GitHub에서 최신 버전 번호만 확인합니다. 서버나 계정은 필요 없습니다.") + " "
-                     + L("하루 한 번, 녹화·송출 중이 아닐 때만 확인하고, 결과는 시작 전 점검 창에만 보입니다. 시작 전 점검의 '인터넷 속도 측정'을 끄면 확인하지 않습니다."))
+                     + L("실행할 때마다, 녹화·송출 중이 아닐 때만 확인하고, 결과는 시작 전 점검 창에 보입니다. 인터넷이 끊겨 있으면 다시 연결될 때 한 번 더 확인합니다. 시작 전 점검의 '인터넷 속도 측정'을 끄면 확인하지 않습니다."))
                     .font(.caption).foregroundColor(.secondary)
+                AboutUpdateHint()
             }
         }
         .formStyle(.grouped)
@@ -195,6 +204,7 @@ struct AppearanceSettings: View {
     @AppStorage(AppLook.textureKey) private var metalTexture = false
     @AppStorage(AppLook.tallyHeaderKey) private var tallyHeader = false
     @AppStorage(ReplaySlotChip.tidyKey) private var tidyTiles = false
+    @AppStorage(AppLook.compactKey) private var compactLook = false
     @AppStorage(TransitionColumn.clockKey) private var transitionClock = false
     @AppStorage(ModulesLayout.key) private var modulesLayout = false
     @AppStorage("outputsShowSource") private var outputsShowSource = false
@@ -210,20 +220,22 @@ struct AppearanceSettings: View {
                 Text(L("Monochrome: 흑백 화면에 색은 의미에만 (Program 빨강 · Preview 초록), 상단·하단 바는 유리 재질. 기본: 기존 HongMix 화면 (Output 초록 · Preview 주황)."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(L("하드웨어 모양 (입체 버튼 · 믹서 채널 · 트랜지션 패널)"), isOn: $hardwareLook)
-                Toggle(L("외부 출력 목록에 출력마다 소스 표시"), isOn: $outputsShowSource)
-                Text(L("External Outputs 왼쪽 목록에서 이름 뒤에 보내는 그림을 보여 줍니다 (→ Program, → Output 2: Preview, → 3. 카메라)."))
-                    .font(.caption).foregroundColor(.secondary)
                 Text(L("끄면 예전처럼 평평하고 깔끔한 화면입니다."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(L("배경에 금속 질감 (브러시드 메탈)"), isOn: $metalTexture)
                     .disabled(!hardwareLook)
                     .padding(.leading, 18)
+                Toggle(L("외부 출력 목록에 출력마다 소스 표시"), isOn: $outputsShowSource)
+                Text(L("External Outputs 왼쪽 목록에서 이름 뒤에 보내는 그림을 보여 줍니다 (→ Program, → Output 2: Preview, → 3. 카메라)."))
+                    .font(.caption).foregroundColor(.secondary)
                 Toggle(L("Program · Preview 색은 제목 줄에만 (테두리는 차분한 회색)"), isOn: $tallyHeader)
                     .disabled(appSkin != AppSkin.mono.rawValue)
                 Text(L("Black & White 스킨: 모니터 전체를 빨강/초록으로 두르는 대신 제목 줄만 물들이고 아래에 색 선을 긋습니다."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(L("입력 타일: R 칩은 리플레이 CAM으로 지정된 입력에만, 속성 버튼 표시"), isOn: $tidyTiles)
                 Text(L("R 칩은 리플레이 CAM으로 지정된 입력에만 보이고 (지정은 ⚙ 메뉴 › 리플레이 소스), 타일 머리에 속성을 바로 여는 버튼이 생깁니다."))
+                Toggle(L("컴팩트 모양"), isOn: $compactLook)
+                Text(L("위쪽 상태 줄을 별도 띠 없이 창 배경에 두고, 하드웨어 모양의 오디오 채널을 기본 모양의 크기로 줄이고, 트랜지션 탭을 한 줄로 붙입니다."))
                 Toggle(L("모듈 열 (실험적)"), isOn: $modulesLayout)
                 Text(L("입력과 오디오 믹서 사이에 빠른 조작 열을 둡니다 (Video Cue · Talent Cue · 스코어보드 · Replay · PTZ), 보기 › 모듈에서 추가합니다. 끄면(기본) 메인 창은 예전 그대로입니다."))
                     .font(.caption).foregroundColor(.secondary)

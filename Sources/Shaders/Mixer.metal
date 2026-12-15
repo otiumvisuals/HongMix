@@ -180,14 +180,6 @@ static float3 zoomed(texture2d<float> tex, texture2d<float> texC, sampler smp, f
     return layerRGB(tex, texC, smp, 0.5 + (uv - 0.5) / scale, L, dw, dh);
 }
 
-static float3 overlayOver(float3 c, texture2d<float> tex, texture2d<float> texC, sampler smp, float2 uv, constant LayerParams &L,
-                          float dw, float dh) {
-    if (L.has == 0 || L.mixAlpha <= 0.0) return c;
-    float4 o = sampleLayer(tex, texC, smp, uv, L, dw, dh);
-    float a = o.a * L.mixAlpha;
-    return o.rgb * a + c * (1.0 - a);
-}
-
 /// Premultiplied "over" that also accumulates alpha (alpha output buses).
 static float4 overlayOver4(float4 acc, texture2d<float> tex, texture2d<float> texC, sampler smp, float2 uv, constant LayerParams &L,
                            float dw, float dh) {
@@ -395,6 +387,21 @@ fragment float4 tileFragment(VOut in [[stage_in]],
     float a = clamp(c.a * L.mixAlpha, 0.0, 1.0);
     if (L.showMatte != 0) return float4(float3(a), 1.0);
     return float4(c.rgb * a, 1.0);
+}
+
+/// 2.9.6 option "Metal tile grid": a tile's panel, a flat rounded rect filling the viewport.
+/// P = (r, g, b, a) premultiplied; S = (width px, height px, radius px, unused).
+fragment float4 gridPanelFragment(VOut in [[stage_in]],
+                                  constant float4 &P [[buffer(0)]],
+                                  constant float4 &S [[buffer(1)]]) {
+    float2 px = in.uv * S.xy;
+    float2 hs = S.xy * 0.5;
+    float r = min(S.z, min(hs.x, hs.y));
+    float2 d = abs(px - hs) - (hs - r);
+    float sd = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+    float cover = clamp(0.5 - sd, 0.0, 1.0);
+    if (cover <= 0.0) discard_fragment();
+    return P * cover;
 }
 
 /// Draws one layer into the current viewport (the layer's rectangle). Output is premultiplied; the

@@ -1,4 +1,4 @@
-<sub>HongMix 2.9.1 설명서 · [목차](README.md)</sub>
+<sub>HongMix 3.0.0 설명서 · [목차](README.md)</sub>
 
 # 13. 외부 제어
 
@@ -23,6 +23,8 @@ TCP API는 Companion 등 컨트롤러가 즉시 피드백을 받는 데 쓰는 v
 | `XML` · `XMLTEXT vmix/active` | 전체 XML 상태, 또는 그중 값 하나 |
 | `TALLY` | 모든 입력의 탤리(0 꺼짐 · 1 프로그램 · 2 프리뷰) |
 | `SUBSCRIBE TALLY` · `SUBSCRIBE ACTS` | 탤리·액티베이터가 바뀔 때마다 보냄(`UNSUBSCRIBE`로 중지) |
+| `STATE` · `SUBSCRIBE STATE` | JSON 상태 한 줄, 또는 바뀐 부분만 계속 받기 (2.9.5, 아래 참고) |
+| `HELLO` | 이 HongMix가 지원하는 것 (2.9.5) |
 | `VERSION` · `QUIT` | 버전, 연결 끊기 |
 
 > [!IMPORTANT]
@@ -107,6 +109,43 @@ Function=OverlayInput2In&Input=이름 자막
 
 방송 전에 모든 할당을 시험하세요.
 
+
+## HongMix Companion 모듈 0.6.0 (3.0.0)
+
+Bitfocus Companion용 HongMix 모듈입니다. HongMix의 모든 기능을 버튼으로 쓰고, 버튼 색과 글자는 HongMix가 실시간으로 보내 줍니다.
+
+**순서대로**
+1. Companion 5.1 이상이 필요합니다. HongMix 릴리스 페이지에서 모듈 `.tgz`를 받고, Companion › **Modules › Import module package**로 넣습니다.
+2. Companion에서 **HongMix** 연결을 추가합니다: Mac의 IP (같은 Mac이면 `127.0.0.1`), 포트 **8088**, HongMix 원격 제어에 암호가 있으면 암호. HongMix 원격 제어는 **네트워크의 장치**를 허용해야 합니다.
+3. Companion의 **Presets**를 열고 만들어진 버튼을 페이지로 끌어 놓습니다. 그룹마다 한 페이지를 1분 안에 만들 수 있습니다.
+   - **Switching, Inputs, Overlays, Outputs**: CUT, AUTO, FTB, 입력을 Preview로, 오버레이 1–4, 녹화, 송출.
+   - **ME 2** (버튼 32개): ME 2 Preview 입력 1–16, ME 2 키, 두 ME와 Master.
+   - **CCU Select / Exposure / White & Paint / Tools**: 카메라를 고르고 아이리스, 게인, 셔터, ND, 화이트 밸런스, 페인트, 컬러 바, CALL. 카메라에 없는 조정은 버튼이 회색이 됩니다.
+   - **Virtual PTZ**: 가상 PTZ마다 Preview로(빨강 = 방송 중), 따라가기 켜기/끄기(노랑), 고르기(주황). 고른 가상 PTZ용으로 팬·틸트·줌, 사람 A–D 따라가기(초록), 프리셋 1–4.
+   - **Data**: 이전 / 다음 줄, 새로 고침(주황 = 오래됨), 방송 중 고정(빨강).
+   - Video Cue, MultiLayouts, Talent Cue, PTZ.
+4. 그 밖의 기능은 API 함수 이름의 액션을 넣습니다 (예: **VirtualPTZFollowFace**). 입력 칸은 형식에 맞게(목록, 숫자) 나옵니다.
+
+**어떻게 동작하나**
+- 버튼은 HongMix HTTP API(`/api/?Function=…`)를 부릅니다. 액션 목록은 HongMix의 `docs/api/functions.json`에서 만들어서, API 함수마다 버튼이 있습니다.
+- 색과 글자는 `ws://…:8088/api/ws`로 실시간으로 옵니다. 처음에 전체 상태를 한 번 보내고, 그 뒤에는 바뀐 것만 보냅니다. 연결이 끊기면 1–10초 안에 다시 붙고, 그동안은 주기적으로 물어봅니다.
+- 버튼에 넣을 수 있는 변수 예: `$(hongmix:vptz_selected_name)`, `$(hongmix:vptz_3_status)` (`AUTO B` 또는 `2.0x`), `$(hongmix:ccu_iris)`, `$(hongmix:data_1_name)`.
+
+**옵션과 기본값**
+- **Dangerous on air**: 방송을 흔들 수 있는 기능(송출 중지, 입력 닫기 …)은 그 버튼에서 이 칸을 체크해야만 실행됩니다. 기본은 꺼짐.
+- **Polling only** (연결 설정): 꺼짐. 예전 HongMix에서 씁니다.
+- 어떤 값이든 피드백으로: **Any state value** (`/api/state`의 경로), **Input: a state field is on**.
+
+**자주 하는 실수**
+- *버튼이 안 먹고 로그에 "marked dangerous on air"가 떠요.* 정말 필요하면 그 버튼에서 **Dangerous on air**를 체크하세요.
+- *피드백이 안 와요.* 암호를 확인하고, 원격 제어가 네트워크 장치를 허용하는지 보세요 (**링크만**이면 안 됨).
+- *가상 PTZ·CCU 버튼이 안 먹어요.* 버튼에 카메라/입력을 안 정하면 HongMix에서 고른 것에 적용됩니다. 먼저 고르거나, 버튼 옵션에서 정하세요.
+- *Data 버튼이 다른 소스를 움직여요.* 프리셋은 데이터 소스 1을 씁니다. 버튼 액션에서 이름을 바꾸세요.
+- *모듈을 바꿨는데 버튼이 그대로예요.* 프리셋은 템플릿이라 놓은 버튼도 새 기능을 받습니다. 0.3.0 전에 만든 버튼만 다시 끌어 놓으세요.
+
+> [!WARNING]
+> **실험적 (모듈 설치와 실시간 피드백) — 실장비 확인 전, GitHub 이슈로 알려 주세요.**
+
 ---
 
 [← 12. 웹 리모트와 웹 서버](12-web-remote.md) · [목차](README.md) · [14. HyperDeck과 Videohub →](14-hyperdeck-videohub.md)
@@ -115,3 +154,18 @@ Function=OverlayInput2In&Input=이름 자막
 **설정 › 네트워크 › TCP에도 비밀번호 요구**를 켜면 TCP 8099 클라이언트는 첫 줄에 `AUTH <비밀번호 또는 토큰>`을 보내야 합니다 (응답 `AUTH OK` / `AUTH ER`). 10초 안에 보내지 않거나 다른 명령을 먼저 보내면 연결을 끊습니다. 1분에 5번 틀리면 그 기기는 1분 기다립니다. 이 맥도 예외가 아닙니다.
 **TCP 토큰**은 비밀번호 대신 씁니다. "전환만" 토큰은 컷·전환·스팅어·오버레이·볼륨·음소거·런다운 다음/이전만 되고, 파일·설정·출력 시작/정지는 `FUNCTION ER Not allowed with this token`으로 거절됩니다. "전체"는 비밀번호와 같습니다. 토큰은 만들 때 한 번만 전체가 보이니 복사해 두세요.
 - 주의: Companion vMix 모듈은 AUTH를 보내지 않습니다. 켜기 전에 Companion 쪽 설정을 확인하세요. 끄면 예전처럼 로그인 없이 됩니다.
+
+## 상태 API와 실시간 푸시 (2.9.5)
+Companion 모듈이나 직접 만든 도구가 HongMix 상태를 한 번에 읽고, 바뀐 것만 받을 수 있습니다. 인증은 기존과 같습니다 (HTTP는 웹/HTTP 비밀번호, TCP는 AUTH).
+
+| 주소 / 명령 | 내용 |
+|---|---|
+| `GET /api/state` · TCP `STATE` | 전체 상태 JSON. `/companion.json`의 모든 항목 + 입력 키·레벨(dBFS)·출력과 오류·버스·HyperDeck·Videohub·전환·스팅어 |
+| `GET /api/info` · TCP `HELLO` | 앱 버전, `apiVersion`(지금 `"1"`), 지원 기능 목록 |
+| `GET /api/ping-bg` | (3.0.0) 메인 스레드 밖에서 답합니다: `mainHangs`의 `count`, `longestMs`, `mainLagMs`, `hungNow`. "메인 스레드 멈춤"과 "느림"을 구분합니다. `/api/state`에도 `mainHangs`(`count`, `longestMs`)가 있습니다. UI 멈춤(2초 응답 없음)마다 Incidents 폴더에 모든 스레드의 스택이 남습니다 |
+| TCP `SUBSCRIBE STATE` | 처음에 `STATE FULL {…}` 한 줄, 그다음 바뀐 경로만 `STATE PATCH {"inputs.2.muted":true}` (초당 최대 15번, 레벨은 10번). 지워진 경로는 `null` |
+| `ws://<맥 IP>:8088/api/ws` | 같은 내용을 WebSocket으로 (`{"state":…}` 다음 `{"patch":…}`). 비밀번호가 있으면 Basic 인증 또는 `X-HongMix-Key` 헤더. "링크만" 모드에서는 열리지 않음 |
+
+- 함수 목록은 기계가 읽을 수 있게 `docs/api/functions.json`에 매개변수 형식(`args`), 분류(`category`, Companion 묶음), 결과가 보이는 상태 경로(`state`), `safe`(`false` = 방송 중 위험: 입력 삭제·초기화·지우기 등, 모듈이 먼저 묻기)를 담았습니다.
+- `/companion.json`과 vMix XML은 예전과 똑같습니다. 같은 값을 한곳에서 만들어 서로 어긋나지 않습니다.
+- 아무도 구독하지 않으면 푸시는 전혀 돌지 않습니다.

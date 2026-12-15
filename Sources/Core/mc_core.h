@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "mc_srt.h"
+#include "mc_stream_url.h"   /* 3.0.0 (#124): RTMP(S) address clean-up */
 
 #ifdef __cplusplus
 extern "C" {
@@ -36,6 +37,9 @@ typedef void (*mc_video_drop_cb)(void *user);
 /* File audio (2.8.9 lip sync): the next on_audio chunk is due this many microseconds from now (INT64_MIN: not
    known yet). Optional. */
 typedef void (*mc_audio_due_cb)(void *user, int64_t due_in_us);
+/* 2.9.6 NDI receive as UYVY (Settings › Engine, off by default): packed 4:2:2 video range (U Y0 V Y1).
+   When set, the NDI receiver asks for UYVY (BGRA only for senders with alpha, which still go to on_video). */
+typedef void (*mc_video_uyvy_cb)(void *user, const uint8_t *uyvy, int width, int height, int stride, int64_t pts_us);
 
 typedef struct {
     mc_video_cb on_video;
@@ -46,6 +50,7 @@ typedef struct {
     mc_video_drop_cb on_video_drop;
     mc_audio_presence_cb on_audio_presence;
     mc_audio_due_cb on_audio_due;
+    mc_video_uyvy_cb on_video_uyvy;
 } mc_callbacks;
 
 /* ------------------------------------------------------------------ */
@@ -110,6 +115,8 @@ void mc_audio_ring_reset_diagnostics(mc_audio_ring *ring);
 /* Opens a media file and decodes its first picture (run in a separate process: HongMix --probe). One JSON
    line in out. 0 = usable, -1 = not (reason in the JSON). */
 int mc_probe_file(const char *path, char *out, int outlen);
+/* 2.9.5: FFmpeg error line logged on the calling thread (mc_log.c → mc_output.c, per output thread). */
+void mc_output_note_av_error(const char *line);
 /* FFmpeg errors (av_log level <= AV_LOG_ERROR) to `sink`, from any thread; NULL restores the default. */
 void mc_log_set_sink(void (*sink)(const char *line));
 
@@ -163,6 +170,7 @@ typedef struct {
                                   // name in this folder (no second encode; splits with the main file). A
                                   // failure of either file keeps the other one recording. NULL/"" = off.
                                   // Skipped when the folder is on the volume being recorded to.
+    int tls_insecure;             // 3.0.0: 1 = rtmps/https do NOT verify the server certificate (0 = verify, default)
     const char *spill_dir;        // continue recording in this folder when the main disk fails or fills
                                   // (no lost frames). NULL/"" = off.
     int64_t spill_reserve_bytes;  // with spill_dir: switch over (seamless split) as soon as the main volume
@@ -222,7 +230,6 @@ int mc_output_last_warning(mc_output *out, char *buf, int len);
 /* ------------------------------------------------------------------ */
 typedef struct mc_replay_store mc_replay_store;
 /* streams: number of streams (cameras + audio). seg_frames: frames per segment file (e.g. 60 s). */
-mc_replay_store *mc_replay_store_open(const char *dir, int streams, int seg_frames);
 /* Disk I/O runs on the store's own writer thread; writes are copied into a preallocated queue of
    queue_bytes (0 = 64 MB). Queue full: block_when_full = 0 drops the packet (counted in stats; for
    real-time callers), 1 waits for room (offline renders). */
@@ -266,7 +273,6 @@ void mc_replay_sink_cb(void *user, const uint8_t *data, int size, int64_t frame,
 
 /* Decoder for stored (intra) video packets → BGRA. */
 typedef struct mc_replay_dec mc_replay_dec;
-mc_replay_dec *mc_replay_dec_open(void);
 mc_replay_dec *mc_replay_dec_open_codec(int codec_kind);   /* 0 = H.264 intra, 1 = ProRes, 2 = HEVC intra */
 mc_replay_dec *mc_replay_dec_open_hw(int codec_kind);      /* VideoToolbox hardware decode (decode_pb) */
 /* Decodes one intra frame into a +1 retained CVPixelBuffer (*out_pb): the hardware NV12 surface, or a
@@ -292,6 +298,9 @@ void mc_ndi_recv_set_tally(mc_ndi_recv *r, int program, int preview);
 void mc_ndi_recv_close(mc_ndi_recv *r);
 /* 1 = connected to the sender (frames may still be sparse: screen-capture senders send on change only). */
 int mc_ndi_recv_link(mc_ndi_recv *r);
+/* Ask the receive thread to drop its receiver and make a fresh one now (sender address looked up again),
+ * skipping the 10/20/40 s backoff. Only sets an atomic flag: safe from any thread, never blocks. */
+void mc_ndi_recv_reconnect(mc_ndi_recv *r);
 /* Receive health (read-only; the receive thread refreshes the SDK counters at 2 Hz, so this is cheap to poll).
  * Counters restart at 0 when the receiver is re-created after a reconnect. */
 typedef struct {
@@ -408,6 +417,10 @@ int mc_decklink_find_device(const char *name, int prev_index);
 /* ------------------------------------------------------------------ */
 void mc_uyvy_to_bgra(const uint8_t *src, int src_stride, uint8_t *dst, int dst_stride, int width, int height);
 void mc_bgra_to_uyvy(const uint8_t *src, int src_stride, uint8_t *dst, int dst_stride, int width, int height);
+/* 2.9.6: UYVY → bi-planar 4:2:2 ('422v': Y plane + interleaved CbCr plane, half width, full height). A plain
+   byte shuffle, no colour math: the shaders convert with the buffer's matrix tag. */
+void mc_uyvy_to_422bi(const uint8_t *src, int src_stride, uint8_t *y, int y_stride, uint8_t *c, int c_stride,
+                      int width, int height);
 void mc_s32_to_float(const int32_t *src, float *dst, int samples);
 void mc_float_to_s32(const float *src, int32_t *dst, int samples);
 

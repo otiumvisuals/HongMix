@@ -95,6 +95,7 @@ private struct FittedToolWindow<Content: View>: View {
     @Environment(\.toolSnapshot) private var snapshot
     @ViewState private var window: NSWindow?
     @ViewState private var contentHeight: CGFloat = 0
+    @ViewState private var minHeight: CGFloat = 0
     @ViewState private var sizedOnce = false
 
     var body: some View {
@@ -106,27 +107,43 @@ private struct FittedToolWindow<Content: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .background(GeometryReader { g in Color.clear.preference(key: ContentHeightKey.self, value: g.size.height) })
             }
-            .frame(minWidth: minWidth, idealWidth: width, maxWidth: .infinity, maxHeight: .infinity)
+            // 2.9.6 (R3): the content's height (clamped to the screen) is the window's minimum through SwiftUI itself.
+            // An NSWindow contentMinSize set by hand was replaced by SwiftUI's own (from this frame), so a window
+            // could open shorter than its content with the bottom row cut off.
+            .frame(minWidth: minWidth, idealWidth: width, maxWidth: .infinity,
+                   minHeight: minHeight > 0 ? minHeight : nil, maxHeight: .infinity)
             .onPreferenceChange(ContentHeightKey.self) { h in
                 guard abs(h - contentHeight) > 0.5 else { return }
                 contentHeight = h
                 DispatchQueue.main.async { fit() }
             }
-            .background(WindowGrabber { w in window = w; DispatchQueue.main.async { fit() } })
+            // 2.9.6 (R3): told when the view is really in its window (WindowGrabber looked once, a run loop turn
+            // after creation, and often found no window yet: then nothing fitted it and the restored frame stayed).
+            .background(FittedWindowTracker { w in
+                window = w
+                // SwiftUI applies the scene's default / restored (autosaved) size around the first show: fit again
+                // after it, so the content's height wins
+                for t in [0.0, 0.15, 0.4, 1.0] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + t) { fit(initial: true) }
+                }
+            })
         }
     }
 
-    private func fit() {
+    private func fit(initial: Bool = false) {
         guard let w = window, contentHeight > 0 else { return }
         let visible = (w.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let chrome = max(0, w.frame.height - w.contentLayoutRect.height)
         let maxContentH = max(200, visible.height - chrome)
         let wantH = min(ceil(contentHeight), maxContentH)
+        if abs(minHeight - wantH) > 0.5 { minHeight = wantH }
         let wantMinW = min(minWidth, visible.width)
-        w.contentMinSize = NSSize(width: wantMinW, height: wantH)
         let cur = w.contentLayoutRect.size
         var size = NSSize(width: max(cur.width, wantMinW), height: max(cur.height, wantH))
         if !sizedOnce && cur.width < width { size.width = min(width, visible.width) }   // first show: the default width
+        // opening (first show, and once more after SwiftUI's own default / restored size): exactly the content's
+        // height, no empty band. Later the user may make it taller; never shorter than the content.
+        if initial || !sizedOnce { size.height = wantH }
         size.height = min(size.height, maxContentH)
         size.width = min(size.width, visible.width)
         sizedOnce = true
@@ -141,6 +158,39 @@ private struct FittedToolWindow<Content: View>: View {
         if f.maxY > visible.maxY { f.origin.y = visible.maxY - f.height }
         w.setFrame(f, display: true, animate: false)
     }
+}
+
+/// Calls back each time the view lands in a window (and the window is shown again: SwiftUI keeps the window of a
+/// closed `Window` scene, so reopening must fit again).
+private struct FittedWindowTracker: NSViewRepresentable {
+    let found: (NSWindow) -> Void
+    final class Tracker: NSView {
+        var found: ((NSWindow) -> Void)?
+        private var seen: NSWindow?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            guard let w = window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(shown), name: NSWindow.didBecomeKeyNotification, object: w)
+            NotificationCenter.default.addObserver(self, selector: #selector(shown), name: NSWindow.didChangeOcclusionStateNotification, object: w)
+            NotificationCenter.default.addObserver(self, selector: #selector(closed), name: NSWindow.willCloseNotification, object: w)
+            seen = nil
+            report(w)
+        }
+        @objc private func closed(_ n: Notification) { seen = nil }
+        @objc private func shown(_ n: Notification) {
+            guard let w = window, w.isVisible else { return }
+            if seen !== w { report(w) }
+        }
+        private func report(_ w: NSWindow) {
+            guard w.isVisible || seen == nil else { return }
+            if w.isVisible { seen = w }
+            found?(w)
+        }
+        deinit { NotificationCenter.default.removeObserver(self) }
+    }
+    func makeNSView(context: Context) -> Tracker { let v = Tracker(); v.found = found; return v }
+    func updateNSView(_ v: Tracker, context: Context) { v.found = found }
 }
 
 extension View {

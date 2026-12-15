@@ -639,6 +639,8 @@ final class BrowserInput: InputSource {
     /// Below the desktop picture: on screen for WindowServer/WebKit (no throttling), invisible to the user.
     private static let hiddenLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
     private var busy = false
+    /// 2.9.5: bumped by stop(); a snapshot drawn off main stores its frame only if it is still the same run
+    private let drawGen = OSAllocatedUnfairLock(initialState: 0)
     private var pool: CVPixelBufferPool?
 
     override var alphaPremultiplied: Bool { true }
@@ -692,7 +694,8 @@ final class BrowserInput: InputSource {
     /// Metal views of Chromium's pooled IOSurfaces, built once per surface instead of every paint (main thread).
     /// The texture holds its IOSurface, so a cached surface can't be freed and its address reused by another;
     /// the pixels are still only read inside the paint callback, as CEF requires.
-    private var engineSrcTextures: [(surf: IOSurface, tex: MTLTexture)] = []
+    private var engineSrcTextures: [(surf: IOSurface, tex: MTLTexture, seen: Int)] = []
+    private var enginePaints = 0
     private let delayQueue = DispatchQueue(label: "browser.av-delay", qos: .userInteractive)
     private var enginePoolSize = (0, 0)
     private let blitQueue = MetalContext.shared.device.makeCommandQueue()
@@ -702,6 +705,10 @@ final class BrowserInput: InputSource {
 
     private func startEngine() -> Bool {
         guard mc_web_available() != 0 else { return false }
+        guard ChromiumLoad.loaded else {     // 2.9.5: not loaded at launch → WebKit until the next launch
+            AppLog.info("Browser input \(config.name): Chromium not loaded this session, using WebKit until restart")
+            return false
+        }
         let w = Int32(max(320, config.browserWidth)), h = Int32(max(180, config.browserHeight))
         var cb = mc_web_callbacks()
         // The engine keeps this input alive until its browser is fully closed (on_closed), so a frame or
@@ -770,8 +777,11 @@ final class BrowserInput: InputSource {
         guard let pool = enginePool, let pb = PixelBufferFactory.makeBuffer(pool: pool),
               let dst = ctx.writableTexture(for: pb), let q = blitQueue else { return }
         let src: MTLTexture
-        if let hit = engineSrcTextures.first(where: { $0.surf === surf }), hit.tex.width == w, hit.tex.height == h {
-            src = hit.tex
+        enginePaints &+= 1
+        if let k = engineSrcTextures.firstIndex(where: { $0.surf === surf }), engineSrcTextures[k].tex.width == w,
+           engineSrcTextures[k].tex.height == h {
+            src = engineSrcTextures[k].tex
+            engineSrcTextures[k].seen = enginePaints
         } else {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
             d.usage = [.shaderRead]
@@ -780,7 +790,10 @@ final class BrowserInput: InputSource {
             engineSrcTextures.removeAll { $0.surf === surf }
             // Chromium's frame pool is a handful of surfaces; more than this = it replaced its pool, start over
             if engineSrcTextures.count >= 12 { engineSrcTextures.removeAll() }
-            engineSrcTextures.append((surf, t))
+            // 2.9.5: a surface Chromium hasn't painted into for 60 paints left its pool (e.g. a GPU-process
+            // restart at the same size): let it go now instead of holding it until the list fills
+            engineSrcTextures.removeAll { enginePaints &- $0.seen > 60 }
+            engineSrcTextures.append((surf, t, enginePaints))
             src = t
         }
         guard let cmd = q.makeCommandBuffer(), let blit = cmd.makeBlitCommandEncoder() else { return }
@@ -1119,25 +1132,40 @@ final class BrowserInput: InputSource {
         snap.snapshotWidth = NSNumber(value: Double(web.bounds.width))
         web.takeSnapshot(with: snap) { [weak self] image, _ in
             guard let self = self else { return }
-            self.busy = false
-            guard let image = image,
-                  let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-                  let pb = PixelBufferFactory.makeBuffer(pool: pool) else { return }
-            CVPixelBufferLockBaseAddress(pb, [])
-            if let base = CVPixelBufferGetBaseAddress(pb) {
-                let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
-                memset(base, 0, CVPixelBufferGetBytesPerRow(pb) * h)
-                let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-                if let ctx = CGContext(data: base, width: w, height: h, bitsPerComponent: 8,
-                                       bytesPerRow: CVPixelBufferGetBytesPerRow(pb),
-                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info) {
-                    ctx.interpolationQuality = .high
-                    ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            // 2.9.5: the snapshot's NSImage and its bitmap go when this block ends, not when main next drains
+            let cg: CGImage? = autoreleasepool { image?.cgImage(forProposedRect: nil, context: nil, hints: nil) }
+            guard let cg else { self.busy = false; return }
+            // 2.9.5: the scale-and-draw into the frame runs off the main thread; the next snapshot waits for it
+            let gen = self.drawGen.withLock { $0 }
+            Self.drawQueue.async { [weak self] in
+                defer { DispatchQueue.main.async { self?.busy = false } }
+                autoreleasepool {      // whatever the draw autoreleases (snapshot bitmap) goes with this frame
+                    guard let self, let pb = PixelBufferFactory.makeBuffer(pool: pool) else { return }
+                    self.draw(cg, into: pb)
+                    self.drawGen.withLock { if $0 == gen { self.video.store(pb) } }   // not after a stop
                 }
             }
-            CVPixelBufferUnlockBaseAddress(pb, [])
-            self.video.store(pb)
         }
+    }
+
+    /// .workItem: a pool per frame (a busy queue whose thread never idles would otherwise keep every snapshot)
+    private static let drawQueue = DispatchQueue(label: "HongMix.webcapture.draw", qos: .userInitiated,
+                                                 autoreleaseFrequency: .workItem)
+
+    private func draw(_ cg: CGImage, into pb: CVPixelBuffer) {
+        CVPixelBufferLockBaseAddress(pb, [])
+        if let base = CVPixelBufferGetBaseAddress(pb) {
+            let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+            memset(base, 0, CVPixelBufferGetBytesPerRow(pb) * h)
+            let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            if let ctx = CGContext(data: base, width: w, height: h, bitsPerComponent: 8,
+                                   bytesPerRow: CVPixelBufferGetBytesPerRow(pb),
+                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info) {
+                ctx.interpolationQuality = .high
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(pb, [])
     }
 
     override func stop() {
@@ -1156,7 +1184,7 @@ final class BrowserInput: InputSource {
             self.window?.contentView = nil
             self.webView = nil
             self.window = nil
-            self.video.clear()
+            self.drawGen.withLock { $0 += 1; self.video.clear() }
         }
         if Thread.isMainThread { teardown() } else { DispatchQueue.main.sync(execute: teardown) }
     }

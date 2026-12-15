@@ -78,17 +78,82 @@ struct TCPSignInControls: View {
     }
 }
 
+/// 2.9.6: the main display's refresh rate vs the project frame rate. Pure (tested); read only when Settings › Engine
+/// opens or the displays change, never per frame.
+enum DisplayRefreshHint {
+    /// The refresh rate (Hz) to suggest, or nil when `display` already fits `project` (an integer multiple, ±0.05%)
+    /// or either is unknown. 23.976 → 47.95, 24 → 48, 25 → 50, 29.97 → 59.94, 30 → 60, 50 → 50, 59.94 → 59.94, 60 → 60.
+    static func suggestion(display: Double, project: Double) -> Double? {
+        guard display > 1, project > 1 else { return nil }
+        let ratio = display / project
+        let n = ratio.rounded()
+        if n >= 1, abs(ratio - n) / n < 0.0005 { return nil }
+        var target = project
+        while target < 47 { target *= 2 }
+        return target
+    }
+
+    /// Main display (the one with the menu bar): the mode's rate, else the screen's maximum (ProMotion reports 0).
+    static func mainDisplayHz() -> Double {
+        if let mode = CGDisplayCopyDisplayMode(CGMainDisplayID()), mode.refreshRate > 1 { return mode.refreshRate }
+        return Double(NSScreen.screens.first?.maximumFramesPerSecond ?? 0)
+    }
+
+    static func hz(_ v: Double) -> String {
+        abs(v - v.rounded()) < 0.005 ? String(format: "%.0f", v) : String(format: "%.2f", v)
+    }
+}
+
 /// 2.9.4: Settings › Engine — recording / DeckLink output options and experimental engine switches.
 /// Everything here keeps the 2.9.3 behaviour by default except the recording auto-restart (on).
 struct EngineOptionsSettings: View {
+    @Environment(SwitcherEngine.self) var engine
+    @AppStorage(NDIReceiveUYVY.key) private var ndiUYVY = false
+    @ViewState private var displayHz: Double = 0
     @AppStorage(OutputChannel.recordAutoRetryKey) private var recordAutoRetry = true
     @AppStorage(OutputChannel.deckLinkScheduledKey) private var dlScheduled = false
     @AppStorage(DeckLinkHotplug.key) private var dlHotplug = false
     @AppStorage(InputFrameSync.key) private var frameSync = false
+    @AppStorage(AudioBlockClock.key) private var ownClock = false
+    @AppStorage(SwitcherEngine.singleGPUWaitKey) private var singleGPUWait = false
+    @AppStorage(AudioUnderflow.concealKey) private var concealUnderflow = true      // 248: on by default
+    @AppStorage(LiveLipSync.networkKey) private var lipSyncNetwork = true
+    @AppStorage(LiveLipSync.captureKey) private var lipSyncCapture = false
+    @AppStorage(AudioUnderflow.jitterKey) private var adaptiveJitter = false
     @AppStorage("browserPopupMode") private var popupMode = 0
+    @AppStorage(ChromiumLoad.alwaysKey) private var chromiumAlways = false
+    @AppStorage(ChromiumLoad.outOfProcessKey) private var chromiumOOP = false
+    @AppStorage(TileGridAppKit.key) private var tileAppKit = true
+    @AppStorage(TileGrid.key) private var tileMetal = false
 
     var body: some View {
         Form {
+            if let want = DisplayRefreshHint.suggestion(display: displayHz, project: engine.format.fps) {
+                Section(L("디스플레이")) {
+                    Label(String(format: L("메인 디스플레이 주사율(%@ Hz)이 프로젝트 프레임(%@)과 맞지 않습니다. 시스템 설정 › 디스플레이 › 주사율을 %@ Hz로 바꾸면 썸네일과 미리보기가 더 부드럽게 움직입니다."),
+                                      DisplayRefreshHint.hz(displayHz), DisplayRefreshHint.hz(engine.format.fps), DisplayRefreshHint.hz(want)),
+                          systemImage: "display")
+                        .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Section(L("입력 타일")) {
+                Toggle(L("AppKit 타일 (빠른 스크롤)"), isOn: $tileAppKit)
+                Text(L("켜면 입력 타일 스크롤이 훨씬 부드럽습니다(끊김 98% 감소). 끄면 2.9.5 방식."))
+                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle(L("Metal 타일 영상 (고른 썸네일)"), isOn: $tileMetal)
+                Text(L("켜면 입력 썸네일이 디스플레이에 맞춰 고르게 움직입니다. GPU를 약 8% 더 씁니다."))
+                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    let pending = tileAppKit != TileGridAppKit.enabled || tileMetal != TileGrid.enabled
+                    Label(L("다시 시작하면 적용"), systemImage: pending ? "exclamationmark.circle.fill" : "arrow.clockwise")
+                        .font(.caption).foregroundColor(pending ? .orange : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button(L("지금 다시 시작")) { ProjectIO.requestRestart() }
+                        .fixedSize()
+                        .help(L("출력이 켜져 있으면 먼저 종료할지 묻습니다."))
+                }
+            }
             Section(L("녹화 · 출력")) {
                 Toggle(L("녹화 실패 시 새 파일로 자동 재시작"), isOn: $recordAutoRetry)
                 Text(L("디스크 쓰기 오류로 녹화가 멈추면 2·5·10초 뒤 새 파일로 다시 시작합니다 (최대 5번). 직접 정지하면 다시 시작하지 않습니다."))
@@ -101,8 +166,35 @@ struct EngineOptionsSettings: View {
                     .font(.caption).foregroundColor(.secondary)
             }
             Section(L("고급 (엔진)")) {
+                Toggle(isOn: $ndiUYVY) { untested(L("NDI를 UYVY로 받기 (실험적)")) }
+                Text(L("NDI 입력을 BGRA 대신 UYVY(4:2:2)로 받아 입력마다 메모리와 복사량을 절반으로 줄입니다. 알파가 있는 소스는 그대로 BGRA로 받습니다. NDI 입력을 다시 시작하면 적용됩니다."))
+                    .font(.caption).foregroundColor(.secondary)
                 Toggle(isOn: $frameSync) { untested(L("입력 프레임 싱크 (실험적)")) }
                 Text(L("입력 프레임이 틱 경계에 걸려 반복·건너뜀이 생길 때 고르는 시점을 반 프레임 옮깁니다. 입력마다 프레임 2장을 더 씁니다. 앱을 다시 시작하면 적용됩니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(isOn: $singleGPUWait) { untested(L("GPU 대기 한 번 (실험적)")) }
+                Text(L("Program·Preview·버스·디스플레이가 패스마다가 아니라 프레임마다 한 번만 GPU를 기다립니다. 렌더는 조금 빨라지지만, 시험에서 NDI로 되돌려 받는 소리의 끊김이 늘었습니다. 앱을 다시 시작하면 적용됩니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(isOn: $ownClock) { untested(L("오디오 자체 클럭 (실험적)")) }
+                Text(L("오디오 믹스를 영상 렌더와 따로 10ms마다 돌립니다. 영상 렌더가 잠깐 멈춰도 출력 소리가 끊기지 않습니다. 리플레이·MultiCorder ISO 소리는 약 10–20ms 늦을 수 있습니다. 앱을 다시 시작하면 적용됩니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(L("오디오 끊김 메우기"), isOn: $concealUnderflow)
+                Text(L("입력 소리가 잠깐 끊기면 무음 대신 마지막 10ms 소리를 이어 붙여 40ms 안에 서서히 줄입니다. 틱 소리가 줄어듭니다. 바로 적용됩니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(L("NDI·SRT 입력 립싱크"), isOn: $lipSyncNetwork)
+                Text(L("NDI·OMT·SRT 입력의 소리는 끊기지 않게 120ms 버퍼를 거쳐 나갑니다. 켜면(기본) 그 입력의 영상도 같은 시간만큼 늦춰 소리와 맞춥니다. 끄면 영상이 소리보다 약 7프레임 먼저 나갑니다. 바로 적용됩니다."))
+                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle(isOn: $lipSyncCapture) { untested(L("캡처 입력 립싱크 (실험적)")) }
+                Text(L("DeckLink·카메라·화면 캡처 입력의 영상도 소리 버퍼만큼(120ms) 늦춥니다. 실제 장비로는 아직 시험하지 못했습니다. 바로 적용됩니다."))
+                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle(isOn: $adaptiveJitter) { untested(L("NDI·SRT 적응형 오디오 버퍼 (실험적)")) }
+                Text(L("NDI·네트워크 스트림 입력의 소리가 늦게 와서 버퍼가 비면 버퍼를 최대 1프레임까지 늘리고, 20초 동안 괜찮으면 천천히 줄입니다. 립싱크를 지키려고 1프레임을 넘지 않습니다 (늘어난 시간은 통계에 표시). 바로 적용됩니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(L("Chromium 항상 미리 준비"), isOn: $chromiumAlways)
+                Text(L("끄면(기본) 마지막 세션에 Chromium 브라우저 입력이 있을 때만 시작할 때 Chromium을 준비합니다. 그 밖에는 브라우저 입력을 다음 시작까지 Safari/WebKit으로 표시합니다. Chromium은 앱 전체의 메모리 관리를 바꾸므로 쓰지 않을 때는 올리지 않는 편이 안전합니다. 앱을 다시 시작하면 적용됩니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(isOn: $chromiumOOP) { untested(L("Chromium 별도 프로세스 (실험적)")) }
+                Text(L("Chromium을 HongMix 안에 올리지 않고 작은 도우미 프로그램(HongMix Web Host)에서 돌립니다. Chromium이 앱 전체의 메모리 관리를 바꾸지 않아 NDI 수신과 함께 쓸 때 더 안전합니다. 도우미가 멈추면 브라우저 입력을 1·2·4초 뒤 다시 엽니다. 화면은 GPU로 넘겨받아 한 번 더 복사합니다. 켜면 브라우저 입력을 언제든 Chromium으로 열 수 있습니다. 앱을 다시 시작하면 적용됩니다."))
                     .font(.caption).foregroundColor(.secondary)
                 Picker(L("브라우저 팝업"), selection: $popupMode) {
                     Text(L("같은 입력에서 열기")).tag(0)
@@ -113,6 +205,10 @@ struct EngineOptionsSettings: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { displayHz = DisplayRefreshHint.mainDisplayHz() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            displayHz = DisplayRefreshHint.mainDisplayHz()
+        }
     }
 
     private func untested(_ title: String) -> some View {

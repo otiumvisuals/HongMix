@@ -1,30 +1,58 @@
 import Foundation
 
 // CCU (camera control): the values a camera's picture is shaded with — iris, gain, shutter, white balance — their
-// labels, the VISCA messages that set and read them, and the camera wall's tiles. Pure: tested by tests/ccu.
+// labels, the VISCA messages that set and read them, and which input each CAM key controls. Pure: tested by tests/ccu.
 // Values and messages: Sony EVI-H100S/V Technical Manual, "Command List" and "VISCA Command Setting Values"
 // (the classic Sony set, also used by SRG / BRC and most VISCA PTZ cameras). Models that differ show the raw step.
 
 /// The camera's make / protocol, set per camera input: the CCU talks to it in that protocol.
 enum CameraBrand: String, Codable, CaseIterable, Identifiable {
     case visca          // PTZ cameras over VISCA (Sony SRG/BRC, Panasonic AW in VISCA mode, BirdDog, PTZOptics, OBSBOT …)
-    case blackmagic     // Blackmagic cameras: REST API / Bluetooth
-    case panasonicPTZ   // Panasonic AW PTZ: HTTP commands
-    case lumix          // Panasonic LUMIX
-    case canon          // Canon Cinema EOS / PTZ (where Canon allows remote control)
+    case sonyVISCA      // 2.9.6: Sony FR7 / BRC over VISCA with the FR7 paint extensions (master black, R/B black, ND …)
+    case blackmagic     // Blackmagic cameras: Camera Control REST API
+    case atem           // 2.9.6: Blackmagic cameras through an ATEM switcher (SDI camera control, experimental)
+    case panasonicPTZ   // Panasonic AW PTZ: aw_cam / aw_ptz HTTP commands (experimental)
+    case lumix          // Panasonic LUMIX (no public macOS protocol)
+    case canon          // Canon PTZ: XC HTTP (experimental)
     case sony           // Sony Alpha / Cinema Line: Camera Remote SDK
-    case zcam           // Z CAM: HTTP API
+    case sonyHDC        // 2.9.6: Sony HDC / HXC system cameras (RCP): no public protocol — picture and scopes only
+    case zcam           // Z CAM: HTTP API (not connected)
     case none           // no camera control (a fixed camera: picture only)
 
     var id: String { rawValue }
 
-    /// Built and working in this version (the others are chosen ahead and connect in a later version).
-    var works: Bool { self == .visca || self == .sony }
+    /// Built and working in this version.
+    var works: Bool { ![.lumix, .zcam, .sonyHDC, .none].contains(self) }
+
+    /// Implemented from public documents but not checked on a camera.
+    var experimental: Bool { [.atem, .panasonicPTZ, .canon].contains(self) }
+
+    /// Talks over the input's PTZ link (VISCA).
+    var usesVISCA: Bool { self == .visca || self == .sonyVISCA }
+
+    /// Talks over HTTP / UDP to its own address (the connection sheet's IP and port).
+    var usesNet: Bool { [.blackmagic, .atem, .panasonicPTZ, .canon].contains(self) }
+
+    var defaultPort: Int {
+        switch self {
+        case .atem: return 9910
+        case .visca, .sonyVISCA: return 52381
+        default: return 80
+        }
+    }
 
     /// What the camera's make is when nobody chose one: a PTZ link with VISCA, else nothing.
     static func effective(chosen: CameraBrand?, ptzSpeaksVISCA: Bool) -> CameraBrand {
         chosen ?? (ptzSpeaksVISCA ? .visca : .none)
     }
+}
+
+/// 2.9.6: where a network camera (Blackmagic, ATEM, Panasonic, Canon) is. VISCA cameras keep using the PTZ link.
+struct CCUConnection: Codable, Equatable {
+    var host: String = ""
+    var port: Int = 80
+    /// ATEM: the camera's number on the ATEM (its SDI input / camera id 1…).
+    var cameraID: Int = 1
 }
 
 enum CCUParam: String, Codable, CaseIterable, Hashable {
@@ -119,8 +147,10 @@ enum CCUScale {
     /// One step up (iris: more open) or down, staying inside the table.
     static func next(_ p: CCUParam, from v: Int, up: Bool) -> Int {
         let c = codes(p)
+        // above the table (a code this list doesn't know): the top of the table either way — never a jump to the
+        // bottom (iris down from an unknown wide code must not close the iris)
         guard let i = c.firstIndex(of: v) ?? c.firstIndex(where: { $0 > v }).map({ up ? $0 - 1 : $0 }) else {
-            return up ? c.last! : c.first!
+            return c.last!
         }
         return c[max(0, min(c.count - 1, i + (up ? 1 : -1)))]
     }
@@ -160,6 +190,10 @@ enum CCUVISCA {
         return [header(address), 0x09, 0x04, c, 0xFF]
     }
 
+    /// An error answer to an inquiry that means "this camera doesn't have it" (syntax error). Others — command
+    /// buffer full, cancelled, not executable now — are passing: the value is asked again next cycle.
+    static func meansNotSupported(errorCode: UInt8) -> Bool { errorCode == 0x02 }
+
     /// Setting `p` by hand needs this mode first (nil = it can be set now, or the mode isn't known yet).
     static func needsMode(_ p: CCUParam, _ s: CCUState) -> CCUModeChange? {
         switch p {
@@ -179,28 +213,26 @@ enum CCUVISCA {
     }
 }
 
-/// The camera wall: which camera input each tile shows. A camera is never on two tiles.
-struct CCUWall: Codable, Equatable {
-    var slots: [UUID]
+/// 2.9.6: which input each CAM key (1, 2, 3 …) controls. Keys the operator assigned stay; the other camera inputs
+/// follow in input order. An input is never on two keys.
+struct CCUCameraOrder: Codable, Equatable {
+    var assigned: [UUID] = []
 
-    /// `count` tiles from `cameras` (the inputs with camera control, in input order): the tiles kept as they are,
-    /// removed cameras dropped, empty tiles filled with cameras not shown yet.
-    mutating func fill(count: Int, cameras: [UUID]) {
-        var s = slots.filter { cameras.contains($0) }
-        s = Array(s.prefix(max(0, count)))
-        for c in cameras where s.count < count && !s.contains(c) { s.append(c) }
-        slots = s
+    /// The keys' inputs: assigned ones that still exist, then `cameras` not assigned yet.
+    func keys(cameras: [UUID], existing: Set<UUID>) -> [UUID] {
+        var out = assigned.filter { existing.contains($0) }
+        for c in cameras where !out.contains(c) { out.append(c) }
+        return out
     }
 
-    mutating func swap(_ a: Int, _ b: Int) {
-        guard slots.indices.contains(a), slots.indices.contains(b) else { return }
-        slots.swapAt(a, b)
-    }
-
-    /// Show `id` on tile `i`; if it is on another tile, the two tiles swap.
-    mutating func set(_ i: Int, to id: UUID) {
-        guard slots.indices.contains(i) else { return }
-        if let j = slots.firstIndex(of: id) { slots.swapAt(i, j) } else { slots[i] = id }
+    /// Put `id` on key `n` (0-based); the input that was there takes `id`'s old key.
+    mutating func set(_ n: Int, to id: UUID, current: [UUID]) {
+        var k = current
+        guard n >= 0 else { return }
+        if let j = k.firstIndex(of: id) {
+            if n < k.count { k.swapAt(n, j) } else { k.remove(at: j); k.append(id) }
+        } else if n < k.count { k[n] = id } else { k.append(id) }
+        assigned = k
     }
 }
 
@@ -261,5 +293,120 @@ enum SonyParam: Int32, CaseIterable {
             return values.min { abs($0 - current) < abs($1 - current) }
         }
         return values[max(0, min(values.count - 1, i + (up ? 1 : -1)))]
+    }
+}
+
+// MARK: - 2.9.6 RCP panel (pure parts, tested by tests/ccu)
+
+/// Every control on the RCP panel, whatever the camera speaks. Unsupported ones are shown dimmed with a reason.
+enum RCPKind: String, Codable, CaseIterable, Hashable {
+    case exposure, iris, masterBlack, gain, shutter, nd, wb, whiteR, whiteG, whiteB, blackR, blackG, blackB
+    // 2.9.6 v7
+    case kelvin, tint, gammaR, gammaG, gammaB, saturation, contrast, hue, detail, knee, bars, autoIris
+
+    /// Mode changes go out before values (a value set by hand needs its mode first).
+    var order: Int { self == .exposure || self == .autoIris ? 0 : self == .wb ? 1 : 2 }
+    /// Stored in a scene file (colour bars are a test, not a look).
+    var inScene: Bool { self != .bars }
+}
+
+/// Value changes while dragging: the latest value per control wins, and at most one command goes out every
+/// `interval` (0.075 s ≈ 13 / s), modes first. Pure: the time is passed in.
+struct CCUCoalescer {
+    var interval: TimeInterval = 0.075
+    private(set) var pending: [(kind: RCPKind, value: Int64)] = []
+    private(set) var lastSent: TimeInterval = -1_000_000
+
+    mutating func push(_ k: RCPKind, _ v: Int64) {
+        if let i = pending.firstIndex(where: { $0.kind == k }) { pending[i].value = v; return }
+        let at = pending.firstIndex { $0.kind.order > k.order } ?? pending.count
+        pending.insert((k, v), at: at)
+    }
+
+    /// The change to send now; nil = nothing waiting or too soon (`wait` says how long).
+    mutating func next(now: TimeInterval) -> (kind: RCPKind, value: Int64)? {
+        guard !pending.isEmpty, now - lastSent >= interval else { return nil }
+        lastSent = now
+        return pending.removeFirst()
+    }
+
+    func wait(now: TimeInterval) -> TimeInterval? { pending.isEmpty ? nil : max(0, interval - (now - lastSent)) }
+}
+
+enum RCPQuick {
+    /// Direct step keys: the camera's values whose labels are in `prefer`, in that order (at most `max`).
+    static func pick(_ values: [Int64], label: (Int64) -> String, prefer: [String], max: Int = 6) -> [Int64] {
+        var out: [Int64] = []
+        for want in prefer where out.count < max {
+            if let v = values.first(where: { label($0) == want }), !out.contains(v) { out.append(v) }
+        }
+        return out
+    }
+
+    /// Sony f-numbers (×100) ordered closed → open, without the "no value" codes.
+    static func sonyIrisOrder(_ v: [Int64]) -> [Int64] { v.filter { $0 > 0 && $0 < 0xFFFE }.sorted(by: >) }
+
+    /// Sony shutter values ordered slow → fast (bulb first, "no value" left out).
+    static func sonyShutterOrder(_ v: [Int64]) -> [Int64] {
+        func seconds(_ x: Int64) -> Double {
+            if x == 0 { return .infinity }
+            let n = Double((x >> 16) & 0xFFFF), d = Double(x & 0xFFFF)
+            return d > 0 ? n / d : 0
+        }
+        return v.filter { $0 != 0xFFFFFFFF }.sorted { seconds($0) > seconds($1) }
+    }
+
+    /// Fader position 0 (closed) … 1 (open) of `v` in `values` (closed → open); nil = not in the list.
+    static func position(_ v: Int64, in values: [Int64]) -> Double? {
+        guard values.count > 1, let i = values.firstIndex(of: v) else { return values.count == 1 ? 0.5 : nil }
+        return Double(i) / Double(values.count - 1)
+    }
+
+    /// The list value nearest to fader position `t` (0…1).
+    static func value(at t: Double, in values: [Int64]) -> Int64? {
+        guard !values.isEmpty else { return nil }
+        let i = Int((max(0, min(1, t)) * Double(values.count - 1)).rounded())
+        return values[i]
+    }
+}
+
+/// A scene file: the values a camera took, by control. Only what that camera accepts is stored and recalled.
+struct CCUScene: Codable, Equatable {
+    var savedAt: Date
+    var values: [String: Int64]
+
+    /// Recall: modes first, then the values (each through the coalescer).
+    var recallOrder: [(RCPKind, Int64)] {
+        values.compactMap { k, v in RCPKind(rawValue: k).map { ($0, v) } }
+            .filter { $0.0.inScene }
+            .sorted { ($0.0.order, RCPKind.allCases.firstIndex(of: $0.0)!) < ($1.0.order, RCPKind.allCases.firstIndex(of: $1.0)!) }
+    }
+}
+
+/// Scenes 1–6 per camera input (key: the input's UUID).
+struct CCUSceneBook: Codable, Equatable {
+    var cameras: [String: [String: CCUScene]] = [:]
+
+    func scene(_ n: Int, camera: UUID) -> CCUScene? { cameras[camera.uuidString]?[String(n)] }
+    mutating func store(_ n: Int, camera: UUID, _ s: CCUScene) {
+        guard (1...6).contains(n) else { return }
+        cameras[camera.uuidString, default: [:]][String(n)] = s
+    }
+}
+
+/// 2.9.6 v7 layout: the picture and scopes take 2/3 of the width, the panel 1/3 (never narrower than `panelMin`,
+/// which keeps every key, display and knob whole in Korean and English).
+struct RCPLayout: Equatable {
+    static let pad = 12.0, gap = 12.0
+    static let panelMin = 380.0, panelMax = 520.0
+    static let minWindow = (width: 1180.0, height: 820.0)
+
+    let left: Double
+    let panel: Double
+
+    static func plan(width: Double) -> RCPLayout {
+        let w = max(0, width - 2 * pad - gap)
+        let panel = min(panelMax, max(panelMin, w / 3))
+        return RCPLayout(left: max(0, w - panel), panel: panel)
     }
 }

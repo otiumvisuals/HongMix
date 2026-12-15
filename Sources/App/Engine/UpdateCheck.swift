@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import Network
 
 /// "New version available" notice (2.9.x). Asks GitHub for the latest release's version number only:
 /// no server, no account, no download, no install. At most once per 24 h, off the main thread, never
@@ -15,6 +16,8 @@ final class UpdateCheck: ObservableObject {
         case upToDate
         case newer(version: String, url: String)
         case failed
+        /// 2.9.5: no internet connection (told apart from other failures); rechecked once when it comes back
+        case offline
     }
 
     static let enabledKey = "updateCheckEnabled"           // Settings › General › 업데이트 확인 (default on)
@@ -64,6 +67,30 @@ final class UpdateCheck: ObservableObject {
     private init() {
         dismissed = UserDefaults.standard.string(forKey: Self.dismissedKey) ?? ""
         loadCache()
+        startPathMonitor()
+    }
+
+    // MARK: - Connectivity (2.9.5)
+
+    private let pathMonitor = NWPathMonitor()
+    private var pathSatisfied = true          // main
+    private var recheckWhenOnline = false     // main: the last attempt found no internet
+
+    private func startPathMonitor() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let ok = path.status == .satisfied
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let cameBack = ok && !self.pathSatisfied
+                self.pathSatisfied = ok
+                // back online after an offline result: one automatic recheck (still never on air: checkIfDue waits)
+                if cameBack && self.recheckWhenOnline {
+                    self.recheckWhenOnline = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.checkIfDue(force: true) }
+                }
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "HongMix.updatecheck.path", qos: .utility))
     }
 
     // MARK: - Dismissal
@@ -88,33 +115,39 @@ final class UpdateCheck: ObservableObject {
         scheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.launchDelay) { [weak self] in
             self?.scheduled = false
-            self?.checkIfDue()
+            self?.checkIfDue(force: true)   // every launch asks GitHub (one GET), not once per 24 h
         }
     }
 
-    /// Runs a check only if allowed and due; otherwise keeps the cached result.
-    func checkIfDue() {
+    /// Runs a check only if allowed and due (or `force`: launch, Pre-show Check again); otherwise keeps the cached result.
+    func checkIfDue(force: Bool = false) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard Self.enabled, Self.outsideNetworkAllowed, !running else { return }
         let d = UserDefaults.standard
         let last = d.double(forKey: Self.lastAttemptKey)
         let wait = d.bool(forKey: Self.lastOKKey) ? Self.interval : Self.retryAfterFailure
         let now = Date().timeIntervalSince1970
-        guard last <= 0 || now - last >= wait || now < last else { return }
+        guard force || last <= 0 || now - last >= wait || now < last else { return }
         if isLive() {     // on air: no network work at all, look again in 10 minutes
             guard !scheduled else { return }
             scheduled = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 600) { [weak self] in
                 self?.scheduled = false
-                self?.checkIfDue()
+                self?.checkIfDue(force: force)
             }
+            return
+        }
+        let previous = state
+        if !pathSatisfied {
+            // no network path at all: say so without trying (the path monitor rechecks when it returns)
+            recheckWhenOnline = true
+            state = Self.keepKnown(previous, else: .offline)
             return
         }
         running = true
         d.set(now, forKey: Self.lastAttemptKey)
-        let previous = state
         state = .checking
-        Self.fetch(current: Self.current) { [weak self] result in
+        Self.fetch(current: Self.current) { [weak self] result, offline in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.running = false
@@ -128,10 +161,34 @@ final class UpdateCheck: ObservableObject {
                     self.state = Self.state(latest: r.version, url: r.url, current: Self.current)
                 case .none:
                     d.set(false, forKey: Self.lastOKKey)
-                    // keep a known result from earlier; otherwise "확인 못 함"
-                    self.state = (previous == .unknown || previous == .checking || previous == .failed) ? .failed : previous
+                    // keep a known result from earlier; otherwise "확인 못 함" / "인터넷에 연결되어 있지 않음"
+                    let off = offline || !self.pathSatisfied     // the network path went away meanwhile
+                    if off { self.recheckWhenOnline = true }
+                    self.state = Self.keepKnown(previous, else: off ? .offline : .failed)
                 }
             }
+        }
+    }
+
+    /// A result known from earlier stays; otherwise `fallback`.
+    static func keepKnown(_ previous: State, else fallback: State) -> State {
+        switch previous {
+        case .unknown, .checking, .failed, .offline: return fallback
+        default: return previous
+        }
+    }
+
+    /// 2.9.5: errors that mean "no internet here", not "GitHub / the request failed" (tests/updatecheck).
+    static func isOffline(_ error: Error?) -> Bool {
+        guard let e = error as? URLError else { return false }
+        switch e.code {
+        // 2.9.5: only "no connection" counts. cannotFindHost / dnsLookupFailed with a working network is a name that
+        // doesn't resolve (DNS, filter, captive portal): a failed check, not offline. A missing network path is
+        // caught before the request (pathSatisfied) and after it (fetch completion).
+        case .notConnectedToInternet, .networkConnectionLost:
+            return true
+        default:
+            return false
         }
     }
 
@@ -156,8 +213,8 @@ final class UpdateCheck: ObservableObject {
 
     /// One GET, 5 s timeout, ephemeral session (no cookies or cache on disk). Completion runs on a
     /// URLSession queue with nil for every kind of failure.
-    static func fetch(current: String, completion: @escaping (Release?) -> Void) {
-        guard let u = URL(string: apiURL) else { completion(nil); return }
+    static func fetch(current: String, completion: @escaping (Release?, _ offline: Bool) -> Void) {
+        guard let u = URL(string: apiURL) else { completion(nil, false); return }
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 5
         cfg.timeoutIntervalForResource = 5
@@ -166,8 +223,10 @@ final class UpdateCheck: ObservableObject {
         let session = URLSession(configuration: cfg)
         session.dataTask(with: u) { data, resp, err in
             defer { session.finishTasksAndInvalidate() }
-            guard err == nil, (resp as? HTTPURLResponse)?.statusCode == 200, let data = data else { completion(nil); return }
-            completion(parse(data))
+            guard err == nil, (resp as? HTTPURLResponse)?.statusCode == 200, let data = data else {
+                completion(nil, isOffline(err)); return
+            }
+            completion(parse(data), false)
         }.resume()
     }
 

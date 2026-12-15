@@ -12,7 +12,9 @@ enum HongMixMain {
             // Chromium's framework hooks malloc when it loads: do it now, before any decoder thread exists, so a
             // browser input added later (even during a show) can't race a decoder freeing memory (EXC_BREAKPOINT)
             StorageManager.beforeLaunch()      // a browser cache clear asked for last time (before Chromium loads)
-            _ = mc_web_preload()
+            // 2.9.5: only when the saved session uses Chromium (or the option says always): see ChromiumLoad
+            ChromiumLoad.configureAtLaunch()   // 2.9.6: experimental out-of-process Chromium (default off)
+            if ChromiumLoad.shouldPreload() { _ = mc_web_preload() }
             HongMixApp.main()
         }
     }
@@ -35,13 +37,15 @@ struct HongMixApp: App {
     @AppStorage(AppLook.key) private var hardware = true
     @AppStorage(AppLook.textureKey) private var metalTexture = false
     @AppStorage(AppLook.tallyHeaderKey) private var tallyHeader = false
-    private var look: String { (hardware ? (metalTexture ? "hw-metal" : "hw") : "clean") + (tallyHeader ? "-tb" : "") }
+    @AppStorage(AppLook.compactKey) private var compact = false
+    private var look: String { (hardware ? (metalTexture ? "hw-metal" : "hw") : "clean") + (tallyHeader ? "-tb" : "") + (compact ? "-compact" : "") }
 
     var body: some Scene {
         let _ = AppSkin.sync(skin)
         let _ = AppLook.sync(hardware)
         let _ = AppLook.syncTexture(metalTexture)
         let _ = AppLook.syncTallyHeader(tallyHeader)
+        let _ = AppLook.syncCompact(compact)
         Window("HongMix", id: "main") {
             InterfaceZoomed {
                 ContentView().id(language + skin + look)
@@ -58,6 +62,10 @@ struct HongMixApp: App {
                     engine.startEngine()
                     FailoverChannel.hello()
                     ProjectIO.restoreLastSession(into: engine)
+                    if NDIStagger.active {      // 2.9.5: Backstage saw two crashes within 30 s
+                        AppLog.error("Crash loop: restarted with NDI inputs connecting one by one")
+                        engine.blackbox.record(.crashLoop, L("30초 안에 두 번 종료되어 다시 시작했습니다. NDI 입력을 1초 간격으로 하나씩 연결합니다."))
+                    }
                     if FailoverChannel.previousRunCrashed { CrashResume.resume(engine) } else { CrashResume.clearRun() }
                     CrashResume.runJoins(engine)
                     ProjectIO.startAutosave(engine)
@@ -65,6 +73,7 @@ struct HongMixApp: App {
                     RecoveryWriter.shared.sync(engine: engine)      // heartbeat + live state (crash safety net)
                     LaunchModel.shared.onFinished = { [engine] in AfterLaunch.run(engine) }
                     LaunchModel.shared.run(engine: engine)
+                    HangWatchdog.start()                            // 2.9.6: a frozen main thread leaves stacks
                 }
         }
         .commands {
@@ -182,6 +191,14 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 940, height: 980)
+        // 3.0.0: Virtual PTZ (Tools › Virtual PTZ)
+        Window("Virtual PTZ", id: "virtualptz") {
+            VirtualPTZWindow()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1240, height: 820)
         Window("Videohub", id: "videohub") {
             VideohubWindow()
                 .id(language + skin + look)
@@ -245,13 +262,6 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1100, height: 700)
-        Window("Title Desk", id: "titledesk") {
-            TitleDeskWindow()
-                .id(language + skin + look)
-                .environment(engine)
-                .preferredColorScheme(.dark)
-        }
-        .defaultSize(width: 1280, height: 760)
         Window("Camera Control", id: "ccu") {
             CCUWindow()
                 .id(language + skin + look)
@@ -259,6 +269,13 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1500, height: 920)
+        Window("Title Desk", id: "titledesk") {
+            TitleDeskWindow()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1280, height: 780)
         Window("MultiLayouts", id: "multilayouts") {
             MultiLayoutWindow()
                 .id(language + skin + look)
@@ -378,16 +395,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ProjectIO.requestQuit()
     }
 
+    /// 2.9.6: outputs running → the question is a floating window (ProjectIO.askQuit) and this quit is cancelled;
+    /// "Quit" there quits again, confirmed. Not `.terminateLater`: that spins a modal-panel run loop inside
+    /// NSApp.terminate, and a terminate started from a main-queue block (SIGTERM source, a dispatched quit)
+    /// would hold the main queue (API, Companion, tally) until answered, and default-mode timers stop meanwhile.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let engine = engine, !ProjectIO.terminatingFromSignal else { return .terminateNow }
-        let live = engine.outputs.filter { $0.running }
-        if !live.isEmpty {
-            let alert = NSAlert()
-            alert.messageText = L("송출/녹화가 진행 중입니다")
-            alert.informativeText = L("종료하면 모든 출력이 중지되고 녹화 파일이 마무리됩니다.")
-            alert.addButton(withTitle: L("종료"))
-            alert.addButton(withTitle: L("취소"))
-            if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+        guard let engine = engine, !ProjectIO.terminatingFromSignal, !ProjectIO.quitConfirmed else { return .terminateNow }
+        if engine.outputs.contains(where: { $0.running }) {
+            ProjectIO.askQuit()
+            return .terminateCancel
         }
         return .terminateNow
     }
@@ -396,6 +412,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Quit from the menu / Dock / logout: Backstage stops too. Stopped from outside (Force Quit, a signal):
         // Backstage keeps the Talent screen up and starts HongMix again.
         RecoveryWriter.shared.quitting()
+        HangWatchdog.stop()                  // 2.9.6: the last saves on quit aren't a UI hang
         // a quit of any kind (menu, Dock, logout, SIGTERM from a script) means "stop": nothing is resumed
         RecoveryWriter.shared.markClean()
         if !ProjectIO.terminatingFromSignal { BackstageLink.stop() }
@@ -409,6 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         StorageManager.atQuit()  // replay buffer files (Settings › Storage)
         mc_web_shutdown()       // embedded Chromium: close browsers and stop its helper processes
         FocusGuard.shared.appWillQuit()
+        ProjectIO.spawnRelaunchIfRequested()   // 2.9.6: "Restart now" (Settings › Engine)
     }
 }
 
@@ -422,6 +440,7 @@ enum AfterLaunch {
         DisplayMap.shared.start(engine: engine)
         OutputWindows.shared.start(engine: engine)
         VideohubEngine.shared.start()
+        ScrollBench.install()
         HyperDeckEngine.shared.start()
         RecoveryModel.shared.resume(engine)   // restarted after a crash or freeze: bring back what was live
         UpdateCheck.shared.start { UpdateNotice.onAir }   // 10 s after launch, once per 24 h, never while live
@@ -496,14 +515,51 @@ enum ProjectIO {
         termSource = src
     }
 
-    /// An open sheet (settings, captions …) blocks NSApp.terminate — close them first so Quit always works.
-    static func closeSheets() {
-        for w in NSApp.windows {
-            while let sheet = w.attachedSheet { w.endSheet(sheet); sheet.orderOut(nil) }
+    weak static var engineRef: SwitcherEngine?
+
+    /// The operator answered "Quit" to the outputs-running question: the next terminate goes through.
+    static var quitConfirmed = false
+
+    /// 2.9.6: "Outputs are running — quit?" as a floating window, never `runModal()` (that held the main queue:
+    /// API, Companion, tally stopped until someone clicked). Asked again (⌘Q twice, Dock, a script) only
+    /// brings the open question forward. "Quit" quits through requestQuit (with or without a sheet open).
+    static func askQuit() {
+        let alert = NSAlert()
+        alert.messageText = L("송출/녹화가 진행 중입니다")
+        alert.informativeText = L("종료하면 모든 출력이 중지되고 녹화 파일이 마무리됩니다.")
+        alert.addButton(withTitle: L("종료"))
+        alert.addButton(withTitle: L("취소"))
+        AppLog.info("Quit asked while outputs run: waiting for the operator")
+        NonModalAlert.show(alert, id: "quitWhileLive", focus: NSApp.isActive) { r in
+            guard r == .alertFirstButtonReturn else { relaunchAfterQuit = false; AppLog.info("Quit cancelled"); return }
+            quitConfirmed = true
+            DispatchQueue.main.async { requestQuit() }      // out of the button action first
         }
     }
 
-    weak static var engineRef: SwitcherEngine?
+    /// 2.9.6: set by "Restart now" (Settings › Engine); the quit then starts a fresh copy once this process is gone.
+    static var relaunchAfterQuit = false
+
+    /// 2.9.6: Settings › Engine "Restart now". The normal quit path: outputs running → the same non-modal
+    /// question (cancel there = no restart). A small shell waits for this pid to exit (the single-instance check
+    /// would otherwise send the new copy straight back) and then opens the same app bundle.
+    static func requestRestart() {
+        relaunchAfterQuit = true
+        AppLog.info("Restart requested (Settings › Engine)")
+        requestQuit()
+    }
+
+    /// Called once on the way out (applicationWillTerminate / the sheet exit path). Never blocks.
+    static func spawnRelaunchIfRequested() {
+        guard relaunchAfterQuit, !terminatingFromSignal else { return }
+        relaunchAfterQuit = false
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "n=0; while kill -0 \"$1\" 2>/dev/null && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done; sleep 0.5; /usr/bin/open \"$2\"",
+                       "hongmix-relaunch", String(pid), Bundle.main.bundleURL.path]
+        do { try p.run(); AppLog.info("Relaunch helper started") } catch { AppLog.error("Relaunch helper failed: \(error)") }
+    }
 
     /// Quit (menu ⌘Q, Dock, AppleScript, SIGTERM). A SwiftUI sheet that is open makes AppKit ignore
     /// NSApp.terminate, so with a sheet open the app saves and shuts down itself, the same way
@@ -511,14 +567,11 @@ enum ProjectIO {
     static func requestQuit() {
         let hasSheet = NSApp.windows.contains { $0.attachedSheet != nil } || NSApp.modalWindow != nil
         guard hasSheet, let engine = engineRef else { NSApp.terminate(nil); return }
-        if !terminatingFromSignal && engine.outputs.contains(where: { $0.running }) {
-            let alert = NSAlert()
-            alert.messageText = L("송출/녹화가 진행 중입니다")
-            alert.informativeText = L("종료하면 모든 출력이 중지되고 녹화 파일이 마무리됩니다.")
-            alert.addButton(withTitle: L("종료"))
-            alert.addButton(withTitle: L("취소"))
-            if alert.runModal() != .alertFirstButtonReturn { return }
+        if !terminatingFromSignal && !quitConfirmed && engine.outputs.contains(where: { $0.running }) {
+            askQuit()
+            return
         }
+        HangWatchdog.stop()                  // 2.9.6: finishing recordings / saving on quit isn't a UI hang
         autosave(engine)
         ProjectIO.markCleanQuit()
         RecoveryWriter.shared.quitting()
@@ -530,6 +583,7 @@ enum ProjectIO {
         StorageManager.atQuit()
         mc_web_shutdown()
         FocusGuard.shared.appWillQuit()
+        spawnRelaunchIfRequested()           // 2.9.6: "Restart now"
         exit(0)
     }
 
@@ -553,8 +607,9 @@ enum ProjectIO {
                     + "\n\n" + error.localizedDescription
                 alert.addButton(withTitle: L("Finder에서 보기"))
                 alert.addButton(withTitle: L("닫기"))
-                if alert.runModal() == .alertFirstButtonReturn {
-                    NSWorkspace.shared.activateFileViewerSelecting([kept])
+                // 2.9.6: non-modal — runModal() in this main-queue block held the API / Companion / tally
+                NonModalAlert.show(alert, id: "lastSessionUnreadable", replace: true) { r in
+                    if r == .alertFirstButtonReturn { NSWorkspace.shared.activateFileViewerSelecting([kept]) }
                 }
             }
         }
@@ -862,20 +917,22 @@ private struct ToolsMenuItems: View {
         Button("Replay") { openWindow(id: "replay") }
         Button("Scopes") { openWindow(id: "scopes") }
         Button("PTZ") { openWindow(id: "ptz") }
+        Button("Virtual PTZ") { openWindow(id: "virtualptz") }
         Button("MultiView") { openWindow(id: "multiview") }
         Divider()
         if remoteGuests { Button("Remote Guests") { openWindow(id: "videocall") } }
         Button("Talent Cue") { openWindow(id: "talentcue") }
         Button("ME 2") { openWindow(id: "me2") }
+            .keyboardShortcut("2", modifiers: [.command, .option])      // the only ME 2 default key
         Button("Remote Studio") { openWindow(id: "remotestudio") }
         Button("Teleprompter") { openWindow(id: "prompter") }
         if videohub { Button("Videohub") { openWindow(id: "videohub") } }
         if hyperdeck { Button("HyperDeck") { openWindow(id: "hyperdeck") } }
         Button("Scripts") { openWindow(id: "scripts") }
         Button("Video Cue") { openWindow(id: "videocue") }
-        Button("Title Desk") { openWindow(id: "titledesk") }
-        Button("Camera Control") { openWindow(id: "ccu") }
         Button("Audio Player") { openWindow(id: "audioplayer") }
+        Button("Camera Control") { openWindow(id: "ccu") }
+        Button("Title Desk") { openWindow(id: "titledesk") }
         Button("MultiLayouts") { openWindow(id: "multilayouts") }
         Divider()
         Button(L("통계 및 모니터링")) { openWindow(id: "statistics") }

@@ -147,6 +147,7 @@ struct mc_ndi_recv {
     atomic_int stop;
     atomic_int tally_pgm, tally_pvw, tally_dirty;
     atomic_int link;          // 1 = the NDI connection to the sender is up (even if no new frames arrive)
+    atomic_int reconnect;     // 1 = operator asked to reconnect now (mc_ndi_recv_reconnect): skip the backoff
     float *abuf;
     int abuf_frames;
     NDIlib_recv_instance_t ptz_inst;   // PTZ: live recv instance (guarded by g_ptz_lock), NULL when not connected
@@ -304,7 +305,9 @@ static NDIlib_recv_instance_t ndi_recv_make(mc_ndi_recv *r) {
     NDIlib_recv_create_v3_t rc;
     memset(&rc, 0, sizeof(rc));
     rc.source_to_connect_to = src;
-    rc.color_format = NDIlib_recv_color_format_BGRX_BGRA;
+    // 2.9.6 (option): UYVY for opaque senders — half the bytes of BGRA and no SDK colour conversion; a sender
+    // with alpha still arrives as BGRA (the SDK picks per frame), so keys/fills keep their alpha.
+    rc.color_format = r->cb.on_video_uyvy ? NDIlib_recv_color_format_UYVY_BGRA : NDIlib_recv_color_format_BGRX_BGRA;
     rc.bandwidth = r->low_bw ? NDIlib_recv_bandwidth_lowest : NDIlib_recv_bandwidth_highest;
     rc.allow_video_fields = false;
     rc.p_ndi_recv_name = "HongMix";
@@ -319,18 +322,24 @@ static void *ndi_recv_thread(void *arg) {
     /* reconnect after 5 s down, backing off 10 / 20 / 40 s while a slow source (discovery across subnets)
        never connects, so it isn't torn down before it can come up; back to 5 s once frames arrive */
     int64_t retry_us = 5000000;
+    int manual = 0;  // the next receiver comes from an operator reconnect: show "connecting"
     while (!atomic_load(&r->stop)) {
         NDIlib_recv_instance_t recv = ndi_recv_make(r);
         if (!recv) {
             ndi_rstatus(r, MC_STATE_ERROR, "NDI 수신기 생성 실패");
-            for (int i = 0; i < 10 && !atomic_load(&r->stop); i++) mc_sleep_us(200000);   // retry in 2 s
+            for (int i = 0; i < 10 && !atomic_load(&r->stop); i++) {   // retry in 2 s (at once on a reconnect request)
+                if (atomic_exchange(&r->reconnect, 0)) break;
+                mc_sleep_us(200000);
+            }
             continue;
         }
         pthread_mutex_lock(&g_ptz_lock);   // PTZ: publish the instance for mc_ndi_recv_ptz
         r->ptz_inst = recv;
         pthread_mutex_unlock(&g_ptz_lock);
         atomic_store(&r->tally_dirty, 1);  // a new receiver starts without tally
-        ndi_rstatus(r, MC_STATE_CONNECTING, retry++ ? "NDI 신호 없음 — 대기 중" : "NDI 연결 중");
+        atomic_store(&r->reconnect, 0);    // this new receiver is the reconnect: drop a request made meanwhile
+        ndi_rstatus(r, MC_STATE_CONNECTING, (retry++ && !manual) ? "NDI 신호 없음 — 대기 중" : "NDI 연결 중");
+        manual = 0;
         int connected = 0;
         int64_t last_frame = mc_now_us();
         int64_t last_link_check = 0, link_down_since = 0;
@@ -367,6 +376,10 @@ static void *ndi_recv_thread(void *arg) {
                     (v.FourCC == NDIlib_FourCC_video_type_BGRA || v.FourCC == NDIlib_FourCC_video_type_BGRX)) {
                     int stride = v.line_stride_in_bytes > 0 ? v.line_stride_in_bytes : v.xres * 4;
                     r->cb.on_video(r->cb.user, v.p_data, v.xres, v.yres, stride, v.timestamp / 10);
+                } else if (r->cb.on_video_uyvy && v.p_data && v.FourCC == NDIlib_FourCC_video_type_UYVY &&
+                           v.xres > 1 && (v.xres & 1) == 0) {
+                    int stride = v.line_stride_in_bytes > 0 ? v.line_stride_in_bytes : v.xres * 2;
+                    r->cb.on_video_uyvy(r->cb.user, v.p_data, v.xres, v.yres, stride, v.timestamp / 10);
                 }
                 g_ndi->recv_free_video_v2(recv, &v);
                 { int64_t d = mc_now_us_ndi() - vt0; if (d > atomic_load(&r->diag_video_cb_us)) atomic_store(&r->diag_video_cb_us, d); }
@@ -419,6 +432,13 @@ static void *ndi_recv_thread(void *arg) {
                 connected = 0;
                 ndi_rstatus(r, MC_STATE_CONNECTING, "NDI 신호 없음 — 대기 중");
             }
+            // Operator reconnect (menu / API): start over now with a fresh receiver (the sender's address is
+            // looked up again), and back to the 5 s wait so a source that comes back is picked up quickly.
+            if (atomic_exchange(&r->reconnect, 0)) {
+                retry_us = 5000000;
+                manual = 1;
+                break;
+            }
             // Down for 5 s: start over with a fresh receiver at the sender's current address.
             if (link_down_since && now - link_down_since > retry_us && now - made_at > retry_us) {
                 if (retry_us < 40000000) retry_us *= 2;
@@ -447,6 +467,7 @@ mc_ndi_recv *mc_ndi_recv_open(const char *source_name, int low_bandwidth, mc_cal
     atomic_init(&r->tally_pgm, 0);
     atomic_init(&r->tally_pvw, 0);
     atomic_init(&r->tally_dirty, 0);
+    atomic_init(&r->reconnect, 0);
     if (pthread_create(&r->thread, NULL, ndi_recv_thread, r) != 0) {
         free(r->name);
         free(r);
@@ -519,6 +540,10 @@ void mc_ndi_recv_diag(mc_ndi_recv *r, double *video_cb_ms, double *audio_gap_ms)
     *audio_gap_ms = (double)atomic_exchange(&r->diag_audio_gap_us, 0) / 1000.0;
 }
 
+void mc_ndi_recv_reconnect(mc_ndi_recv *r) {
+    if (r) atomic_store(&r->reconnect, 1);   // the receive thread picks it up within ~200 ms; never blocks
+}
+
 int mc_ndi_recv_link(mc_ndi_recv *r) {
     return r ? atomic_load(&r->link) : 0;
 }
@@ -574,6 +599,13 @@ struct mc_ndi_send {
        under box.lock. The send thread copies it out itself, so the render thread no longer copies
        the whole frame (≈1 ms per 1080p frame, waiting on this lock while the sender copied too). */
     CVPixelBufferRef pending_pb;
+    /* 2.9.6 (246): audio goes out on its own thread. It used to ride with the video frames, after
+       send_send_video_async_v2, which blocks until NDI has compressed the previous frame: when the CPU was
+       busy (a tool window opening, 6 senders at 1080p50) the sound of every NDI output came 100 ms – 3 s late
+       in one burst and the receivers' audio ran dry. Video stays on its thread; audio no longer waits for it. */
+    pthread_t athread;
+    pthread_cond_t acond;   /* under alock */
+    int astop;              /* under alock */
 };
 
 static void *ndi_send_thread(void *arg) {
@@ -635,18 +667,6 @@ static void *ndi_send_thread(void *arg) {
         }
         if (!local) continue;
 
-        // audio accumulated since last video frame
-        pthread_mutex_lock(&s->alock);
-        int n = s->afifo.count;
-        if (n > abuf_frames) {
-            free(abuf);
-            abuf = (float *)malloc((size_t)n * 2 * sizeof(float));
-            abuf_frames = abuf ? n : 0;
-        }
-        if (abuf && n > 0) n = mc_afifo_read(&s->afifo, abuf, n);
-        else n = 0;
-        pthread_mutex_unlock(&s->alock);
-
         NDIlib_video_frame_v2_t v;
         memset(&v, 0, sizeof(v));
         v.xres = lw;
@@ -661,7 +681,34 @@ static void *ndi_send_thread(void *arg) {
         v.line_stride_in_bytes = lw * 4;
         g_ndi->send_send_video_async_v2(s->send, &v);
         cur ^= 1;
+    }
+    if (bufs[0] || bufs[1]) g_ndi->send_send_video_async_v2(s->send, NULL);   // wait until NDI is done with them
+    free(bufs[0]);
+    free(bufs[1]);
+    return NULL;
+}
 
+/* Audio: sent as soon as the render thread has pushed it (once per output tick), never behind a video frame. */
+static void *ndi_send_audio_thread(void *arg) {
+    mc_ndi_send *s = (mc_ndi_send *)arg;
+    float *abuf = NULL;
+    int abuf_frames = 0;
+    for (;;) {
+        pthread_mutex_lock(&s->alock);
+        while (s->afifo.count == 0 && !s->astop) pthread_cond_wait(&s->acond, &s->alock);
+        if (s->astop) {
+            pthread_mutex_unlock(&s->alock);
+            break;
+        }
+        int n = s->afifo.count;
+        if (n > abuf_frames) {
+            free(abuf);
+            abuf = (float *)malloc((size_t)n * 2 * sizeof(float));
+            abuf_frames = abuf ? n : 0;
+        }
+        if (abuf && n > 0) n = mc_afifo_read(&s->afifo, abuf, n);
+        else { mc_afifo_clear(&s->afifo); n = 0; }      // out of memory: drop it rather than spin
+        pthread_mutex_unlock(&s->alock);
         if (n > 0) {
             NDIlib_audio_frame_interleaved_32f_t a;
             memset(&a, 0, sizeof(a));
@@ -673,9 +720,6 @@ static void *ndi_send_thread(void *arg) {
             g_ndi->util_send_send_audio_interleaved_32f(s->send, &a);
         }
     }
-    if (bufs[0] || bufs[1]) g_ndi->send_send_video_async_v2(s->send, NULL);   // wait until NDI is done with them
-    free(bufs[0]);
-    free(bufs[1]);
     free(abuf);
     return NULL;
 }
@@ -701,9 +745,25 @@ mc_ndi_send *mc_ndi_send_open(const char *name, int fps_num, int fps_den) {
     mc_mailbox_init(&s->box);
     pthread_mutex_init(&s->alock, NULL);
     mc_afifo_init(&s->afifo, MC_AUDIO_RATE);
+    pthread_cond_init(&s->acond, NULL);
     if (pthread_create(&s->thread, NULL, ndi_send_thread, s) != 0) {
         g_ndi->send_destroy(s->send);
         mc_mailbox_destroy(&s->box);
+        pthread_cond_destroy(&s->acond);
+        pthread_mutex_destroy(&s->alock);
+        free(s);
+        return NULL;
+    }
+    if (pthread_create(&s->athread, NULL, ndi_send_audio_thread, s) != 0) {
+        pthread_mutex_lock(&s->box.lock);
+        s->box.stop = 1;
+        pthread_cond_signal(&s->box.cond);
+        pthread_mutex_unlock(&s->box.lock);
+        pthread_join(s->thread, NULL);
+        g_ndi->send_destroy(s->send);
+        mc_mailbox_destroy(&s->box);
+        pthread_cond_destroy(&s->acond);
+        pthread_mutex_destroy(&s->alock);
         free(s);
         return NULL;
     }
@@ -730,6 +790,7 @@ void mc_ndi_send_audio(mc_ndi_send *s, const float *stereo, int frames) {
     if (!s || !stereo) return;
     pthread_mutex_lock(&s->alock);
     mc_afifo_write(&s->afifo, stereo, frames);
+    pthread_cond_signal(&s->acond);
     pthread_mutex_unlock(&s->alock);
 }
 
@@ -745,10 +806,16 @@ void mc_ndi_send_close(mc_ndi_send *s) {
     pthread_cond_signal(&s->box.cond);
     pthread_mutex_unlock(&s->box.lock);
     pthread_join(s->thread, NULL);
+    pthread_mutex_lock(&s->alock);
+    s->astop = 1;
+    pthread_cond_signal(&s->acond);
+    pthread_mutex_unlock(&s->alock);
+    pthread_join(s->athread, NULL);
     if (s->pending_pb) { CVPixelBufferRelease(s->pending_pb); s->pending_pb = NULL; }
     g_ndi->send_destroy(s->send);
     mc_mailbox_destroy(&s->box);
     mc_afifo_free(&s->afifo);
+    pthread_cond_destroy(&s->acond);
     pthread_mutex_destroy(&s->alock);
     free(s);
 }
@@ -770,6 +837,7 @@ mc_ndi_recv *mc_ndi_recv_open(const char *n, int l, mc_callbacks cb) {
 void mc_ndi_recv_set_tally(mc_ndi_recv *r, int p, int v) { (void)r; (void)p; (void)v; }
 void mc_ndi_recv_close(mc_ndi_recv *r) { (void)r; }
 int mc_ndi_recv_link(mc_ndi_recv *r) { (void)r; return 0; }
+void mc_ndi_recv_reconnect(mc_ndi_recv *r) { (void)r; }
 void mc_ndi_recv_get_stats(mc_ndi_recv *r, mc_ndi_recv_stats *out) {
     (void)r; if (out) { memset(out, 0, sizeof(*out)); out->frame_age_ms = -1; out->drop_age_ms = -1; }
 }

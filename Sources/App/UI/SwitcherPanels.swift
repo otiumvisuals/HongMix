@@ -16,24 +16,27 @@ struct FlatButton: View {
     let action: () -> Void
 
     var body: some View {
+        Button(action: action) { face }
+        .buttonStyle(.plain)
+    }
+
+    /// The key itself without the Button (2.9.6: input tiles draw it statically until the pointer is over them).
+    var face: some View {
         let mono = AppSkin.isMono
         let primary = mono && style == .primary && !active
         let outline = mono && style == .outline && !active
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: fontSize, weight: weight))
-                .tracking(mono && style != .normal ? 0.5 : 0)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .foregroundColor(primary ? .black : Theme.buttonText)
-                .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
-                .background(active ? activeColor : (primary ? Theme.primaryFill : (outline ? Color.clear : (AppLook.hardware ? HWLook.key : Theme.button))))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
-                    .stroke(outline ? Color.white.opacity(0.6) : .clear, lineWidth: 1.5))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                .hmBevel(cornerRadius: Theme.radius)
-        }
-        .buttonStyle(.plain)
+        return Text(title)
+            .font(.system(size: fontSize, weight: weight))
+            .tracking(mono && style != .normal ? 0.5 : 0)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundColor(primary ? .black : Theme.buttonText)
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+            .background(active ? activeColor : (primary ? Theme.primaryFill : (outline ? Color.clear : (AppLook.hardware ? HWLook.key : Theme.button))))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                .stroke(outline ? Color.white.opacity(0.6) : .clear, lineWidth: 1.5))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            .hmBevel(cornerRadius: Theme.radius)
     }
 }
 
@@ -51,25 +54,28 @@ private struct OverlayChannelButton: View {
     private var color: Color { Theme.overlayChannel(channel) }
 
     var body: some View {
-        Button(action: action) {
-            ZStack(alignment: .topTrailing) {
-                Text("\(channel)")
-                    .font(.system(size: fontSize, weight: .heavy).monospacedDigit())
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
-                if active {
-                    Circle().fill(Color.white.opacity(0.95))
-                        .frame(width: 4, height: 4)
-                        .padding(2)
-                }
-            }
-            .background(active ? color : color.opacity(0.24))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
-                .strokeBorder(linked && !active ? Color.white.opacity(0.9) : color.opacity(active ? 1 : 0.65),
-                              lineWidth: linked && !active ? 2 : active ? 1.2 : 0.8))
-        }
+        Button(action: action) { face }
         .buttonStyle(.plain)
+    }
+
+    /// The key without the Button (static input-tile rows, 2.9.6).
+    var face: some View {
+        ZStack(alignment: .topTrailing) {
+            Text("\(channel)")
+                .font(.system(size: fontSize, weight: .heavy).monospacedDigit())
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+            if active {
+                Circle().fill(Color.white.opacity(0.95))
+                    .frame(width: 4, height: 4)
+                    .padding(2)
+            }
+        }
+        .background(active ? color : color.opacity(0.24))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+            .strokeBorder(linked && !active ? Color.white.opacity(0.9) : color.opacity(active ? 1 : 0.65),
+                          lineWidth: linked && !active ? 2 : active ? 1.2 : 0.8))
     }
 }
 
@@ -460,132 +466,6 @@ struct HTBar: View {
     }
 }
 
-/// Stinger button: click = run, menu = choose media input and cut point.
-struct StingerButton: View {
-    @Environment(SwitcherEngine.self) var engine
-    let slot: Int
-
-    var body: some View {
-        let cfg = engine.stingers[slot - 1]
-        let name = engine.input(withID: cfg.inputID)?.name
-        HStack(spacing: 0) {
-            FlatButton(title: "Stinger \(slot)", active: engine.stingerActive == slot, activeColor: Theme.accent,
-                       height: 24, fontSize: 10) { engine.stinger(slot) }
-                .help(name.map { Lf("%@ · 컷 지점 %@ms", "\($0)", "\(cfg.cutPointMs)") } ?? L("미디어 입력을 지정하세요 (▾)"))
-            Menu {
-                Section(L("미디어 입력")) {
-                    ForEach(engine.inputs.filter { $0.kind == .media }) { i in
-                        Button((cfg.inputID == i.id ? "✓ " : "") + i.name) { engine.stingers[slot - 1].inputID = i.id }
-                    }
-                }
-                Section(L("컷 지점")) {
-                    ForEach([250, 500, 750, 1000, 1500, 2000], id: \.self) { ms in
-                        Button((cfg.cutPointMs == ms ? "✓ " : "") + "\(ms) ms") { engine.stingers[slot - 1].cutPointMs = ms }
-                    }
-                }
-            } label: {
-                Image(systemName: "chevron.down")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: 14, height: 24)
-        }
-    }
-}
-
-/// One of the 4 transition buttons: click = run, menu = choose effect, field = duration (ms).
-struct TransitionSlotRow: View {
-    @Environment(SwitcherEngine.self) var engine
-    let index: Int
-
-    var body: some View {
-        let slot = engine.transitionSlots[index]
-        HStack(spacing: 3) {
-            FlatButton(title: slot.type.label, height: 26) { engine.transition(slot: index + 1) }
-                .help("⌥\(index + 1)")
-            Menu {
-                ForEach(TransitionType.allCases) { t in
-                    Button(t.label) { engine.transitionSlots[index].type = t }
-                }
-            } label: {
-                Image(systemName: "chevron.down")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: 16, height: 26)
-            Menu {
-                ForEach([250, 500, 750, 1000, 1500, 2000, 3000, 5000], id: \.self) { ms in
-                    Button("\(ms) ms") { engine.transitionSlots[index].durationMs = ms }
-                }
-            } label: {
-                Text("\(slot.durationMs)")
-                    .font(.system(size: 10).monospacedDigit())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: 40, height: 22)
-            .background(Theme.panelDark)
-            .clipShape(RoundedRectangle(cornerRadius: 2))
-                .help(L("전환 시간 (ms)"))
-        }
-    }
-}
-
-/// Vertical T-bar (0 at bottom … 1 at top). Reaching the top completes the transition.
-struct TBar: View {
-    @Binding var value: Double
-    /// After a completed pull the bar ignores the rest of the drag until release.
-    private final class Latch { var on = false }
-    private let latch = Latch()
-
-    init(value: Binding<Double>) {
-        self._value = value
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let h = geo.size.height
-            let handleH: CGFloat = 14
-            let y = (h - handleH) * CGFloat(1 - value)
-            ZStack(alignment: .top) {
-                // slim track with the pulled part lit
-                Capsule().fill(Color.black.opacity(0.55))
-                    .frame(width: 4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Capsule().fill(Theme.accent)
-                    .frame(width: 4, height: max(0, h - handleH / 2 - y))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                // quarter ticks
-                ForEach(1..<4, id: \.self) { k in
-                    Rectangle().fill(Color.white.opacity(0.18))
-                        .frame(width: 14, height: 1)
-                        .offset(y: handleH / 2 + (h - handleH) * CGFloat(k) / 4)
-                }
-                // handle
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(LinearGradient(colors: [Color(white: 0.92), Color(white: 0.62)], startPoint: .top, endPoint: .bottom))
-                    .frame(width: 44, height: handleH)
-                    .overlay(Rectangle().fill(Color.black.opacity(0.45)).frame(width: 30, height: 1.5))
-                    .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
-                    .offset(y: y)
-            }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { g in
-                        if latch.on { return }
-                        let v = Double(max(0, min(1, 1 - (g.location.y - handleH / 2) / max(1, h - handleH))))
-                        value = v
-                        if v >= 0.999 { latch.on = true }
-                    }
-                    .onEnded { _ in latch.on = false }
-            )
-        }
-        .frame(minHeight: 56)
-        .help(L("T-Bar — 위로 밀면 첫 번째 트랜지션 효과로 수동 전환"))
-    }
-}
-
 // MARK: - Inputs
 
 /// Red "SIGNAL LOST mm:ss" banner (live inputs that stopped delivering frames).
@@ -665,7 +545,7 @@ struct InputGrid: View {
     @ViewState private var search = ""
 
     private var shown: [InputSource] {
-        engine.inputs.filter { i in
+        engine.inputsForGrid.filter { i in   // 2.9.6: not `inputs` (that follows every input's every change)
             !i.hiddenInInputs &&
             (category == 0 || i.category == category) &&
             (search.isEmpty || i.name.localizedCaseInsensitiveContains(search) || "\(engine.number(of: i))" == search)
@@ -720,44 +600,50 @@ struct InputGrid: View {
                 }
                 .padding(.horizontal, 8).frame(height: 26)
                 Divider().overlay(Color.black.opacity(0.35))
+                Group {
+                if TileGridAppKit.enabled {
+                    // 2.9.6 option: AppKit scroll view, one hosting view per tile — a scroll step does no SwiftUI work
+                    AppKitTileGrid(engine: engine, folded: foldedInputs, expanded: expandedInputs, sheet: $sheet,
+                                   minWidth: inputDockLeft ? 180 : widths.0, maxWidth: inputDockLeft ? 260 : widths.1,
+                                   dockLeft: inputDockLeft,
+                                   backdrop: AnyView(InputAreaBackdrop(engine: engine, dropTarget: Binding(get: { fileDropTarget },
+                                                                                                           set: { fileDropTarget = $0 }))))
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                        .background { if TileGrid.enabled { TileGridHost() } }
+                } else {
                 ScrollView {
                     HStack(alignment: .top, spacing: 6) {
                         if !foldedInputs.isEmpty {
-                            VStack(spacing: 5) {
-                                Image(systemName: "rectangle.compress.vertical")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(.secondary)
-                                    .overlay(alignment: .topTrailing) {
-                                        Text("\(foldedInputs.count)")
-                                            .font(.system(size: 7, weight: .bold).monospacedDigit())
-                                            .foregroundColor(.white)
-                                            .offset(x: 7, y: -4)
-                                    }
-                                    .frame(height: 18)
-                                    .help(L("접힌 입력"))
-
-                                ForEach(foldedInputs) { input in
-                                    FoldedInputRow(input: input, number: engine.number(of: input), sheet: $sheet)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .frame(width: 54)
-                            .padding(.vertical, 5)
-                            .background(Theme.panel.opacity(0.72))
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            FoldedRail(engine: engine, folded: foldedInputs, sheet: $sheet)
                         }
 
-                        LazyVGrid(columns: inputDockLeft
-                                  ? [GridItem(.flexible(minimum: 180, maximum: 260), spacing: 6, alignment: .top)]
-                                  : [GridItem(.adaptive(minimum: widths.0, maximum: widths.1), spacing: 6, alignment: .top)],
-                                  alignment: .leading, spacing: 6) {
-                            ForEach(expandedInputs) { input in
-                                InputBox(input: input, number: engine.number(of: input), sheet: $sheet, compactDock: inputDockLeft)
+                        if TileFlow.enabled {
+                            // 2.9.6 option: every tile built once, so a scroll step does no SwiftUI work
+                            TileFlowLayout(minWidth: inputDockLeft ? 180 : widths.0, maxWidth: inputDockLeft ? 260 : widths.1,
+                                           spacing: 6) {
+                                ForEach(expandedInputs) { input in
+                                    InputBox(input: input, number: engine.number(of: input), sheet: $sheet, compactDock: inputDockLeft)
+                                }
+                            }
+                        } else {
+                            LazyVGrid(columns: inputDockLeft
+                                      ? [GridItem(.flexible(minimum: 180, maximum: 260), spacing: 6, alignment: .top)]
+                                      : [GridItem(.adaptive(minimum: widths.0, maximum: widths.1), spacing: 6, alignment: .top)],
+                                      alignment: .leading, spacing: 6) {
+                                ForEach(expandedInputs) { input in
+                                    InputBox(input: input, number: engine.number(of: input), sheet: $sheet, compactDock: inputDockLeft)
+                                }
                             }
                         }
                     }
                     .padding(6)
+                    // Same room as the AppKit grid: the glass bottom bar floats over the input area's bottom edge,
+                    // so without it the last row's bus buttons stay under the bar at the scroll end.
+                    .padding(.bottom, AppKitTileDocView.bottomBarInset)
                     .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+                }
+                .background { if TileGrid.enabled { TileGridHost() } }
+                }
                 }
                 // Finder → empty input area: new inputs from the dropped files (⌥ = several videos as one List)
                 .onDrop(of: [.fileURL], isTargeted: Binding(get: { fileDropTarget }, set: { fileDropTarget = $0 })) { providers in
@@ -779,7 +665,18 @@ struct InputGrid: View {
         }
         .frame(width: inputDockLeft ? 290 : nil)
         .background(BrushedMetal(base: Theme.window))
-        .contextMenu {
+        .contextMenu { InputAreaMenuItems(engine: engine) }
+    }
+}
+
+/// The input area's right-click menu (2.9.6: one view, for the SwiftUI grid and the AppKit grid's backdrop).
+struct InputAreaMenuItems: View {
+    let engine: SwitcherEngine
+    @AppStorage("inputSize") private var inputSize = 1
+    @AppStorage("compactInputTiles") private var compactInputTiles = false
+    @AppStorage("tileButtonsOnHover") private var tileButtonsOnHover = false
+
+    var body: some View {
             Picker(L("입력 크기"), selection: $inputSize) {
                 Text(L("작게")).tag(0)
                 Text(L("보통")).tag(1)
@@ -796,12 +693,56 @@ struct InputGrid: View {
             Button(L("오디오 전용 입력만 접기")) {
                 engine.inputs.forEach { if $0.kind.isAudioOnly { $0.collapsed = true } }
             }
+    }
+}
+
+/// AppKit tile grid: the empty area behind the tiles keeps the input area's right-click menu and Finder file drop
+/// (a drop on a tile still goes to the tile).
+struct InputAreaBackdrop: View {
+    let engine: SwitcherEngine
+    @Binding var dropTarget: Bool
+
+    var body: some View {
+        Color.clear.contentShape(Rectangle())
+            .onDrop(of: [.fileURL], isTargeted: $dropTarget) { providers in FileDrop.add(providers, engine: engine) }
+            .contextMenu { InputAreaMenuItems(engine: engine) }
+    }
+}
+
+/// The input area's left rail of folded inputs (2.9.6: one view, shared by the SwiftUI and AppKit grids).
+struct FoldedRail: View {
+    let engine: SwitcherEngine
+    let folded: [InputSource]
+    @Binding var sheet: SheetRequest?
+
+    var body: some View {
+        VStack(spacing: 5) {
+            Image(systemName: "rectangle.compress.vertical")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(.secondary)
+                .overlay(alignment: .topTrailing) {
+                    Text("\(folded.count)")
+                        .font(.system(size: 7, weight: .bold).monospacedDigit())
+                        .foregroundColor(.white)
+                        .offset(x: 7, y: -4)
+                }
+                .frame(height: 18)
+                .help(L("접힌 입력"))
+
+            ForEach(folded) { input in
+                FoldedInputRow(input: input, number: engine.number(of: input), sheet: $sheet)
+            }
+            Spacer(minLength: 0)
         }
+        .frame(width: 54)
+        .padding(.vertical, 5)
+        .background(Theme.panel.opacity(0.72))
+        .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 }
 
 /// A folded source becomes a narrow vertical tab in the input area's left rail.
-private struct FoldedInputRow: View {
+struct FoldedInputRow: View {
     @Environment(SwitcherEngine.self) var engine
     @ObservedObject var input: InputSource
     let number: Int
@@ -883,6 +824,8 @@ private struct FoldedInputRow: View {
             Button(L("속성…")) { sheet = SheetRequest(kind: input.kind, editing: input, mode: .properties) }
             Button(L("입력 설정…")) { sheet = SheetRequest(kind: input.kind, editing: input) }
             Button(L("가상 입력 복사")) { engine.createVirtualInput(of: input) }
+                .disabled(input.kind.isAudioOnly)
+            Button(L("가상 입력 만들기 (Virtual PTZ)…")) { VirtualPTZEngine.openCreate(for: input) }
                 .disabled(input.kind.isAudioOnly)
         }
         .draggable(input.id.uuidString) { Text("\(number). \(input.name)").padding(6).background(Theme.panel) }
@@ -1024,24 +967,32 @@ struct InputBox: View {
     @AppStorage("tileButtonsOnHover") private var buttonsOnHover = false
     @AppStorage(ReplaySlotChip.tidyKey) private var tidyTiles = false   // option, off by default
     @ViewState private var hovering = false
+    /// 2.9.6 light tiles (default on, `defaults write … tileLite -bool NO` = 2.9.5 tiles): until the pointer is over the
+    /// tile, the ⚙ menu is a plain glyph, the button rows are drawn without Buttons / tooltips / context menus, and the
+    /// only tooltip is the picture's. The real controls (identical faces) come in on hover, before any click.
+    @AppStorage("tileLite") private var lite = true
+    @ViewState private var tileHover = false
+    private var idle: Bool { lite && !tileHover }
+    private var helpOn: Bool { !idle }
+    @ViewState private var confirmNDIReconnect = false
     /// A HyperDeck linked to this input puts its clip and buttons under the picture (option, off by default).
-    @ObservedObject private var hyperdecks = HyperDeckEngine.shared
     @AppStorage(HyperDeckEngine.enabledKey) private var hyperdeckOn = false
 
-    private var isProgram: Bool { engine.programID == input.id }
-    private var isPreview: Bool { engine.previewID == input.id }
+    /// 2.9.6: per-tile tally object, so a cut doesn't redraw every tile.
+    private var tallyCode: Int { engine.tileTally(for: input.id).code }
+    private var isProgram: Bool { tallyCode == 1 }
+    private var isPreview: Bool { tallyCode == 2 }
     /// Double-click: a stream input (SRT, RTMP, UDP…) opens its connection settings — address, latency,
     /// the recent / saved SRT list; every other input opens Input Settings (vMix habit).
     private var doubleClickSheet: SheetRequest {
         input.kind == .stream ? SheetRequest(kind: input.kind, editing: input)
                               : SheetRequest(kind: input.kind, editing: input, mode: .properties)
     }
-    private var overlayChannels: [Int] { engine.overlayChannels(of: input.id) }
 
     private var headerColor: Color {
         if isProgram { return Theme.program }
         if isPreview { return Theme.preview }
-        if let channel = overlayChannels.first { return Theme.overlayChannel(channel) }
+        if tallyCode > 10 { return Theme.overlayChannel(tallyCode - 10) }
         return Theme.panel
     }
 
@@ -1092,28 +1043,101 @@ struct InputBox: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(input.name)
+                    .tileHelp(input.name, helpOn)
                 fillKeyBadge
                 if input.hasHeld {
                     Text(L("송출 대기")).font(.system(size: 9, weight: .heavy)).foregroundColor(.black)
                         .padding(.horizontal, 4).padding(.vertical, 1)
                         .background(Color.yellow, in: RoundedRectangle(cornerRadius: 3))
-                        .help(L("변경 사항은 프리뷰에만 보입니다 — 다음 전환이나 '변경 사항 송출'로 방송에 나갑니다"))
+                        .tileHelp(L("변경 사항은 프리뷰에만 보입니다 — 다음 전환이나 '변경 사항 송출'로 방송에 나갑니다"), helpOn)
                 }
                 // option "tidy tiles": shown only once the input records for Replay (assign it in the ⚙ menu › Replay)
                 if !(input is ReplayInput) { ReplaySlotChip(input: input) }
                 if let ndi = input as? NDIInput { NDIHealthDot(input: ndi) }
                 if AVSyncMonitor.shared.flagged.contains(input.id) { AVSyncTileMark() }   // B1 watch: A/V off > 1 frame
                 Circle().fill(stateColor).frame(width: 7, height: 7)
-                    .help(input.status)
+                    .tileHelp(input.status, helpOn)
                 if tidyTiles {
                 Button { sheet = SheetRequest(kind: input.kind, editing: input, mode: .properties) } label: {
                     Image(systemName: "slider.horizontal.3").font(.system(size: 10))
                         .frame(width: 16, height: 18).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(L("속성 (위치·색보정·오디오·재생)…"))
+                .tileHelp(L("속성 (위치·색보정·오디오·재생)…"), helpOn)
                 }
+                if idle { gearGlyph } else { gearMenu }
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { input.folded.toggle() }
+                } label: {
+                    Image(systemName: input.folded ? "chevron.down" : "chevron.up")
+                        .font(.system(size: 9, weight: .bold))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .tileHelp(input.folded ? L("펼치기") : L("접기 (제목만 표시)"), helpOn)
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 6)
+            .frame(height: 20)
+            .background(AppSkin.isMono ? Theme.panelDark : headerColor)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
+                    sheet = doubleClickSheet
+                } else if input.collapsed || input.folded {
+                    engine.setPreview(input.id)
+                }
+            }
+            .overlay(RightClickCatcher { withAnimation(.easeInOut(duration: 0.15)) { input.folded.toggle() } })
+            .tileHelp(input.kind == .stream ? L("더블클릭: 연결 설정 (SRT 주소·Latency) · 우클릭: 접기/펼치기")
+                                            : L("더블클릭: Input Settings · 우클릭: 접기/펼치기"), helpOn)
+
+            if input.folded {
+                EmptyView()
+            } else if !input.collapsed && !compactDock {
+                expandedBody
+            } else {
+                compactBody
+            }
+        }
+        .background {
+            // 2.9.6 option "Metal tile grid": the panel is drawn by the input area's one Metal layer
+            if TileGrid.enabled { TileGridMarker(input: input, role: .panel, radius: tileRadius, color: Theme.panel) } else { Theme.panel }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: tileRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: tileRadius, style: .continuous).stroke(dropTarget ? Color.white : Color.clear, lineWidth: 2))
+        .overlay(RoundedRectangle(cornerRadius: tileRadius, style: .continuous)
+            .stroke(headerColor == Theme.panel ? (AppSkin.isMono ? Theme.hairline : Color.black.opacity(0.5)) : headerColor, lineWidth: 2))
+        .onHover { h in
+            guard lite else { return }
+            if h {
+                TileMenuWatch.start()
+                if !tileHover { tileHover = true }
+            } else {
+                // keep the real ⚙ / overlay-key menus in place while one of them is open
+                TileMenuWatch.whenIdle { if tileHover { tileHover = false } }
+            }
+        }
+        .draggable(input.id.uuidString) {
+            Text("\(number). \(input.name)").padding(6).background(Theme.panel)
+        }
+        .onDrop(of: FileDrop.dropTypes, isTargeted: Binding(get: { dropTarget }, set: { dropTarget = $0 })) { providers in
+            // vMix: drag an input onto another to change the order · a file from Finder replaces the source
+            FileDrop.dropOnTile(providers, input: input, number: number, engine: engine)
+        }
+    }
+
+    /// The ⚙ glyph as the real menu draws it — a plain image while the pointer is elsewhere (no NSPopUpButton per tile).
+    private var gearGlyph: some View {
+        Image(systemName: "gearshape.fill").font(.system(size: 10))
+            .foregroundColor(input.category > 0 ? InputCategory.color(input.category) : .primary)
+            .frame(width: 16)
+            .contentShape(Rectangle())
+            .onTapGesture { tileHover = true }   // no hover seen yet (scrolled under a still pointer): bring the menu in
+    }
+
+    private var gearMenu: some View {
                 Menu {
                     if let t = input as? TitleInput, t.document.template == .liveCaptions {
                         Button(L("실시간 자막 설정…")) { sheet = SheetRequest(kind: input.kind, editing: input, mode: .captions) }
@@ -1166,53 +1190,6 @@ struct InputBox: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .frame(width: 16)
-                Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { input.folded.toggle() }
-                } label: {
-                    Image(systemName: input.folded ? "chevron.down" : "chevron.up")
-                        .font(.system(size: 9, weight: .bold))
-                        .frame(width: 18, height: 18)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(input.folded ? L("펼치기") : L("접기 (제목만 표시)"))
-            }
-            .foregroundColor(.white)
-            .padding(.horizontal, 6)
-            .frame(height: 20)
-            .background(AppSkin.isMono ? Theme.panelDark : headerColor)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if NSApp.safeClickCount >= 2 {
-                    sheet = doubleClickSheet
-                } else if input.collapsed || input.folded {
-                    engine.setPreview(input.id)
-                }
-            }
-            .overlay(RightClickCatcher { withAnimation(.easeInOut(duration: 0.15)) { input.folded.toggle() } })
-            .help(input.kind == .stream ? L("더블클릭: 연결 설정 (SRT 주소·Latency) · 우클릭: 접기/펼치기")
-                                        : L("더블클릭: Input Settings · 우클릭: 접기/펼치기"))
-
-            if input.folded {
-                EmptyView()
-            } else if !input.collapsed && !compactDock {
-                expandedBody
-            } else {
-                compactBody
-            }
-        }
-        .background(Theme.panel)
-        .clipShape(RoundedRectangle(cornerRadius: tileRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: tileRadius, style: .continuous).stroke(dropTarget ? Color.white : Color.clear, lineWidth: 2))
-        .overlay(RoundedRectangle(cornerRadius: tileRadius, style: .continuous)
-            .stroke(headerColor == Theme.panel ? (AppSkin.isMono ? Theme.hairline : Color.black.opacity(0.5)) : headerColor, lineWidth: 2))
-        .draggable(input.id.uuidString) {
-            Text("\(number). \(input.name)").padding(6).background(Theme.panel)
-        }
-        .onDrop(of: FileDrop.dropTypes, isTargeted: Binding(get: { dropTarget }, set: { dropTarget = $0 })) { providers in
-            // vMix: drag an input onto another to change the order · a file from Finder replaces the source
-            FileDrop.dropOnTile(providers, input: input, number: number, engine: engine)
-        }
     }
 
     @ViewState private var dropTarget = false
@@ -1224,14 +1201,9 @@ struct InputBox: View {
             Text("F+K \(engine.number(of: key))")
                 .font(.system(size: 8, weight: .bold)).padding(.horizontal, 4).frame(height: 14)
                 .background(Color.purple.opacity(0.9), in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                .help(Lf("Fill 입력 · Key = 입력 %@", "\(engine.number(of: key))"))
-        } else if let fill = engine.inputs.first(where: {   // tracked: depends on another input's key setting
-            $0.id != input.id && $0.alphaKey.mode == "key" && $0.alphaKey.keyInputID == input.id.uuidString
-        }) {
-            Text("KEY→\(engine.number(of: fill))")
-                .font(.system(size: 8, weight: .bold)).padding(.horizontal, 4).frame(height: 14)
-                .background(Color.blue.opacity(0.9), in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                .help(Lf("입력 %@의 Key 신호", "\(engine.number(of: fill))"))
+                .tileHelp(Lf("Fill 입력 · Key = 입력 %@", "\(engine.number(of: key))"), helpOn)
+        } else {
+            KeyTargetBadge(input: input, helpOn: helpOn)
         }
     }
 
@@ -1242,19 +1214,34 @@ struct InputBox: View {
     /// make the picture look vertically offset or undersized in only some tiles.
     private var inputMonitor: some View {
         ZStack(alignment: .center) {
-            MonitorView(fps: tileFPS, onActiveChange: { input.setInputTileVisible($0) },
-                        placement: { [weak input] in input?.videoAdjust }) { input.monitorFrame() }
-                .background(Color.black)
+            if TileGrid.enabled {
+                TileGridMarker(input: input, role: .picture)     // picture drawn by the input area's Metal layer
+            } else {
+                MonitorView(fps: tileFPS, onActiveChange: { input.setInputTileVisible($0) },
+                            placement: { [weak input] in input?.videoAdjust }, tile: true) { input.monitorFrame() }
+                    .background(Color.black)
+            }
             // vMix habit: click = Preview at once, double-click = Input Settings (the first click has
             // already previewed it). Simultaneous so the single click never waits for a possible second one.
             // AppKit's click count: every click fires at once (no wait for a possible second one).
             Color.clear.contentShape(Rectangle())
                 .onTapGesture {
                     engine.setPreview(input.id)
-                    if NSApp.safeClickCount >= 2 {
-                        sheet = doubleClickSheet
+                    if (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
+                        // 3.0.0: a Virtual PTZ input opens its editor
+                        if VirtualPTZEngine.isVPTZ(input) { VirtualPTZEngine.openEditor(input) } else { sheet = doubleClickSheet }
                     }
                 }
+            if VirtualPTZEngine.isVPTZ(input) {   // 3.0.0: Virtual PTZ badge
+                Text("⤢")
+                    .font(.system(size: 10, weight: .bold))
+                    .padding(.horizontal, 3).padding(.vertical, 1)
+                    .background(Color.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 2))
+                    .foregroundColor(Color(red: 0.91, green: 0.53, blue: 0.16))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(3)
+                    .allowsHitTesting(false)
+            }
             if input.adjust.fitMode != 0 {
                 // the tile is shown as placed in Program; say so when it differs from the raw source
                 Text(input.adjust.fitMode == 1 ? "FILL" : "STRETCH")
@@ -1293,7 +1280,30 @@ struct InputBox: View {
             Button(L("가상 입력 복사")) { engine.createVirtualInput(of: input) }
                 .disabled(input.kind.isAudioOnly)
                 .help(L("같은 화면을 다시 디코딩하지 않고 입력을 하나 더 만듭니다. 위치·자르기·레이어는 따로, 재생·소리는 원본을 따라갑니다."))
+            Button(L("가상 입력 만들기 (Virtual PTZ)…")) { VirtualPTZEngine.openCreate(for: input) }
+                .disabled(input.kind.isAudioOnly)
+                .help(L("이 화면의 일부를 잘라 움직이는 입력을 만듭니다 (진행자·게스트·투샷, 사람 자동 따라가기)"))
+            if input is NDIInput {
+                Divider()
+                Button(L("NDI 다시 연결")) {
+                    // on air: ask first (the picture holds still for a moment while it reconnects)
+                    if engine.tally(of: input) == 1 { confirmNDIReconnect = true } else { reconnectNDI() }
+                }
+                .help(L("NDI 수신을 바로 새로 시작합니다. 송신기 주소를 다시 찾고 재시도 대기를 건너뜁니다. 다시 연결되는 동안 마지막 화면이 잠깐 멈춰 보입니다."))
+            }
         }
+        .alert(L("이 NDI 입력은 지금 방송 중입니다. 다시 연결할까요?"), isPresented: $confirmNDIReconnect) {
+            Button(L("NDI 다시 연결")) { reconnectNDI() }
+            Button(L("취소"), role: .cancel) { }
+        } message: {
+            Text(L("다시 연결되는 동안 마지막 화면이 잠깐 멈춰 보입니다."))
+        }
+    }
+
+    /// Only sets a flag for the NDI receive thread: never blocks the main or render thread.
+    private func reconnectNDI() {
+        guard let n = input as? NDIInput else { return }
+        engine.lastMessage = n.reconnect() ? Lf("%@: NDI 다시 연결 중", input.name) : L("NDI 수신기가 열려 있지 않습니다")
     }
 
     // One tile layout for every size and input kind (compact or expanded), so buttons never
@@ -1302,21 +1312,46 @@ struct InputBox: View {
     private var compactBody: some View { tileBody }
     private var expandedBody: some View { tileBody }
 
+    private func iconFace(_ symbol: String, active: Bool = false) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 9, weight: .bold))
+            .foregroundColor(active ? .white : Theme.buttonText)
+            .frame(width: 24, height: 22)
+            .background(active ? Theme.live : Theme.button)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            .hmBevel(cornerRadius: Theme.radius)
+    }
+
     private func tileIcon(_ symbol: String, enabled: Bool = true, active: Bool = false,
                           help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 9, weight: .bold))
-                .foregroundColor(active ? .white : Theme.buttonText)
-                .frame(width: 24, height: 22)
-                .background(active ? Theme.live : Theme.button)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                .hmBevel(cornerRadius: Theme.radius)
-        }
+        Button(action: action) { iconFace(symbol, active: active) }
         .buttonStyle(.plain)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
         .help(help)
+    }
+
+    /// Light tiles, pointer elsewhere: the same face without the Button. A click that arrives without a hover first
+    /// (content scrolled under a still pointer) still acts. A disabled key stays a real disabled Button, so its dimmed
+    /// look is exactly the Button's.
+    @ViewBuilder private func staticIcon(_ symbol: String, enabled: Bool = true,
+                                         action: @escaping () -> Void) -> some View {
+        if enabled {
+            iconFace(symbol).contentShape(Rectangle()).onTapGesture(perform: action)
+        } else {
+            Button(action: action) { iconFace(symbol) }
+                .buttonStyle(.plain).disabled(true).opacity(0.35)
+        }
+    }
+
+    private var muteFace: some View {
+        Image(systemName: input.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundColor(input.muted ? .white : Theme.buttonText)
+            .frame(width: 24, height: 34)
+            .background(input.muted ? Theme.live : Theme.button)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            .hmBevel(cornerRadius: Theme.radius)
     }
 
     @ViewBuilder private var tileBody: some View {
@@ -1332,8 +1367,8 @@ struct InputBox: View {
                                 .background(Color.black.opacity(0.78))
                         } else if input.muted || input.looping {
                             HStack(spacing: 4) {
-                                if input.muted { Image(systemName: "speaker.slash.fill").help(L("오디오 끄기")) }
-                                if input.looping { Image(systemName: "repeat").help(L("Loop")) }
+                                if input.muted { Image(systemName: "speaker.slash.fill").tileHelp(L("오디오 끄기"), helpOn) }
+                                if input.looping { Image(systemName: "repeat").tileHelp(L("Loop"), helpOn) }
                             }
                             .font(.system(size: 9, weight: .bold)).foregroundColor(.white)
                             .padding(.horizontal, 5).padding(.vertical, 2)
@@ -1344,7 +1379,7 @@ struct InputBox: View {
                     }
                 listNowPlaying
                 if let deck = input as? SlideDeckInput { TileSlideStrip(deck: deck) }
-                if hyperdeckOn, let hd = hyperdecks.device(linkedTo: input.id) { TileHyperDeckStrip(deck: hd) }
+                if hyperdeckOn { TileHyperDeckSlot(inputID: input.id) }
                 if let ml = input as? MultiLayoutInput { TileSceneStrip(ml: ml) }
             }
             .padding(.bottom, 3)
@@ -1356,9 +1391,9 @@ struct InputBox: View {
                     .overlay(alignment: .topTrailing) { if input is TestSignalInput { TestSignalBadge(onAir: isProgram) } }
                 listNowPlaying
                 if let deck = input as? SlideDeckInput { TileSlideStrip(deck: deck) }
-                if hyperdeckOn, let hd = hyperdecks.device(linkedTo: input.id) { TileHyperDeckStrip(deck: hd) }
+                if hyperdeckOn { TileHyperDeckSlot(inputID: input.id) }
                 if let ml = input as? MultiLayoutInput { TileSceneStrip(ml: ml) }
-                tileControls
+                if idle { staticControls } else { tileControls }
             }
         }
     }
@@ -1384,15 +1419,7 @@ struct InputBox: View {
 
             // Row 2: Audio (left) · Overlay 1–8
             HStack(spacing: 3) {
-                Button { input.muted.toggle() } label: {
-                    Image(systemName: input.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(input.muted ? .white : Theme.buttonText)
-                        .frame(width: 24, height: 34)
-                        .background(input.muted ? Theme.live : Theme.button)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                        .hmBevel(cornerRadius: Theme.radius)
-                }
+                Button { input.muted.toggle() } label: { muteFace }
                 .buttonStyle(.plain)
                 .help(input.muted ? L("오디오 켜기") : L("오디오 끄기"))
                 VStack(spacing: 2) {
@@ -1415,12 +1442,118 @@ struct InputBox: View {
             .padding(.horizontal, 3).padding(.bottom, 3)
         }
     }
+
+    /// `tileControls` drawn without Buttons, tooltips or context menus (light tiles, pointer not over the tile):
+    /// the same faces in the same stacks, so the swap on hover changes no pixel. Same actions on a direct click.
+    private var staticControls: some View {
+        let transport = input.supportsTransport
+        return VStack(spacing: 3) {
+            HStack(spacing: 3) {
+                staticIcon("xmark") { InputCloseConfirm.close(input, engine: engine) }
+                staticIcon("backward.end.fill", enabled: transport) { input.restart() }
+                staticIcon(input.playing ? "pause.fill" : "play.fill", enabled: transport) { input.playing.toggle() }
+                FlatButton(title: L("Cut"), height: 22, fontSize: 10) {}.face
+                    .contentShape(Rectangle()).onTapGesture { engine.cutDirect(input.id) }
+                if transport {
+                    FlatButton(title: L("Loop"), active: input.looping, activeColor: Theme.accent, height: 22, fontSize: 10) {}.face
+                        .contentShape(Rectangle()).onTapGesture { input.looping.toggle() }
+                } else {
+                    FlatButton(title: L("Loop"), active: input.looping, activeColor: Theme.accent, height: 22, fontSize: 10) {}
+                        .disabled(true).opacity(0.35)
+                }
+                staticIcon("display") { InputMonitorWindow.show(input, engine: engine) }
+            }
+            .padding(.horizontal, 3)
+
+            HStack(spacing: 3) {
+                muteFace.contentShape(Rectangle()).onTapGesture { input.muted.toggle() }
+                VStack(spacing: 2) {
+                    ForEach(0..<2, id: \.self) { row in
+                        HStack(spacing: 2) {
+                            ForEach(1...4, id: \.self) { col in
+                                let channel = row * 4 + col
+                                let assigned = engine.overlayIDs[channel - 1] == input.id
+                                let onAir = engine.overlayOn[channel - 1] && assigned
+                                OverlayChannelButton(channel: channel, active: onAir, linked: assigned, height: 16, fontSize: 8) {}.face
+                                    .contentShape(Rectangle()).onTapGesture { engine.toggleOverlay(channel, input.id) }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 3).padding(.bottom, 3)
+        }
+    }
+}
+
+/// `.help` only while `on` (light input tiles: tooltips exist only on the tile under the pointer).
+private struct TileHelp: ViewModifier {
+    let text: String
+    let on: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if on { content.help(text) } else { content }
+    }
+}
+
+extension View {
+    fileprivate func tileHelp(_ text: String, _ on: Bool) -> some View { modifier(TileHelp(text: text, on: on)) }
+}
+
+/// Whether an NSMenu (⚙ pop-up, context menu) is open: a light tile keeps its real controls until it closes,
+/// so a menu is never torn out from under the pointer.
+@MainActor enum TileMenuWatch {
+    private static var depth = 0
+    private static var pending: [() -> Void] = []
+    private static let observers: [NSObjectProtocol] = [
+        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { TileMenuWatch.depth += 1 }
+        },
+        NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                TileMenuWatch.depth = max(0, TileMenuWatch.depth - 1)
+                guard TileMenuWatch.depth == 0 else { return }
+                let run = TileMenuWatch.pending
+                TileMenuWatch.pending = []
+                run.forEach { $0() }
+            }
+        },
+    ]
+    /// Called on hover enter, before any of the tile's menus can open, so their begin is counted.
+    static func start() { _ = observers }
+    static func whenIdle(_ f: @escaping () -> Void) {
+        _ = observers
+        if depth == 0 { f() } else { pending.append(f) }
+    }
+}
+
+/// "KEY→n" on a key input: depends on other inputs' key settings, so it follows only key-link changes
+/// (2.9.6), in this small view instead of the whole tile.
+private struct KeyTargetBadge: View {
+    @Environment(SwitcherEngine.self) var engine
+    let input: InputSource
+    let helpOn: Bool
+    var body: some View {
+        if let fill = engine.inputsKeyLinked.first(where: {
+            $0.id != input.id && $0.alphaKey.mode == "key" && $0.alphaKey.keyInputID == input.id.uuidString
+        }) {
+            Text("KEY→\(engine.number(of: fill))")
+                .font(.system(size: 8, weight: .bold)).padding(.horizontal, 4).frame(height: 14)
+                .background(Color.blue.opacity(0.9), in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                .tileHelp(Lf("입력 %@의 Key 신호", "\(engine.number(of: fill))"), helpOn)
+        }
+    }
 }
 
 // MARK: - Audio mixer (vertical channel strips)
 
 struct AudioMixerPanel: View {
     @Environment(SwitcherEngine.self) var engine
+    /// 2.9.6: read once here for every strip (not one defaults observer per strip)
+    @AppStorage(MuteOnly.key) private var muteOnlyOn = false
+    /// Height of the strips' scroll area; below `tightBelow` the strips' normal paddings + 90 pt fader
+    /// (plus a legacy scroller) don't fit, and the bottom key row would be clipped.
+    @ViewState private var stripAreaHeight: CGFloat = 0
+    private static let tightBelow: CGFloat = 332
     @Binding var sheet: SheetRequest?
     @Binding var inputStripsCollapsed: Bool
     /// Docked mixer only: opens it as a separate window
@@ -1595,7 +1728,7 @@ struct AudioMixerPanel: View {
                         // a bus chosen at the top: only the inputs that are on that bus
                         ForEach(engine.inputs.filter { $0.hasAudio && $0.audioFX.visibleInMixer
                                     && (faderBus == 0 || $0.onBus(AudioBus.all[faderBus])) }) { input in
-                            InputChannelStrip(input: input, number: engine.number(of: input), faderBus: faderBus) {
+                            InputChannelStrip(input: input, number: engine.number(of: input), faderBus: faderBus, muteOnlyOn: muteOnlyOn) {
                                 sheet = SheetRequest(kind: input.kind, editing: input, mode: .properties, tab: 4)
                             }
                         }
@@ -1608,6 +1741,13 @@ struct AudioMixerPanel: View {
             }
             .scrollIndicators(.visible)   // always show: the last strips can be off-screen
             .frame(maxHeight: .infinity)
+            // 2.9.6: measured only when the panel is resized (not per frame)
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { stripAreaHeight = g.size.height }
+                    .onChange(of: g.size.height) { _, h in stripAreaHeight = h }
+            })
+            .environment(\.mixerTight, stripAreaHeight > 0 && stripAreaHeight < Self.tightBelow)
         }
         // in the module row: no own fill, so the window's (hardware) background shows, as behind Video Cue
         .background(module == nil ? Theme.panel : Color.clear)
@@ -2143,12 +2283,17 @@ struct BusManagerSheet: View {
                     }
                     Divider()
                 }
+                // 2.9.6 (R5): at its own width. The grids below are wider (mix-minus column), and this one spread its
+                // columns over that width, so "Bus G" sat over empty space and A–F were shifted.
+                .fixedSize(horizontal: true, vertical: false)
                 ScrollView(.vertical) {
                     Grid(alignment: .center, horizontalSpacing: 6, verticalSpacing: 4) {
                         ForEach(engine.inputs.filter { $0.audioFX.visibleInMixer }) { i in
                             BusManagerRow(input: i, number: engine.number(of: i))
                         }
                     }
+                    .fixedSize(horizontal: true, vertical: false)     // same column widths as the header
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .background(GeometryReader { g in Color.clear.preference(key: RowsHeightKey.self, value: g.size.height) })
                 }
                 // exactly as tall as the rows, up to about 10; then they scroll
@@ -2187,7 +2332,7 @@ struct BusManagerSheet: View {
             }
         }
         .padding()
-        .frame(minWidth: 820, minHeight: 460)
+        .frame(minWidth: 820, minHeight: floating ? nil : 460)     // floating: as tall as its content (2.9.5)
         .frame(width: floating ? nil : 900, height: floating ? nil : 600)
         .modifier(ToolWindowMark(id: floating ? "audiomatrix" : nil))
         .modifier(FitIfFloating(floating: floating))
@@ -2369,10 +2514,11 @@ struct InputChannelStrip: View {
     @ViewState private var renaming = false
     @ViewState private var nameDraft = ""
     @AppStorage("mixerShowsNumbers") private var showsNumbers = true
-    @AppStorage(MuteOnly.key) private var muteOnlyOn = false     // off: the audio key mutes everywhere, as before
     let number: Int
     /// 0: the fader is the channel fader; 1…7: the fader is this input's level into that bus
     var faderBus = 0
+    /// Settings "mixerMuteOnly", read once by the mixer (off: the audio key mutes everywhere, as before)
+    var muteOnlyOn = false
     let openSettings: () -> Void
 
     private var busName: String { AudioBus.all[faderBus] }
@@ -2391,12 +2537,12 @@ struct InputChannelStrip: View {
         let onAir = engine.programID == id || !engine.overlayChannels(of: id).isEmpty
         // muted everywhere, or only off the bus this view is about (Master view: M; bus view: that bus)
         let only = faderBus > 0 ? busName : "M"
-        let state: InputAudioState = input.muted ? .mute : (muteOnlyOn && !input.onBus(only) ? .muteOnly(only) : (!input.audioFollowsVideo ? .on : (onAir ? .onAir : .auto)))
+        let state: InputAudioState = input.muted ? .mute : (muteOnlyOn && input.onBus(only) && input.mutedOn(only) ? .muteOnly(only) : (!input.audioFollowsVideo ? .on : (onAir ? .onAir : .auto)))
         let label = showsNumbers ? "\(number) \(input.name)" : input.name
         ChannelStrip(title: faderBus > 0 ? "→\(busName)  \(label)" : label,
                      volume: faderValue, muted: $input.muted,
                      meter: { mixer.meter(for: id) }, highlight: hl, meterSupported: input.hasAudio,
-                     audioState: state, onAudioState: { press(state) }, setAudioState: { set($0) }, muteOnly: muteOnlyOn ? only : nil,
+                     audioState: state, onAudioState: { press(state) }, setAudioState: { set($0) }, muteOnly: muteOnlyOn && input.onBus(only) ? only : nil,
                      meterDim: { !mixer.reachesMaster(id) },
                      tint: faderBus > 0 ? BusLook.color(engine, faderBus) : nil, fx: $input.audioFX, gain: $input.gainDB, delayInput: input,
                      eqStrip: DetailedEQ.ref(input: input.id), onTitleDoubleTap: { renaming = true }) {
@@ -2473,19 +2619,21 @@ struct InputChannelStrip: View {
     /// Right-click on the audio button: pick the mode directly (the click cycle never leads back to AUTO).
     private func set(_ state: InputAudioState) {
         switch state {
-        case .auto, .onAir: input.audioFollowsVideo = true; input.muted = false; if muteOnlyOn { input.setBus(muteTarget, true) }
-        case .on: input.audioFollowsVideo = false; input.muted = false; if muteOnlyOn { input.setBus(muteTarget, true) }
+        // 2.9.6: a bus mute is its own flag (mutedBuses): AUTO / ON only clear it, never add or remove routing
+        case .auto, .onAir: input.audioFollowsVideo = true; input.muted = false; if muteOnlyOn { input.setMutedOn(muteTarget, false) }
+        case .on: input.audioFollowsVideo = false; input.muted = false; if muteOnlyOn { input.setMutedOn(muteTarget, false) }
         case .mute: input.muted = true
-        case .muteOnly(let b): input.muted = false; input.setBus(b, false)
+        case .muteOnly(let b): input.muted = false; input.setMutedOn(b, true)
         }
     }
 
     /// vMix-style audio button: AUTO → manual ON (Follow off), ON / ON AIR → MUTE, MUTE → back.
     private func press(_ state: InputAudioState) {
         switch state {
-        case .muteOnly(let b): input.setBus(b, true)
+        case .muteOnly(let b): input.setMutedOn(b, false)
         case .mute: input.muted = false
-        case _ where muteOnlyOn && faderBus > 0: input.setBus(busName, false)      // bus view: the key mutes this bus only
+        // bus view: the key mutes this bus only (routing untouched; a bus the input does not feed: as before)
+        case _ where muteOnlyOn && faderBus > 0 && input.onBus(busName): input.setMutedOn(busName, true)
         case .auto: input.audioFollowsVideo = false; input.muted = false
         case .on, .onAir: input.muted = true
         }
@@ -2506,9 +2654,6 @@ struct InputChannelStrip: View {
         return ["A", "B", "C", "D", "E", "F", "G"].filter { input.onBus($0) && !inline.contains($0) }.joined()
     }
 }
-
-/// Settings key: the audio key can mute one bus only (bus view: that bus; Master view: right-click › Master only).
-enum MuteOnly { static let key = "mixerMuteOnly" }
 
 /// Input channel audio state shown on its strip button (vMix: Audio On / Audio Auto).
 enum InputAudioState: Equatable {
@@ -2617,7 +2762,18 @@ private struct Screw: View {
     }
 }
 
+private struct MixerTightKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// 2.9.6: the docked mixer is too short for the strip's normal paddings; strips tighten
+    /// their spacing and let the fader shrink so the S / → / ⚙ row is never cut off.
+    var mixerTight: Bool {
+        get { self[MixerTightKey.self] }
+        set { self[MixerTightKey.self] = newValue }
+    }
+}
+
 struct ChannelStrip<Accessory: View>: View {
+    @Environment(\.mixerTight) private var tight
     let title: String
     @Binding var volume: Float
     @Binding var muted: Bool
@@ -2689,8 +2845,11 @@ struct ChannelStrip<Accessory: View>: View {
         VStack(spacing: 4) {
             Text(badge.map { "\($0) · \(title)" } ?? title)
                 .font(.system(size: 10, weight: .semibold))
-                .lineLimit(1)
+                .lineLimit(2).truncationMode(.middle)          // 2.9.6: two lines, the end of a file name stays
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(width: 62)
+                .help(title)
                 .padding(.vertical, 2)
                 .background(highlight ?? Theme.panelDark)
                 .clipShape(RoundedRectangle(cornerRadius: 2))
@@ -2706,7 +2865,7 @@ struct ChannelStrip<Accessory: View>: View {
                     .frame(width: 26)
                 if metersCollapsed || !meterSupported { Spacer(minLength: 0) }
             }
-            .frame(minHeight: 70, maxHeight: .infinity)
+            .frame(minHeight: tight ? 40 : 70, maxHeight: .infinity)
             Text(volume <= 0.0001 ? "-inf" : String(format: "%.1f", 20 * log10(Double(volume * volume))))
                 .font(.system(size: 9).monospacedDigit())
                 .foregroundColor(.secondary)
@@ -2752,7 +2911,8 @@ struct ChannelStrip<Accessory: View>: View {
     // compact look: hardware styling with the clean look's sizes (strip 70 wide, 20 pt keys)
     private var hardwareBody: some View {
         let k = AppLook.compact
-        return VStack(spacing: k ? 4 : 6) {
+        let t = tight && !k            // compact already uses the small paddings
+        return VStack(spacing: k ? 4 : (t ? 3 : 6)) {
             namePlate
                 .modifier(TitleTaps(single: onTitleTap, double: onTitleDoubleTap))
             pluginRow
@@ -2767,7 +2927,7 @@ struct ChannelStrip<Accessory: View>: View {
                 }
                 VerticalFader(value: $volume)
             }
-            .frame(minHeight: 90, maxHeight: .infinity)
+            .frame(minHeight: t ? 46 : 90, maxHeight: .infinity)
             Text(volume <= 0.0001 ? "-inf" : String(format: "%.1f", 20 * log10(Double(volume * volume))))
                 .font(.system(size: k ? 10 : 13, weight: .bold).monospacedDigit())
                 .foregroundColor(Color(white: 0.88))
@@ -2779,8 +2939,8 @@ struct ChannelStrip<Accessory: View>: View {
                 .frame(height: k ? 44 : 54, alignment: .top)   // same height on every strip → faders line up
         }
         .padding(.horizontal, k ? 4 : 7)
-        .padding(.top, k ? 4 : 14)
-        .padding(.bottom, k ? 4 : 12)
+        .padding(.top, k ? 4 : (t ? 5 : 14))
+        .padding(.bottom, k ? 4 : (t ? 5 : 12))
         .frame(width: SwitcherLayout.stripWidth - 2)
         .frame(maxHeight: .infinity)
         .background(RoundedRectangle(cornerRadius: 6).fill((tint ?? .clear).opacity(0.30)))
@@ -2788,10 +2948,10 @@ struct ChannelStrip<Accessory: View>: View {
                                                                           startPoint: .top, endPoint: .bottom)))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black.opacity(0.85), lineWidth: 1))
         .overlay(RoundedRectangle(cornerRadius: 6).inset(by: 1).stroke(Color.white.opacity(0.05), lineWidth: 1))
-        .overlay(alignment: .topLeading) { if !k { Screw().padding(4) } }
-        .overlay(alignment: .topTrailing) { if !k { Screw().padding(4) } }
-        .overlay(alignment: .bottomLeading) { if !k { Screw().padding(4) } }
-        .overlay(alignment: .bottomTrailing) { if !k { Screw().padding(4) } }
+        .overlay(alignment: .topLeading) { if !k && !t { Screw().padding(4) } }
+        .overlay(alignment: .topTrailing) { if !k && !t { Screw().padding(4) } }
+        .overlay(alignment: .bottomLeading) { if !k && !t { Screw().padding(4) } }
+        .overlay(alignment: .bottomTrailing) { if !k && !t { Screw().padding(4) } }
     }
 
     @ViewBuilder private var pluginRow: some View {
@@ -2810,8 +2970,9 @@ struct ChannelStrip<Accessory: View>: View {
             Text(title)
                 .font(.system(size: AppLook.compact ? 10 : 11, weight: .bold))
                 .foregroundColor(.white)
-                .lineLimit(1).minimumScaleFactor(0.7)
+                .lineLimit(1).minimumScaleFactor(0.7).truncationMode(.middle)   // 2.9.6: "01_h2…48k.mp4", full name on hover
                 .frame(maxWidth: .infinity)
+                .help(title)
             Screw(size: 5)
         }
         .padding(.horizontal, AppLook.compact ? 3 : 4)
@@ -2853,7 +3014,7 @@ struct ChannelStrip<Accessory: View>: View {
         if let set = setAudioState, let st = audioState {
             Button((st == .auto || st == .onAir ? "✓ " : "") + "AUTO") { set(.auto) }
             Button((st == .on ? "✓ " : "") + "ON") { set(.on) }
-            Button((st == .mute ? "✓ " : "") + L("MUTE (전체)")) { set(.mute) }
+            Button((st == .mute ? "✓ " : "") + (muteOnly == nil ? "MUTE" : L("MUTE (전체)"))) { set(.mute) }
             if let b = muteOnly {
                 Button((st == .muteOnly(b) ? "✓ " : "") + (b == "M" ? L("MUTE 마스터만") : Lf("MUTE 버스 %@만", b))) { set(.muteOnly(b)) }
             }
@@ -3068,6 +3229,15 @@ private struct TileSlideStrip: View {
 
 /// Under a tile whose input shows a HyperDeck: which deck, the clip (click = the deck's clip list), the time
 /// left, and ⏮ ▶/⏸ ⏭ ● like a video file's buttons. The deck itself plays when the input goes on Program.
+/// 2.9.5: only this small view follows the HyperDeck device list (not the whole tile).
+private struct TileHyperDeckSlot: View {
+    let inputID: UUID
+    @ObservedObject private var hyperdecks = HyperDeckEngine.shared
+    var body: some View {
+        if let hd = hyperdecks.device(linkedTo: inputID) { TileHyperDeckStrip(deck: hd) }
+    }
+}
+
 private struct TileHyperDeckStrip: View {
     @ObservedObject var deck: HyperDeckDevice
 

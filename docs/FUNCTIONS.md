@@ -41,18 +41,18 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 
 | 범주 | 항목 | 부를 수 있는 이름 | 그중 HongMix 전용 |
 |---|---:|---:|---:|
-| [전환 (Transition)](#전환-transition) | 14 | 34 | 1 |
+| [전환 (Transition)](#전환-transition) | 14 | 38 | 5 |
 | [오버레이 (Overlay)](#오버레이-overlay) | 6 | 49 | 0 |
 | [출력 · 녹화 (Output & Recording)](#출력--녹화-output--recording) | 26 | 28 | 13 |
-| [송출 (Streaming)](#송출-streaming) | 10 | 10 | 3 |
+| [송출 (Streaming)](#송출-streaming) | 11 | 11 | 4 |
 | [오디오 (Audio)](#오디오-audio) | 39 | 41 | 14 |
 | [오디오 버스 (Audio Bus)](#오디오-버스-audio-bus) | 24 | 85 | 6 |
-| [입력 (Input)](#입력-input) | 39 | 52 | 24 |
+| [입력 (Input)](#입력-input) | 39 | 53 | 24 |
 | [레이어 · 위치 (Input Layers & Position)](#레이어--위치-input-layers--position) | 22 | 31 | 11 |
-| [타이틀 · 데이터 · 시계 · 자막 (Titles & Data)](#타이틀--데이터--시계--자막-titles--data) | 70 | 72 | 40 |
-| [목록 · 미디어 · Video Cue (Lists & Media)](#목록--미디어--video-cue-lists--media) | 46 | 47 | 17 |
+| [타이틀 · 데이터 · 시계 · 자막 (Titles & Data)](#타이틀--데이터--시계--자막-titles--data) | 84 | 86 | 54 |
+| [목록 · 미디어 · Video Cue (Lists & Media)](#목록--미디어--video-cue-lists--media) | 53 | 54 | 24 |
 | [웹 브라우저 (Browser)](#웹-브라우저-browser) | 9 | 9 | 1 |
-| [NDI / SRT / OMT](#ndi--srt--omt) | 3 | 3 | 1 |
+| [NDI / SRT / OMT](#ndi--srt--omt) | 4 | 4 | 2 |
 | [멀티뷰 · 모니터 · MultiLayout (MultiView)](#멀티뷰--모니터--multilayout-multiview) | 15 | 17 | 12 |
 | [ME 2 · Master Overlay](#me-2--master-overlay) | 10 | 21 | 21 |
 | [리플레이 (Replay)](#리플레이-replay) | 33 | 46 | 2 |
@@ -60,9 +60,9 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | [스코어보드 (Scoreboard)](#스코어보드-scoreboard) | 4 | 4 | 4 |
 | [런다운 · 예약 · 스크립트 (Rundown & Schedule)](#런다운--예약--스크립트-rundown--schedule) | 9 | 9 | 6 |
 | [창 · 화면 (Windows & UI)](#창--화면-windows--ui) | 17 | 18 | 18 |
-| [원격 게스트 · Remote Studio · 장비 (PTZ, HyperDeck, Videohub, MIDI)](#원격-게스트--remote-studio--장비-ptz-hyperdeck-videohub-midi) | 60 | 67 | 45 |
-| [시험용 함수 (Test hooks)](#부록-시험용-함수-test-hooks) | 21 | 21 | 21 |
-| **합계** | **497** | **684** | **280** |
+| [원격 게스트 · Remote Studio · 장비 (PTZ, HyperDeck, Videohub, MIDI)](#원격-게스트--remote-studio--장비-ptz-hyperdeck-videohub-midi) | 87 | 96 | 74 |
+| [시험용 함수 (Test hooks)](#부록-시험용-함수-test-hooks) | 23 | 23 | 23 |
+| **합계** | **549** | **743** | **338** |
 
 ## 전환 (Transition)
 
@@ -78,8 +78,8 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `Transition1–4` | [Input] | 전환 버튼 1~4를 그 효과와 시간으로 실행합니다. Input을 주면 먼저 Preview에 올립니다. |
 | `SetTransitionEffect1–4` | Value=Fade\|Merge\|Wipe\|Slide\|Fly\|CrossZoom\|Zoom\|FadeToBlack | 전환 버튼 1~4의 효과를 바꿉니다 (FadeToBlack은 검은 화면을 거치는 전환입니다). |
 | `SetTransitionDuration1–4` | Value=ms | 전환 버튼 1~4의 시간을 바꿉니다. |
-| `Stinger1–4` | [Input] | Stinger 미디어를 위에 재생하면서 컷 지점에서 전환합니다. Stinger1만 있으며 Stinger2~4는 오류를 돌려줍니다. |
-| `SetStinger` <sup>HM</sup> | Input=media input, [Value=cut point ms] | Stinger 1의 미디어 입력과 (선택) 컷 지점을 정합니다. |
+| `Stinger1–4` | [Input] | 해당 Stinger 미디어를 위에 재생하면서 컷 지점에서 전환합니다 (Stinger 1–4, Stinger 설정이나 SetStinger1–4로 지정). |
+| `SetStinger` <sup>HM</sup><br>같은 함수: `SetStinger1–4` | Input=media input, [Value=cut point ms] | Stinger 1의 미디어 입력과 (선택) 컷 지점을 정합니다. SetStinger2~4는 Stinger 2~4를 정합니다. |
 | `SetFader` | Value=0–255 | T-바 위치를 정합니다. 255에 닿으면 전환이 끝납니다. |
 | `FadeToBlack`<br>같은 함수: `FTB` |  | 블랙 페이드를 켜고 끕니다. |
 
@@ -139,6 +139,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `StreamingSetKey` | Value=key or index,key | 스트림 키를 바꿉니다. |
 | `StreamingSetUsername` | Value=name or index,name | RTMP 사용자 이름을 바꿉니다. |
 | `StreamingSetPassword` | Value=password or index,password | RTMP 암호를 바꿉니다. |
+| `StreamingSetVerifyTLS` <sup>HM</sup> | Value=On/Off or index,On/Off | RTMPS/HTTPS의 TLS 인증서 확인을 켜거나 끕니다 (기본 켜짐). 자체 서명 인증서 서버에서만 끄세요. |
 
 ## 오디오 (Audio)
 
@@ -238,7 +239,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `SetCCExposure` <sup>HM</sup> | Input, Value=-3–3 (stops) | 노출(스톱)을 바꿉니다. |
 | `SetCCContrast/Highlights/Shadows/Blacks` <sup>HM</sup> | Input, Value=-100–100 | 대비·하이라이트·섀도·블랙을 바꿉니다. |
 | `SetCCTemperature/Tint` <sup>HM</sup> | Input, Value=-100–100 | 색온도(+ 따뜻하게)·틴트(+ 마젠타)를 바꿉니다. |
-| `ColourCorrectionReset` | Input | 색보정만 초기화합니다. |
+| `ColourCorrectionReset`<br>같은 함수: `ColorCorrectionReset` | Input | 색보정만 초기화합니다. |
 | `SetLUT` <sup>HM</sup> | Input, Value=.cube file (empty = off) | 입력에 LUT를 적용합니다 (빈 값 = 끔). |
 | `SetLUTStrength` <sup>HM</sup> | Input, Value=0–1 | LUT 적용 강도를 정합니다. |
 | `BackgroundRemovalOn` <sup>HM</sup> | Input | AI 배경 제거를 켭니다. |
@@ -326,6 +327,19 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `DataSourceTransposeOff` <sup>HM</sup> | Value=name | 행과 열을 그대로 읽습니다. |
 | `DataSourceAdd` <sup>HM</sup> | Value=name,URL or path | 데이터 소스를 추가합니다 (다른 기기에서는 http(s) 주소만). |
 | `DataSourceBind` <sup>HM</sup> | Input, SelectedName=field, Value=name,column[,text\|image\|color\|visible\|table\|allrows[,+N\|-N\|N]], [Format], [Separator] | 타이틀 필드를 열(번호·이름)에 연결합니다. 행은 선택을 따라가거나(+N/-N) 고정(N)입니다. |
+| `DataSourceRefresh` <sup>HM</sup> | [Value=name] | 데이터 소스를 지금 다시 읽습니다 (이름을 비우면 모든 소스). |
+| `DataSourceFreezeOn` <sup>HM</sup> | Value=name | 방송 중 고정: 방송 중인 타이틀은 글자를 바꾸지 않고, 내려간 뒤에 새 데이터를 적용합니다. |
+| `DataSourceFreezeOff` <sup>HM</sup> | Value=name | 방송 중 고정을 끕니다 (기다리던 데이터를 적용). |
+| `DataSourceFreezeOnOff` <sup>HM</sup> | Value=name | 방송 중 고정을 켜고 끕니다. |
+| `DataSourceKeepLastOn` <sup>HM</sup> | Value=name | 새로고침이 실패해도 마지막 좋은 값을 유지합니다 (기본). |
+| `DataSourceKeepLastOff` <sup>HM</sup> | Value=name | 새로고침이 실패하면 연결된 글자를 비웁니다. |
+| `DataSourceKeepLastOnOff` <sup>HM</sup> | Value=name | 오류 시 마지막 값 유지를 켜고 끕니다. |
+| `TitleBindField` <sup>HM</sup> | Input, SelectedName=field, Value=name,column, [Format=template], [NumberFormat=true] | 타이틀 필드를 열(Format을 주면 생략 가능) 또는 {{country}} · {{chips}} 같은 글 틀에 연결합니다. 이미 연결돼 있으면 바꿉니다. 필드 종류가 무엇을 채울지 정합니다 (글자·그림·색·표). |
+| `TitleUnbindField` <sup>HM</sup> | Input, SelectedName=field | 타이틀 필드의 데이터 연결을 풉니다 (직접 입력으로 돌아가고 글자는 그대로). |
+| `TitleSetRow` <sup>HM</sup> | Input, Value=row | 타이틀이 읽는 모든 데이터 소스의 N번째 행(1부터)을 고릅니다. |
+| `TitleNextRow` <sup>HM</sup> | Input | 타이틀이 읽는 모든 데이터 소스를 다음 행으로 넘깁니다. |
+| `TitlePrevRow` <sup>HM</sup> | Input | 타이틀이 읽는 모든 데이터 소스를 이전 행으로 되돌립니다. |
+| `TitleApplyPendingRow` <sup>HM</sup> | Input | 방송 중 고정된 타이틀이 기다리던 데이터 행을 지금 적용합니다 (내려가면 저절로 적용됩니다). |
 | `ClockStart` <sup>HM</sup> | Input=Clock | 시계 입력의 타이머를 시작합니다. |
 | `ClockStop` <sup>HM</sup> | Input=Clock | 타이머를 멈춥니다. |
 | `ClockStartStop` <sup>HM</sup> | Input=Clock | 타이머를 토글합니다. |
@@ -345,15 +359,16 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `SetCaptionLetterSpacing` <sup>HM</sup> | Value=-4–16 | 자간을 정합니다. |
 | `SetCaptionLineSpacing` <sup>HM</sup> | Value=90–200 (%) | 줄 간격을 정합니다. |
 | `SetCaptionChars` <sup>HM</sup> | Value=6–40 | 줄당 글자 수를 정합니다. |
-| `TitleDeskTake` <sup>HM</sup> | Value (optional) | Title Desk: 다음 카드를 그룹의 오버레이에 냅니다 (Value = 카드 이름: 그 카드). 그 오버레이에 다른 것이 있으면 먼저 내립니다. |
+| `TitleDeskTake` <sup>HM</sup> | Value (optional) | Title Desk: 다음 카드를 그 타이틀 입력의 오버레이에 냅니다 (Value = 번호나 카드 이름: 그 카드). 그 오버레이에 다른 것이 있으면 먼저 내립니다. |
 | `TitleDeskOut` <sup>HM</sup> | Value (optional) | Title Desk: 다음 카드의 오버레이를 내립니다 (Value = 1~8: 그 오버레이). |
 | `TitleDeskAllOut` <sup>HM</sup> |  | Title Desk: 데스크가 쓰는 모든 오버레이를 내립니다. |
-| `TitleDeskNext` <sup>HM</sup> |  | Title Desk: 그룹의 다음 카드를 NEXT로 고릅니다. |
-| `TitleDeskPrevious` <sup>HM</sup> |  | Title Desk: 그룹의 이전 카드를 NEXT로 고릅니다. |
-| `TitleDeskSelect` <sup>HM</sup> | Value | Title Desk: 이 이름의 카드를 NEXT로 고릅니다. |
+| `TitleDeskNext` <sup>HM</sup> |  | Title Desk: 다음 카드를 NEXT로 고릅니다 (끝이면 다음 타이틀 입력으로). |
+| `TitleDeskPrevious` <sup>HM</sup> |  | Title Desk: 이전 카드를 NEXT로 고릅니다. |
+| `TitleDeskSelect` <sup>HM</sup> | Value | Title Desk: 이 번호나 이름의 카드를 NEXT로 고릅니다. |
 | `TitleDeskNextRow` <sup>HM</sup> |  | Title Desk: 다음 카드가 데이터 카드이면 다음 행(다음 선수)을 보여 줍니다. |
 | `TitleDeskPreviousRow` <sup>HM</sup> |  | Title Desk: 다음 데이터 카드가 이전 행을 보여 줍니다. |
-| `TitleDeskToggle` <sup>HM</sup> | Value | Title Desk: 이 이름의 카드가 방송 중이 아니면 내보내고, 방송 중이면 내립니다 (점수판·로고 버튼). NEXT는 그대로입니다. |
+| `TitleDeskToggle` <sup>HM</sup> | Value | Title Desk: 이 번호나 이름의 카드가 방송 중이 아니면 내보내고, 방송 중이면 내립니다 (점수판·로고 버튼). NEXT는 그대로입니다. |
+| `TitleDeskUpdate` <sup>HM</sup> |  | Title Desk: 방송 중인 NEXT 카드의 바꾼 글자를 바로 내보냅니다 (내리고 올리지 않음). |
 | `ARFollow` <sup>HM</sup> | Input=graphic, Value=camera,x,y,w,h | AR 따라가기: 그래픽(예: 오버레이의 이름 타이틀)이 그 상자(왼쪽 위부터 0…1) 안의 대상 옆에 붙어 따라갑니다. 카메라가 Program에 있을 때만 보입니다. |
 | `ARFollowAuto` <sup>HM</sup> | Input=graphic, Value=camera | ARFollow와 같지만, 카메라에서 찾은 가장 큰 사람(없으면 가장 큰 다른 대상)을 따라갑니다. |
 | `ARFollowStop` <sup>HM</sup> | [Input=graphic] | AR 따라가기를 멈춥니다. Input이 없으면 모두. |
@@ -392,6 +407,13 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `ListShuffle` | Input=list | 목록을 섞습니다. |
 | `NextPicture` | [Input] | 다음 사진·슬라이드로 넘깁니다. Input이 없으면 Program, 다음으로 Preview의 Photos·PDF 입력을 씁니다. |
 | `PreviousPicture` | [Input] | 이전 사진·슬라이드로 넘깁니다 (Input은 NextPicture와 같음). |
+| `AudioPlayerAdd` <sup>HM</sup> | Value=file or folder | 오디오 파일 또는 폴더의 오디오 파일(이름순)을 Audio Player 목록 끝에 추가합니다. |
+| `AudioPlayerPlay` <sup>HM</sup> | Value | Value = 보이는 재생목록의 곡 번호(1 = 첫 곡): 바로 재생(크로스페이드). 비우면 선택한(또는 첫) 곡을 재생하고, 일시정지 중이면 이어서 재생합니다. |
+| `AudioPlayerPause` <sup>HM</sup> |  | Audio Player를 일시정지합니다 (짧은 페이드). |
+| `AudioPlayerPlayPause` <sup>HM</sup> |  | Audio Player 재생 / 일시정지 전환. |
+| `AudioPlayerStop` <sup>HM</sup> |  | Audio Player를 정지합니다 (0.3초 페이드아웃). |
+| `AudioPlayerNext` <sup>HM</sup> |  | 다음 곡 (크로스페이드). |
+| `AudioPlayerPrevious` <sup>HM</sup> |  | 이전 곡. 3초가 지났으면 처음부터 다시. |
 | `VideoCueGo` <sup>HM</sup> | [Player=n or Input=Video Cue] | 다음 큐를 시작합니다 (크로스페이드). Player=n 또는 Video Cue 입력으로 플레이어를 고릅니다 (기본 1). |
 | `VideoCueStop` <sup>HM</sup> | [Player=n or Input=Video Cue] | 재생 중인 큐를 페이드아웃합니다. |
 | `VideoCuePanic` <sup>HM</sup> | [Player=n or Input=Video Cue] | 즉시 검은 화면과 무음으로 바꿉니다. |
@@ -430,6 +452,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 |---|---|---|
 | `NDISelectSourceByName` | Input=NDI, Value=source name | NDI 입력의 소스를 바꿉니다. |
 | `NDISelectSourceByIndex` | Input=NDI, Value=index (0-based) | 찾은 NDI 소스 목록의 n번째(0부터)로 바꿉니다. |
+| `NDIReconnect` <sup>HM</sup> | Input=NDI | NDI 입력을 바로 다시 연결합니다. 새 수신기가 송신기 주소를 다시 찾고, 재시도 대기를 건너뜁니다. 새 프레임이 올 때까지 마지막 화면이 남습니다. |
 | `OMTSelectSourceByName` <sup>HM</sup> | Input=OMT, Value=HOST (Source) or omt://host:port | OMT 입력의 소스를 바꿉니다. |
 
 ## 멀티뷰 · 모니터 · MultiLayout (MultiView)
@@ -456,16 +479,16 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 
 | 함수 | 파라미터 | 동작 |
 |---|---|---|
-| `ME2On / ME2Off / ME2OnOff` <sup>HM</sup> |  | ME 2(두 번째 M/E)를 켜고 끕니다. 켤 때 ME 1의 Program·Preview와 오버레이 설정을 가져옵니다. 켜져 있으면 전환 함수에 `Mix=1`을 주면 ME 2에서 실행합니다 (vMix와 같음, Companion의 Mix 2). 꺼져 있으면 `Mix=1`은 `ME 2 is off (ME2On)` 오류입니다. |
-| `SetMEName` <sup>HM</sup> | Value=2,name | ME 2의 이름. |
-| `SetME2Transition` <sup>HM</sup> | Value=effect[,ms] | ME 2의 CUT/AUTO 트랜지션 (Fade, Merge, Wipe, Slide, Fly, CrossZoom, Zoom). |
-| `SetME2AudioBus` <sup>HM</sup> | Value=A–G or None | ME 2의 오디오(비디오 따라감)를 보낼 버스. Master는 계속 ME 1의 소리입니다. |
-| `ME2Follow / ME2Own` <sup>HM</sup> |  | ME 2가 ME 1을 따라가기 (ME 1의 Program을 ME 2의 AUTO로 가져옴) / 따로 운용. ME 2에서 직접 전환하면 Own이 됩니다. |
-| `CutBoth / AutoBoth` <sup>HM</sup> | [Input] | ME 1의 Preview를 두 ME에 동시에 CUT / AUTO. 전용 입력은 다른 ME에 올라가지 않습니다. |
+| `ME2On / ME2Off / ME2OnOff` <sup>HM</sup> | [Value=Force] | ME 2(두 번째 M/E)를 켜고 끕니다. ME2On은 설정 › ME 2(보낼 곳, 소리 버스, 멀티뷰)를 씁니다. 출력·스트림·녹화·멀티뷰가 ME 2를 쓰고 있으면 끄기를 거절합니다(`ME 2 in use: …`). Value=Force면 그래도 끕니다. ME 2가 꺼져 있으면 ME 2·Master 함수는 모두 `ME 2 off`로 답하고 아무것도 하지 않습니다. 전환 함수에 `Mix=1`을 주면 ME 2에서 실행합니다(호환용). Companion은 HongMix 모듈의 ME 2 동작을 쓰세요. |
+| `SetMEName` <sup>HM</sup> | Value=2,name | ME 2의 이름 (Value=2,이름). |
+| `SetME2Transition` <sup>HM</sup> | Value=effect[,ms] | ME 2 AUTO 트랜지션 (Fade, Merge, Wipe, Slide, Fly, CrossZoom, Zoom)과 시간. |
+| `SetME2AudioBus` <sup>HM</sup> | Value=A\|B\|C\|D\|E\|F\|G\|None | ME 2 소리(ME 2 화면을 따라감)를 보낼 버스. Master는 계속 ME 1의 소리입니다. ME 2가 버스를 놓으면 원래 보내기가 서서히 돌아옵니다. |
+| `ME2Follow / ME2Own` <sup>HM</sup> |  | ME 2가 ME 1을 따라가기 (ME 1의 Program을 ME 2의 AUTO로 가져옴) / 따로 전환. ME 2에서 직접 전환하면 Own이 됩니다. |
+| `CutBoth / AutoBoth` <sup>HM</sup> | [Input] | ME 1의 Preview를 두 ME에 동시에 CUT / AUTO. ME 1 전용 / ME 2 전용 입력은 다른 ME에 올라가지 않습니다. |
 | `SetInputDestination` <sup>HM</sup> | Input, Value=Normal\|Both\|ME1\|ME2 | 입력의 ME 대상 (Normal이 아니면 XML에 `hmDestination`). |
 | `SetME2Stinger` <sup>HM</sup> | Value=input[,cut point ms] or None | ME 2의 스팅어 클립 (`Stinger1 Mix=1`). None = ME 1의 Stinger 1과 같게. 같은 클립을 두 ME에서 동시에 재생할 수 없습니다. |
-| `MasterOverlay1–2/In/Out/Off` <sup>HM</sup> | [Input] | 두 ME 모두 위에 보이는 Master Overlay 1–2. Input이 없으면 그 채널의 마지막 입력. |
-| `MasterFadeToBlack` <sup>HM</sup> |  | 모든 ME와 Master Overlay를 검게 (켜기/끄기). |
+| `MasterOverlay1–2/In/Out/Off` <sup>HM</sup> | [Input] | 두 ME 모두 위에 보이는 Master Overlay 1–2 (ME 2가 켜져 있을 때만). Input이 없으면 그 채널의 마지막 입력. |
+| `MasterFadeToBlack` <sup>HM</sup> |  | 두 ME와 Master Overlay를 검게 (켜기/끄기, ME 2가 켜져 있을 때만). |
 
 ## 리플레이 (Replay)
 
@@ -623,6 +646,21 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `PTZTrackZoom` <sup>HM</sup> | Input=camera, Value=On\|Off\|Toggle | 사람이 가까워지거나 멀어지면 줌을 따라 바꿉니다. |
 | `PTZTrackPanLock` <sup>HM</sup> | Input=camera, Value=On\|Off\|Toggle | 추적 중 좌우 이동을 고정합니다. |
 | `PTZTrackTiltLock` <sup>HM</sup> | Input=camera, Value=On\|Off\|Toggle | 추적 중 상하 이동을 고정합니다. |
+| `CCUSelect` <sup>HM</sup> | Input=camera | CCU 패널이 조정할 카메라를 고릅니다. |
+| `CCUSet` <sup>HM</sup> | [Input=camera], Value=iris\|gain\|shutter\|nd\|wb\|tint\|masterblack\|whiter\|whiteg\|whiteb\|gammar\|gammag\|gammab\|blackr\|blackg\|blackb\|saturation\|contrast\|hue\|detail\|knee\|bars\|autoiris,number | CCU 조정 값을 패널에 보이는 숫자로 정합니다 (F2.8 → 2.8, +6 dB → 6, 1/50 → 50, 5600K → 5600, 페인트 −100…100, detail·knee·bars·autoiris는 on/off). |
+| `CCUStep` <sup>HM</sup> | [Input=camera], Value=iris\|gain\|shutter\|nd\|wb\|tint\|masterblack\|whiter\|whiteg\|whiteb\|gammar\|gammag\|gammab\|blackr\|blackg\|blackb\|saturation\|contrast\|hue\|detail\|knee\|bars\|autoiris,up\|down[,steps] | CCU 조정 값을 카메라 값 목록에서 한 칸(또는 n칸) 올리거나 내립니다. |
+| `CCUAWB` <sup>HM</sup> | [Input=camera] | 카메라 자동 화이트 밸런스(원푸시)를 합니다. |
+| `CCUABB` <sup>HM</sup> | [Input=camera] | 카메라 자동 블랙 밸런스를 합니다 (프로토콜에 있을 때). |
+| `CCUAF` <sup>HM</sup> | [Input=camera] | 카메라 원푸시 자동 초점을 합니다. |
+| `CCUCall` <sup>HM</sup> | [Input=camera] | CALL: CAM 키가 깜박입니다 (프로토콜이 되면 카메라 탤리 램프도). |
+| `CCUBars` <sup>HM</sup> | [Input=camera], [Value=on\|off\|toggle] | 카메라 컬러바를 켜고 끕니다. |
+| `CCUDetail` <sup>HM</sup> | [Input=camera], [Value=on\|off\|toggle] | 디테일(샤프닝)을 켜고 끕니다. |
+| `CCUKnee` <sup>HM</sup> | [Input=camera], [Value=on\|off\|toggle] | 니(Knee)를 켜고 끕니다. |
+| `CCUAutoIris` <sup>HM</sup> | [Input=camera], [Value=on\|off\|toggle] | AUTO IRIS를 켜고 끕니다. |
+| `CCUPanelActive` <sup>HM</sup> | [Value=on\|off\|toggle] | PANEL ACTIVE(켬) 또는 잠금(끔): 잠그면 어떤 조정도 카메라에 가지 않습니다. |
+| `CCUCoarse` <sup>HM</sup> | [Value=on\|off\|toggle] | COARSE: 노브·조이스틱·CCUStep이 4칸씩 움직입니다. |
+| `CCUScene` <sup>HM</sup> | [Input=camera], Value=recall\|store,1–6 | 카메라의 CCU 장면 1–6을 불러오거나 저장합니다 (HongMix에 저장). |
+| `CCUSetCamera` <sup>HM</sup> | Input=camera, Value=protocol,host[,port[,id]] | 카메라 제어 프로토콜(visca, sonyVISCA, blackmagic, atem, panasonicPTZ, canon, sony, sonyHDC, none)과 주소를 정합니다. id = ATEM 카메라 번호 또는 VISCA 주소. |
 | `HyperDeckPlay` <sup>HM</sup> | [Device=number or name] | HyperDeck을 재생합니다 (Device, 없으면 Input=에 연결된 덱, 없으면 첫 덱). |
 | `HyperDeckStop` <sup>HM</sup> | [Device=number or name] | 덱을 멈춥니다. |
 | `HyperDeckPlayPause` <sup>HM</sup> | [Device=number or name] | 재생을 토글합니다. |
@@ -639,6 +677,18 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `VideohubSetOutputLabel` <sup>HM</sup> | [Device], Value=number,name | Videohub 출력 이름을 바꿉니다. |
 | `MIDILearn` <sup>HM</sup> | Value=Function\|Input\|Value (empty/cancel = stop) | 다음 MIDI 메시지를 그 함수에 연결합니다. |
 | `MIDIEnable` <sup>HM</sup> | Value=on\|off (empty = toggle) | MIDI 제어를 켜고 끕니다. |
+| `VirtualPTZCreate` <sup>HM</sup> | Input=source, Value=name[,name…][,start=center\|full\|people] | 가상 PTZ 입력을 만듭니다. 원본 화면의 일부를 움직이며 보여 줍니다(다시 디코딩하지 않음). 이름마다 입력 하나. start=people이면 화면에서 찾은 사람을 차례로 잡고, 남는 이름은 모두를 잡는 투샷이 됩니다. |
+| `VirtualPTZSelect` <sup>HM</sup> | Input=Virtual PTZ | 창·조이스틱과 Input 없는 함수가 다룰 가상 PTZ 입력을 고릅니다. |
+| `VirtualPTZPan` <sup>HM</sup> | [Input=Virtual PTZ], [Value=step −1…1] | 상자를 너비의 비율만큼 왼쪽(−)·오른쪽(+)으로 옮깁니다(기본 0.1). 자동 따라가기는 꺼집니다. |
+| `VirtualPTZTilt` <sup>HM</sup> | [Input=Virtual PTZ], [Value=step −1…1] | 상자를 높이의 비율만큼 위(−)·아래(+)로 옮깁니다(기본 0.1). 자동 따라가기는 꺼집니다. |
+| `VirtualPTZZoom` <sup>HM</sup> | [Input=Virtual PTZ], [Value=step] | 줌인(+0.1 = 10% 가깝게, 기본) 또는 줌아웃(−)합니다. 자동 따라가기는 꺼집니다. |
+| `VirtualPTZSetBox` <sup>HM</sup> | [Input=Virtual PTZ], Value=x,y,w[,smooth] | 상자를 정합니다: 왼쪽 위 모서리와 너비(원본의 0…1, 높이는 출력 비율대로). smooth를 붙이면 부드럽게 움직입니다. |
+| `VirtualPTZRecallPreset` <sup>HM</sup> | [Input=Virtual PTZ], Value=preset | 입력의 프리셋을 불러옵니다(방송 중이거나 '한 카메라' 모드면 부드럽게). |
+| `VirtualPTZSavePreset` <sup>HM</sup> | [Input=Virtual PTZ], Value=preset (1–99)[,name] | 지금 상자를 프리셋으로 저장합니다. |
+| `VirtualPTZFollowOn / VirtualPTZFollowOff / VirtualPTZFollowOnOff` <sup>HM</sup> | [Input=Virtual PTZ] | 고른 사람 자동 따라가기 켜기 / 끄기 / 전환. 줌은 하지 않고 상자 크기를 그대로 둡니다. |
+| `VirtualPTZFollowFace` <sup>HM</sup> | [Input=Virtual PTZ], Value=A\|B\|C\|D | 사람 A–D(가상 PTZ 창에 보이는 글자)를 따라가고 자동 따라가기를 켭니다. |
+| `VirtualPTZSpeed` <sup>HM</sup> | [Input=Virtual PTZ], Value=0–1 | 따라가기 속도: 0 = 부드럽게, 1 = 빠르게. |
+| `VirtualPTZMode` <sup>HM</sup> | [Input=Virtual PTZ], Value=Cut\|Glide | Cut = 따로 있는 카메라(기본). Glide = 움직이는 한 카메라: 같은 원본의 다른 가상 PTZ 입력에서 넘어오면 상자가 그 자리에서 미끄러져 옵니다. |
 
 ## 지원하지 않는 함수
 
@@ -707,9 +757,11 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `DragWindow` <sup>HM</sup> | Value=title\|sheet,x,y,x2,y2 | 그 창에 드래그를 보냅니다. | 이 맥만 |
 | `TestScreensChanged` <sup>HM</sup> |  | macOS 화면 구성 변경 알림을 흉내 냅니다. | 이 맥만 |
 | `ShowFocusApproval` <sup>HM</sup> |  | 방해금지 승인 시트를 보입니다. | 이 맥만 |
-| `TestHitTest` <sup>HM</sup> | Value=title,x,y | 그 위치에 있는 뷰 클래스 이름을 돌려줍니다. | 이 맥만 |
+| `TestHitTest` <sup>HM</sup> | Value=title,x,y | 그 위치에 있는 뷰 클래스 이름을 돌려줍니다. | 모든 기기 |
 | `TestReframeOutput` <sup>HM</sup> | Value=url,9:16\|1:1\|original,crop\|blur\|black[,height][,fx][,start] | 'Reframe Test' 송출 출력을 만들거나 다시 설정합니다. | 이 맥만 |
 | `OutputWindowFill` <sup>HM</sup> |  | 출력 창의 초록 버튼(채우기) 동작을 실행합니다. | 모든 기기 |
 | `OutputWindowZoomButton` <sup>HM</sup> |  | 출력 창의 초록 버튼을 실제로 클릭합니다. | 모든 기기 |
 | `OutputWindowSystemFullScreen` <sup>HM</sup> |  | 출력 창에 ⌃⌘F를 실행합니다. | 모든 기기 |
 | `OutputWindowExit` <sup>HM</sup> |  | 출력 창에 Esc를 실행합니다. | 모든 기기 |
+| `ColorMatchTest` <sup>HM</sup> | Input=reference, Value=targets[;chart\|scene\|face[;parade\|vector\|wave]] | 그 기준·대상으로 카메라 색 맞춤 창을 엽니다 (시험용). | 이 맥만 |
+| `StingerSettingsTab` <sup>HM</sup> | Value=1–4 | Stinger 설정을 그 탭으로 엽니다 (시험용). | 이 맥만 |

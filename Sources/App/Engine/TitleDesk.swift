@@ -1,24 +1,24 @@
 import Foundation
 import CoreGraphics
 
-// Title Desk: the operator's rundown of titles, grouped by kind (names, standings, programme…). Each group keys its
-// cards on one overlay channel (a downstream key). Text edited in the desk stays in the card until TAKE.
-// Pure model + rules (tests/titledesk); the engine glue is TitleDeskEngine, the window TitleDeskWindow.
+// Title Desk: the operator's titles on one screen. 2.9.6 (승훈): one section per **title input** of the project
+// (no user-made categories). A section's cards are that input's pages: the same design with other text, or one card
+// per data row. Each section keys on one overlay channel (a downstream key); text edited in the desk stays in the
+// card until TAKE. Pure model + rules (tests/titledesk); the engine glue is TitleDeskEngine, the window TitleDeskWindow.
+// Based on PR #126 by otiumvisuals.
 
-/// One title ready to go: which title input, and the text for its fields (field id → text).
+/// One page of a title input: the text for its fields (field id → text).
 struct TitleDeskCard: Codable, Equatable, Identifiable {
     var id = UUID()
     var name: String
-    var title: UUID
+    var title: UUID      // always the section's title input (kept on the card for the engine's lookups)
     var titleName = ""   // the title input's name when saved: an imported desk finds its titles by it
     var values: [String: String] = [:]
-    /// Data cards: the row of the group's data source (0 = first row after the header); nil = an ordinary card.
+    /// Data cards: the row of the section's data source (0 = first row after the header); nil = an ordinary card.
     var row: Int?
     /// Data cards: linked fields typed by hand (their text wins over the data).
     var typed: Set<String> = []
-    /// AR: the title follows a person / horse / car in a camera.
-    var ar: TitleDeskAR?
-    /// Taken out by itself at the next cut on Program (default for AR cards).
+    /// Taken out by itself at the next cut on Program (default for AR sections).
     var outOnCut = false
     /// Seconds on air, then out by itself (0 = until OUT).
     var holdSeconds = 0.0
@@ -36,13 +36,13 @@ struct TitleDeskCard: Codable, Equatable, Identifiable {
         values = (try? c.decode([String: String].self, forKey: .values)) ?? [:]
         row = try? c.decode(Int.self, forKey: .row)
         typed = (try? c.decode(Set<String>.self, forKey: .typed)) ?? []
-        ar = try? c.decode(TitleDeskAR.self, forKey: .ar)
-        outOnCut = (try? c.decode(Bool.self, forKey: .outOnCut)) ?? (ar != nil)
+        outOnCut = (try? c.decode(Bool.self, forKey: .outOnCut)) ?? false
         holdSeconds = max(0, (try? c.decode(Double.self, forKey: .holdSeconds)) ?? 0)
     }
 }
 
-/// An AR card: which camera (nil = whatever is on Program at TAKE) and on which side of the object the title sits.
+/// AR (experimental, a property of the title input): its pages follow a person / horse / car in a camera.
+/// camera nil = whatever is on Program at TAKE.
 struct TitleDeskAR: Codable, Equatable {
     var camera: UUID?
     var anchor = "above"          // ARAnchor raw value
@@ -64,35 +64,40 @@ struct TitleDeskColumn: Codable, Equatable {
     var column: String
 }
 
-/// A group's data link: a Data Source (by name) and which column fills which field.
+/// A section's data link: a Data Source (by name) and which column fills which field.
 struct TitleDeskData: Codable, Equatable {
     var source: String
     var columns: [TitleDeskColumn] = []
 }
 
-/// A kind of title (names, standings…) and the overlay channel (1…8) its cards go on.
+/// One title input on the desk: its pages and the overlay channel (1…8) they go on.
 struct TitleDeskGroup: Codable, Equatable, Identifiable {
     var id = UUID()
-    var name: String
+    var title: UUID
+    var titleName = ""
     var overlay: Int = 1
     var cards: [TitleDeskCard] = []
     var data: TitleDeskData?
-    /// On/off buttons (a scoreboard, a logo bug): each card switches itself in and out, NEXT is not used.
+    /// On/off button (a scoreboard, a logo bug): each card switches itself in and out, NEXT is not used.
     var toggle = false
+    /// Experimental: AR follow for this title input.
+    var ar: TitleDeskAR?
 
-    init(name: String, overlay: Int = 1, cards: [TitleDeskCard] = []) {
-        self.name = name; self.overlay = overlay; self.cards = cards
+    init(title: UUID, titleName: String = "", overlay: Int = 1, cards: [TitleDeskCard] = []) {
+        self.title = title; self.titleName = titleName; self.overlay = overlay; self.cards = cards
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
-        name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        title = (try? c.decode(UUID.self, forKey: .title)) ?? UUID()
+        titleName = (try? c.decode(String.self, forKey: .titleName)) ?? ""
         let o = (try? c.decode(Int.self, forKey: .overlay)) ?? 1
         overlay = (1...8).contains(o) ? o : 1
         cards = (try? c.decode([TitleDeskCard].self, forKey: .cards)) ?? []
         data = try? c.decode(TitleDeskData.self, forKey: .data)
         toggle = (try? c.decode(Bool.self, forKey: .toggle)) ?? false
+        ar = try? c.decode(TitleDeskAR.self, forKey: .ar)
     }
 
     func card(after id: UUID) -> UUID? {
@@ -124,6 +129,13 @@ struct TitleDeskChannel: Equatable {
     var on: Bool
 }
 
+/// A title input of the project, as the desk needs it.
+struct TitleDeskTitle: Equatable {
+    var id: UUID
+    var name: String
+    var texts: [String: String]
+}
+
 enum TitleDeskPlan {
     enum Take: Equatable {
         case nothing      // already on air as it is
@@ -149,19 +161,54 @@ enum TitleDeskPlan {
         return out
     }
 
-    /// After an import: cards whose title id isn't in this project are linked to the title with the same name.
-    static func relinked(_ desk: TitleDeskDoc, inputs: [(id: UUID, name: String)]) -> TitleDeskDoc {
-        var d = desk
-        let ids = Set(inputs.map(\.id))
-        for g in d.groups.indices {
-            for c in d.groups[g].cards.indices where !ids.contains(d.groups[g].cards[c].title) {
-                if let m = inputs.first(where: { $0.name == d.groups[g].cards[c].titleName }) { d.groups[g].cards[c].title = m.id }
+    /// The first overlay (1…8) that no other section uses and that has nothing assigned in the engine
+    /// (`busy`); else the first no section uses; else 1.
+    static func freeOverlay(used: Set<Int>, busy: Set<Int>, count: Int = 8) -> Int {
+        (1...count).first { !used.contains($0) && !busy.contains($0) } ?? (1...count).first { !used.contains($0) } ?? 1
+    }
+
+    /// The desk in step with the project's title inputs: one section per title input, in input order. A section
+    /// is found by id, else (an imported desk) by name. A new section gets the first free overlay and one card with
+    /// the title's text now. Sections of titles that are gone are dropped. AR cameras that are gone follow Program.
+    static func synced(_ desk: TitleDeskDoc, titles: [TitleDeskTitle], inputs: Set<UUID>, busy: Set<Int>) -> TitleDeskDoc {
+        var left = desk.groups
+        var out: [TitleDeskGroup] = []
+        let here = Set(titles.map(\.id))
+        for t in titles {
+            var g: TitleDeskGroup
+            // by id; else (an imported desk) a section whose title isn't in this project, by the title's name
+            let byName = left.firstIndex { !here.contains($0.title) && !$0.titleName.isEmpty && $0.titleName == t.name }
+            if let k = left.firstIndex(where: { $0.title == t.id }) ?? byName {
+                g = left.remove(at: k)
+            } else {
+                let used = Set((out + left).map(\.overlay))
+                g = TitleDeskGroup(title: t.id, titleName: t.name, overlay: freeOverlay(used: used, busy: busy))
+                var c = TitleDeskCard(name: t.name, title: t.id, values: t.texts)
+                c.titleName = t.name
+                g.cards = [c]
             }
-            for c in d.groups[g].cards.indices {   // a camera from another project: follow whatever is on Program
-                if let cam = d.groups[g].cards[c].ar?.camera, !ids.contains(cam) { d.groups[g].cards[c].ar?.camera = nil }
-            }
+            g.title = t.id
+            g.titleName = t.name
+            for c in g.cards.indices { g.cards[c].title = t.id; g.cards[c].titleName = t.name }
+            if let cam = g.ar?.camera, !inputs.contains(cam) { g.ar?.camera = nil }
+            out.append(g)
         }
-        return d
+        return TitleDeskDoc(groups: out)
+    }
+
+    /// Page numbers: 1, 2, 3… across the desk in section order (what the operator types to jump to a card).
+    static func numbers(_ desk: TitleDeskDoc) -> [UUID: Int] {
+        var n = 0, out: [UUID: Int] = [:]
+        for g in desk.groups { for c in g.cards { n += 1; out[c.id] = n } }
+        return out
+    }
+
+    /// The card with page number `n` (1-based), or nil.
+    static func card(number n: Int, in desk: TitleDeskDoc) -> UUID? {
+        guard n > 0 else { return nil }
+        var k = 0
+        for g in desk.groups { for c in g.cards { k += 1; if k == n { return c.id } } }
+        return nil
     }
 
     /// A name no input has yet: "Lower Third", "Lower Third 2", …
@@ -213,19 +260,20 @@ enum TitleDeskPlan {
         }
     }
 
-    /// Who an AR card follows: the operator's pick found again (it moves), else the biggest person, else the
-    /// biggest other subject. Nil: nothing found, no TAKE.
-    static func arTarget(picked: CGRect?, people: [CGRect], other: [CGRect]) -> CGRect? {
-        if let p = picked, let again = ARPick.again(p, in: people + other) { return again }
+    /// Who an AR page follows: the operator's pick found again (`again`: it moves), else the biggest person, else
+    /// the biggest other subject. Nil: nothing found, no TAKE.
+    static func arTarget(picked: CGRect?, people: [CGRect], other: [CGRect],
+                         again: (CGRect, [CGRect]) -> CGRect?) -> CGRect? {
+        if let p = picked, let a = again(p, people + other) { return a }
         let area = { (a: CGRect, b: CGRect) in a.width * a.height < b.width * b.height }
         return people.max(by: area) ?? other.max(by: area)
     }
 
-    /// Does the cut from `from` to `to` take this on-air card out? AR cards go when Program leaves the camera they
+    /// Does the cut from `from` to `to` take this on-air card out? AR pages go when Program leaves the camera they
     /// follow (they may be taken while that camera is still on Preview); other cards go on any cut.
-    static func outOnCut(_ card: TitleDeskCard, followed: UUID?, from: UUID?, to: UUID?) -> Bool {
+    static func outOnCut(_ card: TitleDeskCard, ar: Bool, followed: UUID?, from: UUID?, to: UUID?) -> Bool {
         guard card.outOnCut, from != to else { return false }
-        if card.ar != nil, let cam = followed { return from == cam }
+        if ar, let cam = followed { return from == cam }
         return true
     }
 }

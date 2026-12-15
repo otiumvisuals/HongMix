@@ -1,4 +1,4 @@
-<sub>HongMix 2.9.1 Manual · [Contents](README.md)</sub>
+<sub>HongMix 3.0.0 Manual · [Contents](README.md)</sub>
 
 # 6. Input settings
 
@@ -70,7 +70,7 @@ Runs functions automatically when an input enters or leaves Program, enters or l
 3. Move the camera to the position you want, type a name and click **+ Save current position** to make a preset. Right-click a preset = **Save current position again** / Delete. For Sony cameras, turn on **Presets start at 0 (Sony)**.
 4. **Move to preset when put in Preview**: when you put the input in Preview, the camera pre-moves to the chosen preset. **A camera that is in Program does not move.**
 
-**PTZ Control window** (**PTZ** on the bottom bar)
+**PTZ Control window** (**⋯ Tools › PTZ** on the bottom bar)
 - **1–9** select a camera, **W A S D** pan/tilt (Shift = faster), **Q / E** zoom, **Z / X** focus, **F** autofocus, **U I O · J K L · M , .** = presets 1–9, **Home**.
 - **Follow Preview**: automatically selects the camera you put in Preview.
 - **Speed**, **Smooth start / stop**.
@@ -91,6 +91,64 @@ Runs functions automatically when an input enters or leaves Program, enters or l
 > [!WARNING]
 > Tracking is computed on the Mac with Vision. Always test it with the real camera and lighting before the show.
 
+
+## Camera Control (CCU) (3.0.0)
+
+<img src="../../screenshots/3.0.0/04-ccu-panel-en.png" width="640" alt="Camera Control — one-camera RCP panel">
+
+<p align="center"><img src="../../screenshots/3.0.0/d-ccu-controls-en.png" width="420" alt="CCU controls"> <img src="../../screenshots/3.0.0/d-ccu-scopes-en.png" width="420" alt="CCU scopes"></p>
+
+The **Camera Control** window adjusts the camera's own picture (exposure and white balance) for all your cameras from one wall, like a broadcast CCU / RCP.
+
+**How it differs from PTZ**: the **PTZ** window *moves* cameras (pan, tilt, zoom, presets, person tracking). **Camera Control** changes *how the picture looks*: iris, gain, shutter, white balance in the camera, plus **HongMix Correction** (HongMix's own color correction of that input). PTZ cameras also get a joystick, zoom and presets in the panel, so you rarely need both windows.
+
+**Step by step**
+1. Open it: **⋯ Tools › Camera Control (CCU)** on the bottom bar, or **Tools › Camera Control** in the menu bar.
+2. The wall shows Camera, NDI, DeckLink and stream inputs, and inputs with PTZ, with tally borders (red on Program, green on Preview). Click a tile or press **1–9** to select a camera; its panel opens on the right (or at the bottom).
+3. In the panel, pick the **Camera type** (protocol). **VISCA** cameras work now: set the camera's IP and VISCA in the input's **⚙ › PTZ** first. Other types (Blackmagic, Panasonic AW, LUMIX, Canon, Z CAM) are saved now and connect in a later version.
+4. **Camera Control** tab: **Exposure** (Auto / Manual / Iris Pri. / Shutter Pri.), iris fader, gain and shutter; **White Balance** mode, **One Push** (fill the picture with white paper, then press), R / B gain. **HongMix Correction** tab: lift / gamma / gain per R G B, the same as the input's **⚙ › Colour**.
+5. Keys while the window is in front: **1–9** select, **← →** previous / next, **Space** Big (selected camera only), **C** Compare (selected and previous side by side), **Esc** back to the wall. Drag a tile onto another to swap places.
+
+**Options and defaults**
+- 4 tiles by default; the tile menu picks which camera each tile shows.
+- Panel on the right or at the bottom.
+- The scroll wheel never changes a value (scrolling the panel must not change exposure on air).
+- Hidden or minimized, the window stops its live tiles and camera polling.
+
+**Common mistakes**
+- *"No camera inputs."* Add a camera first (**Add Input › Camera**, NDI or DeckLink).
+- *Values are grey / "No camera control".* The camera type is not set, or the camera is not VISCA yet. NDI-only cameras show "PTZ · NDI (no exposure / white balance control)".
+- *Changes appear on air.* The panel says **ON AIR** when the selected camera is on Program: every change shows at once. Adjust on Preview when you can.
+- *Sony control is missing.* Sony Alpha / Cinema Line control needs Sony's Camera Remote SDK at build time; release builds don't include it.
+
+> [!WARNING]
+> **Experimental (camera types other than VISCA, Sony control) — not yet checked on real equipment. Please tell us how it works with a GitHub issue.**
+
+## AR follow (3.0.0)
+
+<p align="center"><img src="../../screenshots/3.0.0/ar-follow-demo.gif" width="560" alt="AR follow demo"><br><sub>Video: Artem Podrez / Pexels</sub></p>
+
+A graphic (for example a name title) sticks above or below a person, horse or car in one camera and follows it.
+
+**Step by step**
+1. Right-click the camera's tile › **AR: follow with a graphic…**.
+2. Choose the **Graphic**: an input with a transparent background (a Title works well).
+3. Click a yellow box (person, horse, car), or drag a box around what to follow. **Follow the biggest** picks the biggest person.
+4. Put the graphic on air with its overlay button as usual. It shows only while this camera is on Program and fades with a mix.
+5. **Stop** ends the follow.
+
+**Options and defaults**
+- Tracking runs **only while the camera is on Preview or Program** (status **Waiting** otherwise: no load). On Preview it locks on before the cut, so the graphic is already in place.
+- Tracking looks at a small copy of the picture (≤ 640 px); the picture on air is never changed.
+
+**Common mistakes**
+- *Graphic doesn't show.* The camera isn't on Program, or the overlay is off, or the object is lost ("Lost, looking again..."). The graphic comes back when it is found.
+- *Graphic has a black box around it.* The graphic input has no transparency; use a Title or a PNG/ProRes 4444 with alpha.
+- *Status stays "Waiting".* Put the camera on Preview or Program.
+
+> [!WARNING]
+> **Experimental — not yet checked on real equipment. Please tell us how it works with a GitHub issue.**
+
 ---
 
 [← 5. Overlays 1–8](05-overlays.md) · [Contents](README.md) · [7. Audio mixer →](07-audio-mixer.md)
@@ -98,3 +156,24 @@ Runs functions automatically when an input enters or leaves Program, enters or l
 ## Camera color match (2.9.4)
 **Tools › Camera Color Match (⌥⌘C)**: choose the **reference camera** and the **cameras to match**, pick a method (color chart, same scene or skin tones) and **Measure**. The reference is on the left; on the right, drag the line to compare the target before / after (live). In the scopes below (RGB parade, vectorscope, waveform) the target's original is grey and the match is in color. It shows ΔE average and largest, a verdict and the table of values (temp/tint, gain, gamma, lift, saturation).
 **Apply** shows the change in Preview and this window first by default, then takes it on air over one second. **Original** or ⌘Z puts it back. Optionally save a .cube LUT.
+
+**Safe matching (2.9.5).** Cameras set up once are usually close already, so color match never pushes big changes on its own. Nothing is applied automatically: **Apply** always needs a click.
+- It analyses about one second (6 frames) and averages them. Clipped highlights and crushed blacks are left out of the fit.
+- Limits: lift ±0.05, gamma 0.8–1.25, temperature ±40 (every method).
+- **Already close — no change needed**: shown when the ΔE average before matching is under 3; Apply is not highlighted then.
+- When the fit is uncertain (verdict "check the scene/chart", a value at its limit, some of the warnings below) it matches **white balance (temp/tint) and gain only, at reduced strength** and says "Scenes differ: matched white balance and gain only". Lift, gamma and saturation stay as they are. The menu beside it, **Match again with a color chart or skin tones**, switches the method. Such a result asks once more before it is applied.
+- The vectorscope shows the skin-tone line in every method.
+
+**Checks before matching (2.9.5).** It looks first, as a broadcast engineer would, and shows each finding as a warning line ("Reference:" / "Target:" says which camera).
+- **Highlights are clipped (fix iris/exposure first)**: about 2 % or more of the picture is at the top. Clipped pixels are left out of the fit.
+- **Blacks are crushed (fix iris/exposure first)**: the same at the bottom.
+- **Large exposure gap — match iris/ND on the camera first**: the two pictures' median brightness differs by more than one stop. It matches color only and does not use gain to make up the brightness.
+- **Looks like log footage — apply a conversion LUT first**: very low contrast with no blacks or whites. It does not fit.
+- **Range mismatch (Legal/Full)**: one picture's blacks sit near 16 (16–235), the other's near 0 (0–255). Set the camera's or input's range first.
+- **Color cast: warm (orange) / cool (blue) / green / magenta (pink)**: judged from the near-grey parts of the picture.
+- **Mixed lighting**: the light on the left and right of the picture differs in color. It matches white balance and gain only.
+- **Flicker (shutter / light frequency)**: brightness swings during the one-second analysis. Set the shutter to the mains frequency (50/60 Hz).
+- **Framing or scene differs** (same-scene method): the two pictures show different framing or content, so a scene comparison is not reliable. It matches white balance and gain only.
+- **Chart not found / too small**, **The chart is at an angle** (chart method): show the chart large and square to the camera.
+- **No face found** (skin-tone method): with no face in either picture it does not fit.
+The analysis runs in the background of the color match window only; with the window closed it costs the render nothing.

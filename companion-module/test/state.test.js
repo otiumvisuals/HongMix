@@ -136,3 +136,49 @@ test('Video Cue player 2: its own variables, player 1 keeps the old names', () =
 	assert.equal(v.vc2_cue_2_name, 'Ad 2')
 	assert.equal(v.vc1_live_name, undefined, 'player 1 has no second set of names')
 })
+
+test('ME 2: feedbacks and variables follow /api/state, all off while ME 2 is off', () => {
+	const on = {
+		...S,
+		inputs: S.inputs.map((i) => ({ ...i, me2Tally: i.number === 2 ? 1 : i.number === 1 ? 2 : 0 })),
+		me2: { on: true, program: 2, preview: 1, follow: false, ftb: true, overlays: [{ channel: 1, input: 3, on: true }] },
+		master: { ftb: false, overlays: [] },
+	}
+	assert.equal(feedbackState(on, 'me2_on'), true)
+	assert.equal(feedbackState(on, 'me2_program', { input: '2' }), true)
+	assert.equal(feedbackState(on, 'me2_preview', { input: '1' }), true)
+	assert.equal(feedbackState(on, 'me2_program', { input: '3' }), false)
+	assert.equal(feedbackState(on, 'me2_ftb'), true)
+	assert.equal(feedbackState(on, 'master_ftb'), false)
+	const v = variableValues(on)
+	assert.equal(v.me2_on, 'true')
+	assert.equal(v.me2_program, 2)
+	assert.equal(v.me2_preview_name, 'Colour')
+	const off = { ...S, me2: { on: false } }
+	for (const id of ['me2_on', 'me2_ftb', 'master_ftb', 'me2_follow']) assert.equal(feedbackState(off, id), false)
+	assert.equal(feedbackState(off, 'me2_program', { input: '2' }), false)
+	assert.equal(variableValues(off).me2_program, 0)
+	assert.equal(variableValues(S).me2_on, 'false') // HongMix before 2.9.6: no "me2" at all
+})
+
+test('data sources: stale feedback, freeze feedback and variables', () => {
+	const D = {
+		...S,
+		dataSources: [
+			{ number: 1, name: 'Players', rows: 12, row: 3, stale: false, failed: false, ageSeconds: 2, freezeOnAir: true, keepLast: true },
+			{ number: 2, name: 'Scores', rows: 4, row: 1, stale: true, failed: true, ageSeconds: 95, freezeOnAir: false, keepLast: true },
+		],
+	}
+	assert.equal(feedbackState(D, 'data_stale', {}), true)
+	assert.equal(feedbackState(D, 'data_stale', { source: 'scores' }), true)
+	assert.equal(feedbackState(D, 'data_stale', { source: 'Players' }), false)
+	assert.equal(feedbackState(D, 'data_freeze', { source: 'Players' }), true)
+	assert.equal(feedbackState(D, 'data_freeze', { source: 'Scores' }), false)
+	assert.equal(feedbackState(S, 'data_stale', {}), false) // older HongMix: no dataSources
+	const v = variableValues(D)
+	assert.equal(v.data_stale, 'true')
+	assert.equal(v.data_stale_count, 1)
+	assert.equal(v.data_2_name, 'Scores')
+	assert.equal(variableValues(S).data_stale, 'false')
+	assert.notEqual(shapeKey(D), shapeKey(S))
+})

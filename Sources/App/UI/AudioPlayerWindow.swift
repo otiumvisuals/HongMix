@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import Combine
 
 /// Tools › Audio Player: the music player (design: docs/research/audio-player-design.md), laid out like the Video Cue
 /// window: what plays, the time and the keys on the left, the playlists (tabs) and their tracks on the right.
@@ -12,6 +13,7 @@ struct AudioPlayerWindow: View {
             VStack(alignment: .leading, spacing: 12) {
                 AudioPlayerNowPlaying(player: player, clock: player.clock, compact: false)
                 AudioPlayerKeys(player: player, compact: false)
+                AudioPlayerFaderHint()
                 Spacer(minLength: 0)
             }
             .padding(14)
@@ -46,6 +48,38 @@ struct AudioPlayerWindow: View {
     }
 }
 
+/// 2.9.6: the "Audio Player" mixer strip starts at −∞ (silent). Until it exists or while its fader is down, a short
+/// caption says where the sound goes and what to raise. Watches only the strip's volume, not the whole input.
+private struct AudioPlayerFaderHint: View {
+    @Environment(SwitcherEngine.self) private var engine
+
+    var body: some View {
+        if let input = engine.inputsForGrid.first(where: { $0.kind == .audioPlayer }) {
+            Silent(input: input)
+        } else {
+            caption(L("첫 곡을 재생하면 오디오 믹서에 'Audio Player' 채널이 생깁니다. 처음에는 −∞(무음)이니 그 페이더를 올리세요."))
+        }
+    }
+
+    private struct Silent: View {
+        let input: InputSource
+        @ViewState private var silent = false
+        var body: some View {
+            Group {
+                if silent { AudioPlayerFaderHint.caption(L("'Audio Player' 채널 페이더가 −∞(무음)입니다. 오디오 믹서에서 올리면 들립니다.")) }
+            }
+            .onReceive(input.$volume.map { $0 <= 0 }.removeDuplicates()) { silent = $0 }
+        }
+    }
+
+    fileprivate static func caption(_ text: String) -> some View {
+        Label(text, systemImage: "speaker.slash")
+            .font(.caption).foregroundColor(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+    private func caption(_ text: String) -> some View { Self.caption(text) }
+}
+
 /// Module dock version: tabs (with more than one playlist), what plays, the tracks, the keys.
 struct AudioPlayerModule: View {
     @ObservedObject private var player = AudioPlayerEngine.shared
@@ -65,6 +99,16 @@ struct AudioPlayerModule: View {
 
 /// Playlists as tabs, as in Video Cue: click = show (▶ plays from it; what plays keeps playing), + = new,
 /// right-click = rename / save / delete, folder = open a saved playlist.
+extension AudioPlaylist {
+    /// 2.9.6: the automatic name ("Playlist 1" / "재생목록 2") follows the UI language; a name the user typed stays.
+    var displayName: String {
+        for prefix in ["Playlist ", "재생목록 "] where name.hasPrefix(prefix) {
+            if let n = Int(name.dropFirst(prefix.count)) { return Lf("재생목록 %@", "\(n)") }
+        }
+        return name
+    }
+}
+
 struct AudioPlaylistTabs: View {
     @ObservedObject var player: AudioPlayerEngine
     let compact: Bool
@@ -99,7 +143,7 @@ struct AudioPlaylistTabs: View {
         return Button { player.showList(k) } label: {
             HStack(spacing: 4) {
                 if playing { Image(systemName: "speaker.wave.2.fill").font(.system(size: 9)) }
-                Text(player.doc.lists[k].name).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                Text(player.doc.lists[k].displayName).font(.system(size: 11, weight: .semibold)).lineLimit(1)
             }
             .padding(.horizontal, compact ? 8 : 10).frame(height: compact ? 22 : 24)
             .foregroundColor(shown ? .white : .secondary)
@@ -209,6 +253,7 @@ struct AudioTrackList: View {
             }
             .buttonStyle(.plain)
             .disabled(bad != nil)
+            .help(live ? L("재생 / 일시정지 (Space)") : L("지금 재생 (더블클릭·↩도 같음, 재생 중이면 크로스페이드)"))
             if let bad {
                 Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundColor(.orange).help(bad)
             }

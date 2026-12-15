@@ -75,7 +75,7 @@ enum WebRemote {
             inputs.append(d)
         }
         func uptime(_ kinds: [OutputKind]) -> Double? {
-            let up = e.outputs.filter { kinds.contains($0.config.kind) && $0.running && $0.state != Int32(MC_STATE_ERROR) }
+            let up = e.outputs.filter { kinds.contains($0.config.kind) && $0.running && $0.health != .failing }
                 .compactMap(\.uptime)
             return up.max()
         }
@@ -289,9 +289,6 @@ final class WebEvents {
     private var timer: DispatchSourceTimer?                  // queue
     private var computing = false, remoteAt: TimeInterval = 0
     private weak var engine: SwitcherEngine?
-
-    /// Open push connections right now (stats / tests).
-    var clientCount: Int { queue.sync { clients.count } }
 
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 

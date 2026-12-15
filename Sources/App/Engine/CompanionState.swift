@@ -5,6 +5,16 @@ import Foundation
 /// Numbers are 1-based like the vMix API; 0 = none.
 enum CompanionState {
     static func json(_ e: SwitcherEngine) -> String {
+        let d = dict(e)
+        // NaN / inf (a file whose length isn't known yet) would make JSONSerialization raise an exception that
+        // `try?` doesn't catch — and Companion polls 4× a second: check first
+        guard JSONSerialization.isValidJSONObject(d),
+              let data = try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys]) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// 2.9.5: the fields as a dictionary — /companion.json as before, and the base of /api/state (APIState).
+    static func dict(_ e: SwitcherEngine) -> [String: Any] {
         let now = Date()
         var d: [String: Any] = [:]
         d["version"] = AppInfo.version
@@ -30,6 +40,7 @@ enum CompanionState {
              "position": fin(i.position), "duration": fin(i.duration), "state": Int(i.state),
              "ptzTracking": PTZManager.shared.isTracking(i.id)]
         }
+        d["virtualPTZ"] = VirtualPTZEngine.shared.companionState(e)   // 3.0.0
         d["overlays"] = (0..<SwitcherEngine.overlayCount).map { c -> [String: Any] in
             ["channel": c + 1, "input": e.number(ofID: e.overlayIDs[c]), "on": e.overlayOn[c]]
         }
@@ -75,12 +86,21 @@ enum CompanionState {
         ] as [String: Any]
         d["captions"] = e.captions.running
         d["replayRecording"] = ReplayEngine.shared.recording
+        CCUEngine.shared.state(e, &d)       // 2.9.6: CCU panel values per CAM key
+        d["dataSources"] = e.dataSources.sources.enumerated().map { k, s -> [String: Any] in    // 3.0.0
+            var age = -1, stale = false, failed = false
+            switch s.freshness(now: now) {
+            case .fresh: age = s.lastSuccess.map { max(0, Int(now.timeIntervalSince($0))) } ?? -1
+            case .stale(let a): age = a; stale = true
+            case .failed(let a): age = a; stale = true; failed = true
+            }
+            return ["number": k + 1, "name": s.config.name, "rows": s.rows.count, "row": s.rows.isEmpty ? 0 : s.config.row + 1,
+                    "stale": stale, "failed": failed, "ageSeconds": age,
+                    "freezeOnAir": s.config.freezeOnAir, "keepLast": s.config.keepLast]
+        }
+        MixEffectsAPI.state(e, &d)          // 2.9.6: "me2" ({"on": false} while off) and "master"
         extra(e, &d)
-        // NaN / inf (a file whose length isn't known yet) would make JSONSerialization raise an exception that
-        // `try?` doesn't catch — and Companion polls 4× a second: check first
-        guard JSONSerialization.isValidJSONObject(d),
-              let data = try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys]) else { return "{}" }
-        return String(decoding: data, as: UTF8.self)
+        return d
     }
 
     /// Features that live on other branches add their fields here.
@@ -90,7 +110,7 @@ enum CompanionState {
     }
 
     /// "-1:05" in overtime, "12:30" otherwise.
-    private static func fin(_ v: Double, or z: Double = 0) -> Double { v.isFinite ? v : z }
+    static func fin(_ v: Double, or z: Double = 0) -> Double { v.isFinite ? v : z }
 
     static func timerText(_ seconds: Double) -> String {
         guard seconds.isFinite else { return "0:00" }

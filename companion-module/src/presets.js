@@ -1,4 +1,5 @@
 import { combineRgb } from '@companion-module/base'
+import { addCcuPresets } from './ccu-presets.js'
 
 const WHITE = combineRgb(255, 255, 255)
 const BLACK = combineRgb(0, 0, 0)
@@ -66,6 +67,49 @@ export function presetDefinitions(state) {
 		description: 'Track a person with a PTZ camera; yellow = tracking',
 		definitions: [
 			{ id: 'ptz_track_t', type: 'template', name: 'Track', presetId: 'ptz_track', templateVariableName: 'input', templateValues: perInput },
+		],
+	})
+
+	// Virtual PTZ (HongMix 3.0.0+): per input: take (red = on air), follow toggle (yellow), select (orange);
+	// for the selected one: pan / tilt / zoom, persons A–D, presets 1–4
+	const vptzList = state?.virtualPTZ ?? []
+	const byV = expr('$(local:vptz)')
+	const vName = '$(hongmix:input_$(local:vptz)_name)'
+	p.vptz_take = simple('Virtual PTZ: to Preview (red = on air)', `${vName}\n$(hongmix:vptz_$(local:vptz)_status)`, 'preview_input', { input: byV }, [
+		{ feedbackId: 'vptz_on_air', options: { input: byV }, style: { bgcolor: RED } },
+		{ feedbackId: 'preview', options: { input: byV }, style: { bgcolor: GREEN } },
+	], 'auto', [local('vptz', 1)])
+	p.vptz_follow = simple('Virtual PTZ: auto-follow toggle (yellow = on)', `FOLLOW\n${vName}`, 'vptz_follow', { input: byV, mode: 'OnOff' }, [
+		{ feedbackId: 'vptz_following', options: { input: byV }, style: { bgcolor: YELLOW, color: BLACK } },
+	], 'auto', [local('vptz', 1)])
+	p.vptz_select = simple('Virtual PTZ: select (orange = selected)', `SELECT\n${vName}`, 'vptz_select', { input: byV }, [
+		{ feedbackId: 'vptz_selected', options: { input: byV }, style: { bgcolor: ORANGE, color: BLACK } },
+	], 'auto', [local('vptz', 1)])
+	const VPTZ_KEYS = { left: '◀ PAN', right: 'PAN ▶', up: '▲ TILT', down: 'TILT ▼', in: 'ZOOM +', out: 'ZOOM −' }
+	for (const [dir, text] of Object.entries(VPTZ_KEYS)) {
+		p[`vptz_${dir}`] = simple(`Virtual PTZ (selected): ${text}`, text, 'vptz_move', { input: '', dir, step: 0.1 })
+	}
+	for (const f of ['A', 'B', 'C', 'D']) {
+		p[`vptz_face_${f}`] = simple(`Virtual PTZ (selected): follow person ${f}`, `FOLLOW\n${f}`, 'vptz_follow_face', { input: '', face: f }, [
+			{ feedbackId: 'vptz_face', options: { input: '', face: f }, style: { bgcolor: GREEN } },
+		])
+	}
+	for (let n = 1; n <= 4; n++) p[`vptz_preset${n}`] = simple(`Virtual PTZ (selected): preset ${n}`, `PRESET\n${n}`, 'vptz_preset', { input: '', mode: 'Recall', preset: n })
+	p.vptz_sel_name = simple('Virtual PTZ: selected (name, press = follow toggle)', 'VPTZ\n$(hongmix:vptz_selected_name)', 'vptz_follow', { input: '', mode: 'OnOff' }, [
+		{ feedbackId: 'vptz_following', options: { input: '' }, style: { bgcolor: YELLOW, color: BLACK } },
+	], 'auto')
+	const perVptz = vptzList.map((v) => ({ name: `${v.input}. ${v.name}`, value: v.input }))
+	S.push({
+		id: 'virtualptz',
+		name: 'Virtual PTZ',
+		description: 'Virtual PTZ inputs (HongMix 3.0.0+). Red = on air, yellow = auto-follow, orange = selected.',
+		definitions: [
+			{ id: 'vptz_take_t', type: 'template', name: 'To Preview', presetId: 'vptz_take', templateVariableName: 'vptz', templateValues: perVptz },
+			{ id: 'vptz_follow_t', type: 'template', name: 'Follow', presetId: 'vptz_follow', templateVariableName: 'vptz', templateValues: perVptz },
+			{ id: 'vptz_select_t', type: 'template', name: 'Select', presetId: 'vptz_select', templateVariableName: 'vptz', templateValues: perVptz },
+			{ id: 'vptz_selected_keys', type: 'simple', name: 'Selected Virtual PTZ',
+				presets: ['vptz_sel_name', 'vptz_left', 'vptz_right', 'vptz_up', 'vptz_down', 'vptz_in', 'vptz_out',
+					'vptz_face_A', 'vptz_face_B', 'vptz_face_C', 'vptz_face_D', 'vptz_preset1', 'vptz_preset2', 'vptz_preset3', 'vptz_preset4'] },
 		],
 	})
 
@@ -186,6 +230,68 @@ export function presetDefinitions(state) {
 	p.changes_apply = simple('Apply waiting changes', 'APPLY\n$(hongmix:held_changes)', 'changes_apply', {},
 		[{ feedbackId: 'changes_waiting', options: {}, style: { bgcolor: YELLOW, color: BLACK } }])
 	S.push({ id: 'changes', name: 'Changes (On take)', definitions: ['changes_mode', 'changes_apply'] })
+
+	// ME 2 (HongMix 2.9.6+): a 32-button page (4 rows of 8). Row 1–2: inputs 1–16 to ME 2 Preview
+	// (orange = ME 2 Program, green = ME 2 Preview); row 3: CUT, AUTO, overlays 1–4, FTB, follow;
+	// row 4: CUT both, AUTO both, Master FTB, ME 2 on/off and input names of ME 2 Program / Preview.
+	const me2Pvw = (n) => {
+		const id = `me2_pvw${n}`
+		p[id] = simple(`ME 2 Preview: input ${n}`, `ME2\n$(hongmix:input_${n}_name)`, 'me2_preview_input', { input: String(n) }, [
+			{ feedbackId: 'me2_program', options: { input: String(n) }, style: { bgcolor: ORANGE, color: BLACK } },
+			{ feedbackId: 'me2_preview', options: { input: String(n) }, style: { bgcolor: GREEN } },
+		], 'auto')
+		return id
+	}
+	const me2Inputs = Array.from({ length: 16 }, (_, k) => me2Pvw(k + 1))
+	p.me2_cut = simple('ME 2 Cut', 'ME2\nCUT', 'me2_cut', {}, [], '18')
+	p.me2_auto = simple('ME 2 Auto', 'ME2\nAUTO', 'me2_auto', {}, [], '18')
+	for (let ch = 1; ch <= 4; ch++) {
+		p[`me2_ovl${ch}`] = simple(`ME 2 overlay ${ch} (red = on)`, `ME2\nOVL ${ch}`, 'me2_overlay', { channel: String(ch), input: '' }, [
+			{ feedbackId: 'state_value', options: { path: `me2.overlays.${ch - 1}.on`, op: 'truthy', value: '' }, style: { bgcolor: RED } },
+		])
+	}
+	p.me2_ftb = simple('ME 2 FTB', 'ME2\nFTB', 'me2_ftb', {}, [{ feedbackId: 'me2_ftb', options: {}, style: { bgcolor: RED } }])
+	p.me2_follow = simple('ME 2 follows ME 1 (yellow)', 'ME2\nFOLLOW', 'me2_follow', { mode: 'ME2Follow' },
+		[{ feedbackId: 'me2_follow', options: {}, style: { bgcolor: YELLOW, color: BLACK } }])
+	p.me2_own = simple('ME 2 own switching', 'ME2\nOWN', 'me2_follow', { mode: 'ME2Own' })
+	p.cut_both = simple('Cut both', 'CUT\nBOTH', 'cut_both')
+	p.auto_both = simple('Auto both', 'AUTO\nBOTH', 'auto_both')
+	p.master_ftb = simple('Master FTB (both MEs)', 'MASTER\nFTB', 'master_ftb', {}, [{ feedbackId: 'master_ftb', options: {}, style: { bgcolor: RED } }])
+	p.me2_onoff = simple('ME 2 on / off (orange = on)', 'ME 2\nON/OFF', 'me2_onoff', { mode: 'ME2OnOff' },
+		[{ feedbackId: 'me2_on', options: {}, style: { bgcolor: ORANGE, color: BLACK } }])
+	p.me2_pgm_name = simple('ME 2 Program (name)', 'ME2 PGM\n$(hongmix:me2_program_name)', 'me2_cut', {},
+		[{ feedbackId: 'me2_on', options: {}, style: { bgcolor: ORANGE, color: BLACK } }], 'auto')
+	p.me2_pvw_name = simple('ME 2 Preview (name, press = cut)', 'ME2 PVW\n$(hongmix:me2_preview_name)', 'me2_cut', {},
+		[{ feedbackId: 'me2_on', options: {}, style: { bgcolor: GREEN } }], 'auto')
+	p.me2_ftb_state = simple('ME 2 FTB (state)', 'ME2 FTB', 'me2_ftb', {}, [{ feedbackId: 'me2_ftb', options: {}, style: { bgcolor: RED } }])
+	const me2Row3 = ['me2_cut', 'me2_auto', 'me2_ovl1', 'me2_ovl2', 'me2_ovl3', 'me2_ovl4', 'me2_ftb', 'me2_follow']
+	const me2Row4 = ['cut_both', 'auto_both', 'master_ftb', 'me2_own', 'me2_onoff', 'me2_pgm_name', 'me2_pvw_name', 'me2_ftb_state']
+	S.push({
+		id: 'me2',
+		name: 'ME 2',
+		description: 'ME 2 (Settings › ME 2 in HongMix). Orange = ME 2 Program, green = ME 2 Preview. 32 buttons.',
+		definitions: [
+			{ id: 'me2_inputs', type: 'simple', name: 'ME 2 Preview (inputs 1–16)', presets: me2Inputs },
+			{ id: 'me2_keys', type: 'simple', name: 'ME 2 keys', presets: me2Row3 },
+			{ id: 'me2_both', type: 'simple', name: 'Both MEs and Master', presets: me2Row4 },
+		],
+	})
+
+	addCcuPresets(state, p, S)
+	// Data sources (HongMix 3.0.0): rows, refresh, freeze; the source name is data source 1 (or edit the button)
+	const ds = '$(hongmix:data_1_name)'
+	p.data_prev = simple('Data: previous row', `DATA\n◀ ROW`, 'api_DataSourcePreviousRow', { value: ds }, [], '14')
+	p.data_next = simple('Data: next row', `DATA\nROW ▶`, 'api_DataSourceNextRow', { value: ds }, [], '14')
+	p.data_refresh = simple('Data: refresh now (amber = stale)', 'DATA\nREFRESH', 'api_DataSourceRefresh', { value: ds },
+		[{ feedbackId: 'data_stale', options: { source: '' }, style: { bgcolor: ORANGE, color: BLACK } }])
+	p.data_freeze = simple('Data: freeze while on air (red = on)', 'DATA\nFREEZE', 'api_DataSourceFreezeOnOff', { value: ds },
+		[{ feedbackId: 'data_freeze', options: { source: '' }, style: { bgcolor: RED } }])
+	S.push({
+		id: 'data',
+		name: 'Data',
+		description: 'Data source 1 (change the name in the action for another): step rows, refresh, freeze while on air. Amber = stale.',
+		definitions: [{ id: 'data_keys', type: 'simple', name: 'Data keys', presets: ['data_prev', 'data_next', 'data_refresh', 'data_freeze'] }],
+	})
 
 	return { structure: S, presets: p }
 }

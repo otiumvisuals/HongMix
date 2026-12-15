@@ -99,7 +99,7 @@ enum APIProcessor {
     /// Test hooks and diagnostics: they click, read or write anywhere, so only from this Mac.
     static let localOnly: Set<String> = ["browserevaljs", "testreplacefile", "dismisssheet", "snapshotallwindows",
                                          "snapshotview", "clickwindow", "dragwindow", "snapshotwindow",
-                                         "testscreenschanged", "showfocusapproval", "testhittest", "avsyncopen", "avsyncclose",
+                                         "testscreenschanged", "showfocusapproval", "avsyncopen", "avsyncclose",
                                          "testreframeoutput", "keywindow", "typewindow", "doubleclickwindow",
                                          "colormatchtest", "stingersettingstab"]
     /// Set while a call from another device runs (main thread): no local files, no test hooks.
@@ -408,7 +408,7 @@ enum APIProcessor {
             let v = value.split(separator: ",").compactMap { float($0) }
             guard v.count == 4 else { return "Value=X1,Y1,X2,Y2" }
             i.adjust.cropL = v[0]; i.adjust.cropT = v[1]; i.adjust.cropR = 1 - v[2]; i.adjust.cropB = 1 - v[3]
-        case "colourcorrectionreset":
+        case "colourcorrectionreset", "colorcorrectionreset":   // 2.9.5: US spelling alias (docs/api/CONSISTENCY.md)
             input?.adjust.resetColor()
         case "setccgainr", "setccgaing", "setccgainb", "setccgainrgb",
              "setccgammar", "setccgammag", "setccgammab", "setccgammargb",
@@ -450,6 +450,9 @@ enum APIProcessor {
             var c = i.currentConfig()
             c.ndiSource = list[idx]
             e.replaceInput(i, with: c)
+        case "ndireconnect":                  // HongMix: Input=NDI — fresh receiver now, skipping the retry wait
+            guard let n = input as? NDIInput else { return "NDI input required" }
+            guard n.reconnect() else { return "NDI receiver not open" }
 
         case "omtselectsourcebyname":         // HongMix: OMT input, Value=HOST (Source) or omt://host:port
             guard let i = input, i.kind == .omt, !value.isEmpty else { return "OMT input/Value required" }
@@ -729,7 +732,7 @@ enum APIProcessor {
             }
             guard e.outputs.contains(where: { $0.config.kind == .stream && filter($0) }) else { return "No SRT output configured" }
             e.setOutputs(kind: .stream, running: on, filter: filter)
-        case "streamingseturl", "streamingsetkey", "streamingsetusername", "streamingsetpassword":
+        case "streamingseturl", "streamingsetkey", "streamingsetusername", "streamingsetpassword", "streamingsetverifytls":
             return streamingSet(fn, value, e)
         case "startrecording":
             e.setOutputs(kind: .record, running: true)
@@ -897,8 +900,11 @@ enum APIProcessor {
         // ===== Data Sources (vMix: DataSourceSelectRow Value=Name,Table,Index · Next/PreviousRow Value=Name,Table)
         case "datasourceselectrow", "datasourcenextrow", "datasourcepreviousrow", "datasourceautonexton",
              "datasourceautonextoff", "datasourceautonextonoff", "datasourceloopon", "datasourceloopoff", "datasourcelooponoff",
-             "datasourcetransposeon", "datasourcetransposeoff":
+             "datasourcetransposeon", "datasourcetransposeoff",
+             "datasourcerefresh", "datasourcefreezeon", "datasourcefreezeoff", "datasourcefreezeonoff",
+             "datasourcekeeplaston", "datasourcekeeplastoff", "datasourcekeeplastonoff":
             let parts = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            if fn == "datasourcerefresh", parts.isEmpty { e.dataSources.refreshAll(); break }     // no name = every source
             guard let n = parts.first, let src = e.dataSources.source(named: n) else { return "Data source not found" }
             switch fn {
             case "datasourceselectrow":
@@ -911,6 +917,16 @@ enum APIProcessor {
             // HongMix: Loop (auto next back to the first row) and rows ↔ columns
             case "datasourceloopon": src.config.loop = true
             case "datasourceloopoff": src.config.loop = false
+            // 3.0.0: refresh now · freeze while on air · keep the last value when a refresh fails
+            case "datasourcerefresh": e.dataSources.refresh(src)
+            case "datasourcefreezeon": src.config.freezeOnAir = true
+            case "datasourcefreezeoff": src.config.freezeOnAir = false; e.dataSources.apply()
+            case "datasourcefreezeonoff":
+                src.config.freezeOnAir.toggle()
+                if !src.config.freezeOnAir { e.dataSources.apply() }
+            case "datasourcekeeplaston": src.config.keepLast = true; e.dataSources.apply()
+            case "datasourcekeeplastoff": src.config.keepLast = false; e.dataSources.apply()
+            case "datasourcekeeplastonoff": src.config.keepLast.toggle(); e.dataSources.apply()
             case "datasourcelooponoff": src.config.loop.toggle()
             case "datasourcetransposeon", "datasourcetransposeoff":
                 src.config.transpose = fn == "datasourcetransposeon"
@@ -1161,6 +1177,39 @@ enum APIProcessor {
             }
             e.dataSources.bindings.append(b)
             e.dataSources.apply()
+        case "titlebindfield":    // 3.0.0: Input=title SelectedName=field Value="Source[,Column]" [Format="{{country}} · {{chips}}"] [NumberFormat=true]
+                                  // links the field to a column and / or a template (the field kind decides what it drives); re-links an existing link
+            let parts = value.split(separator: ",", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard let t = title, let f = q["selectedname"], (1...2).contains(parts.count), !parts[0].isEmpty,
+                  let src = e.dataSources.source(named: parts[0]),
+                  let field = t.document.fields.first(where: { $0.id == f }) else {
+                return "Input, SelectedName=field, Value=Source[,Column], [Format], [NumberFormat]"
+            }
+            var col = 0
+            if parts.count == 2, !parts[1].isEmpty {
+                if let n = Int(parts[1]) { col = n } else if let i = src.headers.firstIndex(where: {
+                    $0.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(parts[1]) == .orderedSame }) { col = i }
+                else { return "Column not found" }
+            } else if q["format"] == nil && field.kind != .table { return "Value=Source,Column (or Format=template)" }
+            e.dataSources.setLink(input: t.id, field: f, kind: field.kind, source: src, column: col,
+                                  template: q["format"] ?? "", numberFormat: ["1", "true", "on", "yes"].contains((q["numberformat"] ?? "").lowercased()))
+        case "titleunbindfield":  // 3.0.0: Input=title SelectedName=field — back to direct input (the text stays)
+            guard let t = title, let f = q["selectedname"] else { return "Input, SelectedName=field" }
+            e.dataSources.unlink(input: t.id, field: f)
+        case "titleapplypendingrow":   // 3.0.0: Input=title — a frozen on-air title takes the row that waits (explicit, no confirm)
+            guard let t = title else { return needInput() }
+            guard e.dataSources.sources(of: t.id).contains(where: { e.dataSources.pendingRow($0, title: t.id) != nil }) else { return "No pending row" }
+            e.dataSources.applyPending(title: t.id)
+        case "titlesetrow", "titlenextrow", "titleprevrow":   // 3.0.0: Input=title [Value=row (1-based)]: every source the title reads moves
+            guard let t = title else { return needInput() }
+            guard !e.dataSources.sources(of: t.id).isEmpty else { return "Title has no data link" }
+            switch fn {
+            case "titlesetrow":
+                guard let r = Int(value), r >= 1 else { return "Value=row (1-based)" }
+                e.dataSources.selectTitleRow(t.id, row: r - 1)
+            case "titlenextrow": e.dataSources.stepTitle(t.id, by: 1)
+            default: e.dataSources.stepTitle(t.id, by: -1)
+            }
         // HongMix test extensions (window behaviour checks)
         case "mainwindowfullscreen":   // Value=on|off|toggle — macOS full screen of the switcher window
             guard let w = FullscreenOutput.switcherWindow else { return "No main window" }
@@ -1219,6 +1268,10 @@ enum APIProcessor {
                 return "Value=centre|leftThird|rightThird|full"
             }
             v.applyPreset(p)
+        case _ where fn.hasPrefix("ccu"):   // 2.9.6 CCU panel (CCUAPI.swift)
+            return CCUEngine.shared.api(fn, value: value, input: input, engine: e)
+        case _ where fn.hasPrefix("virtualptz"):   // 3.0.0 Virtual PTZ (VirtualPTZ.swift)
+            return VirtualPTZEngine.shared.api(fn, value: value, input: input, engine: e)
         case _ where fn.hasPrefix("ptz"):   // vMix PTZ… functions + HongMix PTZPresetRecall/Store (PTZ.swift)
             return PTZManager.shared.api(fn, value: value, input: input, engine: e)
         case "desktopcaptureaudio":    // HongMix extension: Input (Desktop Capture), Value=on|off (empty = toggle)
@@ -1316,11 +1369,9 @@ enum APIProcessor {
             }) else { return "Window not open" }
             w.performClose(nil)
         case "closewindow":  // HongMix extension: Value=window title (e.g. Replay, Scopes, Audio Mixer) or the OpenWindow id
-            let v = value.lowercased()   // (videocue, multilayouts, audiomixer …) — closes it like ⌘W
-            guard !v.isEmpty, let w = NSApp.windows.first(where: { w in
-                guard w.isVisible else { return false }
-                let id = w.identifier?.rawValue.lowercased() ?? ""
-                return w.title.lowercased() == v || id == v || id.hasPrefix(v + "-")
+            // (videocue, multilayouts, audiomixer …) — closes it like ⌘W
+            guard !value.isEmpty, let w = NSApp.windows.first(where: { w in
+                w.isVisible && Self.closeWindowMatches(title: w.title, id: w.identifier?.rawValue ?? "", value: value)
             }) else {
                 return "Window not open"
             }
@@ -1528,7 +1579,7 @@ enum APIProcessor {
 
         case "arfollow", "arfollowauto":
             // HongMix AR follow: Input = the graphic (e.g. a name title on an overlay); Value = camera[,x,y,w,h]
-            // (the object's box, 0…1 from the top left). ArFollowAuto: the biggest person / subject found.
+            // (the object's box, 0…1 from the top left). ArFollowAuto: the biggest person (Value=camera,Any: or subject).
             guard let g = input else { return needInput() }
             let p = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
             guard let cam = resolveInput(p.first, e), cam.id != g.id else { return "Value=camera[,x,y,w,h]" }
@@ -1540,12 +1591,18 @@ enum APIProcessor {
                 return ARFollowEngine.shared.follow(graphic: g, camera: cam, box: box) ? nil : "At most 8 AR follows"
             }
             guard cam.video.age < 0.5, let pb = cam.video.latest() else { return "No picture from the camera" }
-            DispatchQueue.global(qos: .userInitiated).async {   // Vision: off the main thread
-                let b = ARFinder.biggest(ARFinder.find(pb))
-                DispatchQueue.main.async { [weak g, weak cam] in
-                    guard let b, let g, let cam else { e.lastMessage = "ARFollowAuto: " + L("찾은 것이 없습니다"); return }
-                    ARFollowEngine.shared.follow(graphic: g, camera: cam, box: b)
+            let gid = g.id
+            ARFollowEngine.shared.autoSearch[gid] = "searching"     // 2.9.6: the result shows in /api/state
+            // 2.9.6 (247): people only (never a graphic or a lineup card); Value=camera,Any also takes other subjects
+            let any = p.dropFirst().first?.lowercased() == "any"
+            ARFinder.search(pb) { [weak g, weak cam] found in   // Vision on the finder's own queue, a small proxy
+                guard let b = ARFinder.biggest(found, orOther: any), let g, let cam else {
+                    ARFollowEngine.shared.autoSearch[gid] = "nothing"
+                    e.lastMessage = "ARFollowAuto: " + L("찾은 것이 없습니다"); return
                 }
+                let person = found.people.contains(b)
+                ARFollowEngine.shared.autoSearch[gid] = ARFollowEngine.shared.follow(graphic: g, camera: cam, box: b,
+                                                                                     target: person ? .person : .any) ? "found" : "nothing"
             }
 
         case "arfollowstop":   // Input = the graphic; none = every AR follow
@@ -1558,8 +1615,10 @@ enum APIProcessor {
             s.anchor = a
             if p.count > 1 { guard let gap = Double(p[1]), gap.isFinite else { return "Gap 0…0.3" }; s.gap = CGFloat(min(max(gap, 0), 0.3)) }
             ARFollowEngine.shared.set(s, for: g.id)
-        case "titledesktake":      // HongMix extension: TAKE the NEXT card (or Value = card name)
+
+        case "titledesktake":      // HongMix extension: TAKE the NEXT card (or Value = page number / card name)
             let d = TitleDeskEngine.shared
+            d.sync(e)
             if !value.isEmpty {
                 guard let c = d.card(named: value) else { return "Card not found" }
                 d.next = c
@@ -1570,21 +1629,26 @@ enum APIProcessor {
             TitleDeskEngine.shared.out(Int(value).flatMap { (1...SwitcherEngine.overlayCount).contains($0) ? $0 : nil }, e)
         case "titledeskallout":    // HongMix extension: every overlay the desk uses out
             TitleDeskEngine.shared.allOut(e)
-        case "titledesknext":      // HongMix extension: select the next card of the group
+        case "titledesknext":      // HongMix extension: the next card (on into the next title input)
+            TitleDeskEngine.shared.sync(e)
             TitleDeskEngine.shared.select(next: true)
         case "titledeskprevious":
+            TitleDeskEngine.shared.sync(e)
             TitleDeskEngine.shared.select(next: false)
         case "titledesknextrow":   // HongMix extension: the NEXT data card shows the next row (the next rider)
             TitleDeskEngine.shared.stepRow(1, e)
         case "titledeskpreviousrow":
             TitleDeskEngine.shared.stepRow(-1, e)
-        case "titledesktoggle":    // HongMix extension: Value = card name: in if it isn't on air, out if it is
+        case "titledeskupdate":    // HongMix extension: the NEXT card is on air and edited: its new text live, no out / in
+            return TitleDeskEngine.shared.update(e) ? nil : "The NEXT card is not on air"
+        case "titledesktoggle":    // HongMix extension: Value = page number / card name: in if it isn't on air, out if it is
+            TitleDeskEngine.shared.sync(e)
             guard let c = TitleDeskEngine.shared.card(named: value) else { return "Card not found" }
             TitleDeskEngine.shared.toggle(c, e)
-        case "titledeskselect":    // HongMix extension: Value = card name
+        case "titledeskselect":    // HongMix extension: Value = page number / card name
+            TitleDeskEngine.shared.sync(e)
             guard let c = TitleDeskEngine.shared.card(named: value) else { return "Card not found" }
             TitleDeskEngine.shared.next = c
-
         case "layertrim":
             // HongMix extension: Value = layer — "Trim Transparent Background" (crop the layer to the visible
             // pixels of its source; titles / PNGs with alpha)
@@ -1743,6 +1807,17 @@ enum APIProcessor {
         "yellow": "#FFD000", "orange": "#FF8000", "gray": "#808080", "grey": "#808080", "transparent": "#00000000",
     ]
 
+    /// CloseWindow: does a window (title, SwiftUI id) match the API value? Case and spaces don't matter, so a
+    /// window's old title still reaches it by its id: 2.9.4 renamed "Video Call" to "Remote Guests" and
+    /// Value=Video Call found nothing (HTTP 500 "Window not open"); "video call" → "videocall" is its id.
+    static func closeWindowMatches(title: String, id: String, value: String) -> Bool {
+        func compact(_ s: String) -> String { s.lowercased().filter { !$0.isWhitespace } }
+        let v = value.lowercased().trimmingCharacters(in: .whitespaces), c = compact(value)
+        guard !c.isEmpty else { return false }
+        let id = id.lowercased(), t = title.lowercased()
+        return t == v || compact(t) == c || id == c || id.hasPrefix(c + "-")
+    }
+
     static func colorValue(_ v: String) -> String {
         let s = v.trimmingCharacters(in: .whitespaces)
         if let named = namedColors[s.lowercased()] { return named }
@@ -1782,16 +1857,17 @@ enum APIProcessor {
             }
         case "streamingsetkey": o.config.streamKey = text
         case "streamingsetusername": o.config.rtmpUsername = text
+        case "streamingsetverifytls": o.config.verifyTLS = !["0", "false", "off", "no"].contains(text.lowercased())   // 3.0.0 (#124)
         default: o.config.rtmpPassword = text
         }
         return nil
     }
 
     /// AddInput Value="Type|Path", e.g. "Video|/Users/me/a.mp4", "Image|…", "Colour|#FF0000", "NDI|MACHINE (Src)",
-    /// "Stream|srt://…", "Title|LowerThird", "VideoCue", "MultiLayout"
+    /// "Stream|srt://…", "Title|LowerThird", "VideoCue", "MultiLayout", "Replay|A"
     private static func addInput(_ value: String, _ e: SwitcherEngine) -> String? {
         var parts = value.split(separator: "|", maxSplits: 1).map(String.init)
-        if parts.count == 1, ["videocue", "multilayout", "clock", "videocall", "guest", "testsignal"].contains(parts[0].lowercased()) { parts.append("") }    // no path needed
+        if parts.count == 1, ["videocue", "multilayout", "clock", "videocall", "guest", "testsignal", "audioplayer", "title", "gt", "xaml", "replay"].contains(parts[0].lowercased()) { parts.append("") }    // no path needed (2.9.6: Title| = Lower Third)
         guard parts.count == 2 else { return "Value=Type|Path" }
         let type = parts[0].lowercased(), arg = parts[1]
         // 2.9.3: from another device, local files only from media places, stream / web inputs only network addresses
@@ -1830,6 +1906,11 @@ enum APIProcessor {
             c.virtualSet.backgroundPath = arg
         case "videocue":                       // Value=VideoCue| (the cue list is in the Video Cue window / VideoCueAdd)
             c = InputConfig(kind: .videoCue, name: "Video Cue")
+        case "audioplayer":                    // Value=AudioPlayer| (tracks: Audio Player window / AudioPlayerAdd); one only
+            guard !e.inputs.contains(where: { $0.kind == .audioPlayer }) else { return "There is already an Audio Player input" }
+            c = InputConfig(kind: .audioPlayer, name: "Audio Player")
+            c.audioFollowsVideo = false
+            c.volume = 0                       // fader at −∞ until raised
         case "image", "photos":
             c = InputConfig(kind: .image, name: (arg as NSString).lastPathComponent)
             c.imagePath = arg
@@ -1859,6 +1940,10 @@ enum APIProcessor {
         case "audio", "audioinput":
             c = InputConfig(kind: .audio, name: arg.isEmpty ? "Audio" : arg)
             c.audioDeviceID = CameraInput.audioDevices().first { $0.localizedName == arg || $0.uniqueID == arg }?.uniqueID ?? ""
+        case "replay":                         // 2.9.6: Value=Replay|A or Replay|B (Instant Replay channel input; A when empty)
+            let ch = arg.uppercased() == "B" || arg == "2" ? 1 : 0
+            c = InputConfig(kind: .replay, name: ch == 0 ? "Replay A" : "Replay B")
+            c.replayChannel = ch
         case "title", "gt", "xaml":
             let t = TitleTemplate.allCases.first { $0.rawValue.caseInsensitiveCompare(arg) == .orderedSame } ?? .lowerThird
             c = InputConfig(kind: .title, name: t.label)
@@ -2044,7 +2129,7 @@ enum APIProcessor {
         x += "</transitions>"
         x += MixEffectsAPI.stateXML(e)
         // a recording that failed (disk full, no write access) is not reported as recording to Companion etc.
-        let recordingOK = e.outputs.contains { $0.config.kind == .record && $0.running && $0.state != Int32(MC_STATE_ERROR) }
+        let recordingOK = e.outputs.contains { $0.config.kind == .record && $0.running && $0.health != .failing }
         x += "<recording>\(tf(recordingOK))</recording>"
         x += "<external>\(tf(e.anyRunning(kind: .ndi) || e.anyRunning(kind: .decklink)))</external>"
         x += "<streaming>\(tf(e.anyRunning(kind: .stream)))</streaming>"
@@ -2109,7 +2194,14 @@ enum APIProcessor {
         }
         x += "<dataSources>"
         for d in e.dataSources.sources {
-            x += "<dataSource name=\"\(esc(d.config.name))\" rows=\"\(d.rows.count)\" row=\"\(d.config.row + 1)\" status=\"\(esc(d.status))\" />"
+            let fr = d.freshness()
+            var ageSec = -1, stale = false, failed = false
+            switch fr {
+            case .fresh: ageSec = d.lastSuccess.map { max(0, Int(Date().timeIntervalSince($0))) } ?? -1
+            case .stale(let a): ageSec = a; stale = true
+            case .failed(let a): ageSec = a; stale = true; failed = true
+            }
+            x += "<dataSource name=\"\(esc(d.config.name))\" rows=\"\(d.rows.count)\" row=\"\(d.config.row + 1)\" status=\"\(esc(d.status))\" stale=\"\(tf(stale))\" failed=\"\(tf(failed))\" ageSeconds=\"\(ageSec)\" freezeOnAir=\"\(tf(d.config.freezeOnAir))\" keepLast=\"\(tf(d.config.keepLast))\" />"
         }
         x += "</dataSources>"
         // HongMix diagnostics (ignored by vMix clients)
@@ -2126,6 +2218,16 @@ enum APIProcessor {
             // where a live source's sound arrives late: the longest gap between writes since the last read
             if x.hasSuffix(" />") { x.removeLast(3) }
             x += String(format: " audioWriteMaxGapMs=\"%.1f\"", i.audio.takeMaxWriteGapMs())
+            // 2.9.6: underflows judged ~1.5 s after they happen. Silent = the source sent no audio (stall, flap, loss);
+            // Starved = the sound came (late) but HongMix's ring ran dry: only this one is a HongMix problem.
+            let split = i.underflowSplit
+            x += String(format: " mixUnderflowsSourceSilent=\"%lld\" mixUnderflowsRingStarved=\"%lld\" audioJitterExtraMs=\"%d\"",
+                        split.silent, split.starved, split.jitterExtraMs)
+            // 2.9.6 (248): sound skipped / held back while audible (lip-sync re-align): heard, but not an underflow.
+            // videoAVDelayMs = how long this live input's picture waits for its sound (live lip sync).
+            let sk = i.audioSkipDiagnostics
+            x += String(format: " audioSkips=\"%lld\" audioSkipMaxMs=\"%.1f\" audioRealignWaits=\"%lld\" videoAVDelayMs=\"%.1f\"",
+                        sk.skips, sk.skipMaxMs, sk.waits, i.video.currentAVDelay * 1000)
             if let n = i as? NDIInput {
                 let d = n.receiveDiagnostics()
                 x += String(format: " ndiVideoCallbackMaxMs=\"%.1f\" ndiAudioGapMaxMs=\"%.1f\"", d.videoCallbackMs, d.audioGapMs)

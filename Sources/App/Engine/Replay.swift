@@ -34,8 +34,11 @@ struct ReplaySettings: Codable, Equatable {
     var preRoll: Double = 0               // seconds added before Mark In when playing events
     var toVideoCue = false                // every new clip (Mark Out) also goes to Video Cue › "Replays"
     var videoCuePlayer = 1                // … of this Video Cue player
-    var stingerSlot = 0                   // 0 = cut; 1–4 = "Replay → Program" runs that stinger
-    var stingerOnReturn = true            // … and the automatic return too
+    // 2.9.6 (#132, otiumvisuals): how "Replay → Program" goes in and comes back. Default: cut both ways (as before).
+    var inTransition: ReplayTake = .cut
+    var inDurationMs = 500
+    var outTransition: ReplayTake = .cut
+    var outDurationMs = 500
 
     static let maxCameras = 4
 
@@ -108,8 +111,42 @@ struct ReplaySettings: Codable, Equatable {
         preRoll = c.value(.preRoll, d.preRoll)
         toVideoCue = c.value(.toVideoCue, d.toVideoCue)
         videoCuePlayer = c.value(.videoCuePlayer, d.videoCuePlayer)
-        stingerSlot = c.value(.stingerSlot, d.stingerSlot)
-        stingerOnReturn = c.value(.stingerOnReturn, d.stingerOnReturn)
+        inTransition = c.value(.inTransition, d.inTransition)
+        inDurationMs = c.value(.inDurationMs, d.inDurationMs)
+        outTransition = c.value(.outTransition, d.outTransition)
+        outDurationMs = c.value(.outDurationMs, d.outDurationMs)
+    }
+}
+
+/// 2.9.6 (#132): the switch "Replay → Program" uses (in, and the automatic return).
+enum ReplayTake: String, Codable, CaseIterable, Identifiable {
+    case cut, mix, wipe, stinger1, stinger2, stinger3, stinger4
+    var id: String { rawValue }
+    var stingerSlot: Int? {
+        switch self {
+        case .stinger1: return 1
+        case .stinger2: return 2
+        case .stinger3: return 3
+        case .stinger4: return 4
+        default: return nil
+        }
+    }
+    var label: String {
+        switch self {
+        case .cut: return L("컷")
+        case .mix: return "Mix"
+        case .wipe: return "Wipe"
+        default: return "Stinger \(stingerSlot ?? 1)"
+        }
+    }
+    var hasDuration: Bool { self == .mix || self == .wipe }
+    var direct: SwitcherEngine.DirectTake {
+        switch self {
+        case .cut: return .cut
+        case .mix: return .transition(.fade)
+        case .wipe: return .transition(.wipe)
+        default: return .stinger(stingerSlot ?? 1)
+        }
     }
 }
 struct ReplayEvent: Identifiable, Equatable {
@@ -1340,18 +1377,20 @@ final class ReplayEngine: ObservableObject {
         pendingIn = at
     }
 
-    func markOut() {
+    @discardableResult
+    func markOut() -> String? {
         let out = markPoint()
         guard let i = pendingIn else { return markInOut(seconds: 5) }
-        addEvent(inFrame: min(i, out), outFrame: max(i, out))
         pendingIn = nil
+        return addEvent(inFrame: min(i, out), outFrame: max(i, out))
     }
 
     /// Event of the last N seconds (one button, like "-5 s / -10 s / -20 s").
-    func markInOut(seconds: Double) {
+    @discardableResult
+    func markInOut(seconds: Double) -> String? {
         let out = markPoint()
-        addEvent(inFrame: max(0, out - Int64(seconds * fps)), outFrame: out)
         pendingIn = nil
+        return addEvent(inFrame: max(0, out - Int64(seconds * fps)), outFrame: out)
     }
 
     private func markPoint() -> Int64 {
@@ -1360,8 +1399,15 @@ final class ReplayEngine: ObservableObject {
         return ch[c].live ? head : Int64(ch[c].pos)
     }
 
-    private func addEvent(inFrame: Int64, outFrame: Int64) {
-        guard outFrame > inFrame, outFrame >= 0 else { return }
+    /// 2.9.6: no clip without pictures (right after Start Recording the marks were before the first frame:
+    /// an empty event with TC 00:00:00:00). IN is moved to the first recorded frame.
+    @discardableResult
+    private func addEvent(inFrame rawIn: Int64, outFrame: Int64) -> String? {
+        lock.lock(); let st = store; lock.unlock()
+        let first = st.map { firstFrame($0) } ?? -1
+        guard first >= 0, outFrame > first else { return "No replay video recorded yet" }
+        let inFrame = max(rawIn, first)
+        guard outFrame > inFrame, outFrame >= 0 else { return "Clip too short" }
         lock.lock(); let cam = ch[selected.min() ?? 0].camera; lock.unlock()
         let n = (events.map { $0.number }.max() ?? 0) + 1
         let e = ReplayEvent(number: n, inFrame: inFrame, outFrame: outFrame, camera: cam)
@@ -1374,6 +1420,7 @@ final class ReplayEngine: ObservableObject {
                 self.sendToVideoCue([e])
             }
         }
+        return nil
     }
 
     /// Clips as files (16:9, the clip's angle, normal speed; the export folder and codec) at the end of the
@@ -1400,10 +1447,6 @@ final class ReplayEngine: ObservableObject {
         if let e = events.last { deleteEvent(e.id) }
     }
 
-    func renameEvent(_ id: UUID, _ name: String) {
-        if let i = events.firstIndex(where: { $0.id == id }) { events[i].name = name }
-    }
-
     func setEventCamera(_ id: UUID, _ cam: Int) {
         guard let i = events.firstIndex(where: { $0.id == id }), events[i].camera != cam else { return }
         events[i].camera = cam
@@ -1411,14 +1454,14 @@ final class ReplayEngine: ObservableObject {
         scheduleAI(events[i])
     }
 
-    func playEvent(_ e: ReplayEvent, channels: Set<Int>? = nil) {
+    func playEvent(_ e: ReplayEvent, channels: Set<Int>? = nil, paused: Bool = false) {
         let pre = Int64(settings.preRoll * fps)
         modify(channels) { s, _ in
             s.live = false
             s.camera = e.camera
             s.pos = Double(max(0, e.inFrame - pre))
             s.stopFrame = e.outFrame
-            s.playing = true
+            s.playing = !paused
             s.reverse = false
             s.shown = -1
             s.eventNumber = e.number
@@ -1437,25 +1480,35 @@ final class ReplayEngine: ObservableObject {
             return L("Replay A 입력이 없습니다 — 입력 추가 › Instant Replay")
         }
         if e.programID != a.id { returnToID = e.programID }
-        playEvent(ev, channels: [0])
-        if e.programID != a.id { take(a.id, e, stinger: true) }
+        // 2.9.6 (#132): with a Mix / Wipe / Stinger the event waits, cued and paused on its first frame, until it
+        // goes out (the transition starts / the stinger's cut point), so viewers see it from the start.
+        let cue = e.programID != a.id && settings.inTransition != .cut
+        playEvent(ev, channels: [0], paused: cue)
+        if e.programID != a.id {
+            let gen = cue ? channelGen(0) : nil
+            e.takeDirect(a.id, settings.inTransition.direct, durationMs: settings.inDurationMs,
+                         onAir: gen.map { g in { [weak self] in self?.startCued(channel: 0, gen: g) } })
+        }
         return nil
     }
 
-    /// Cut, or the stinger chosen in Replay settings (falls back to a cut when it has no media or a transition runs).
-    private func take(_ id: UUID, _ e: SwitcherEngine, stinger: Bool) {
-        let slot = stinger ? settings.stingerSlot : 0
-        guard e.stingers.indices.contains(slot - 1), e.stingers[slot - 1].inputID != nil,
-              e.stingerActive == nil, !e.transitioning else { e.cutDirect(id); return }
-        e.setPreview(id)
-        e.stinger(slot)
+    private func channelGen(_ c: Int) -> Int { lock.lock(); defer { lock.unlock() }; return ch[c].gen }
+
+    /// Any thread (the render thread at a stinger's cut point): start the cued event, unless the operator
+    /// touched the channel since it was cued.
+    private func startCued(channel c: Int, gen: Int) {
+        lock.lock()
+        let ok = ch[c].gen == gen && !ch[c].live && !ch[c].playing
+        if ok { ch[c].playing = true; ch[c].gen += 1 }
+        lock.unlock()
+        if ok { DispatchQueue.main.async { [weak self] in self?.publishUI() } }
     }
 
     private func eventFinished(channels: [Int]) {
         guard channels.contains(0), settings.autoReturn, let back = returnToID, let e = engine,
               let a = e.inputs.first(where: { ($0 as? ReplayInput)?.channel == 0 }), e.programID == a.id else { return }
         returnToID = nil
-        if e.input(withID: back) != nil { take(back, e, stinger: settings.stingerOnReturn) }
+        if e.input(withID: back) != nil { e.takeDirect(back, settings.outTransition.direct, durationMs: settings.outDurationMs) }
     }
 
     // MARK: Timecode
@@ -1553,8 +1606,8 @@ final class ReplayEngine: ObservableObject {
         case "replaystoprecording": stopRecording()
         case "replaystartstoprecording": if recording { stopRecording() } else { return startRecording() }
         case "replaymarkin", "replaymarkinlive": markIn()
-        case "replaymarkout": markOut()
-        case "replaymarkinout", "replaymarkinoutlive": markInOut(seconds: v ?? 5)
+        case "replaymarkout": return markOut()
+        case "replaymarkinout", "replaymarkinoutlive": return markInOut(seconds: v ?? 5)
         case "replayplay": play()
         case "replaypause": pause()
         case "replayplaypause": playPause()

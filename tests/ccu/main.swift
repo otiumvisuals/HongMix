@@ -57,24 +57,19 @@ do {
     check(CCUVISCA.needsMode(.blueGain, s) == nil, "manual WB: no change")
 }
 
-// MARK: the camera wall
+// MARK: 2.9.6 CAM keys (which input each key controls)
 do {
     let a = UUID(), b = UUID(), c = UUID(), d = UUID()
-    var w = CCUWall(slots: [])
-    w.fill(count: 4, cameras: [a, b, c, d])
-    check(w.slots == [a, b, c, d], "an empty wall fills in camera order")
-    w.swap(1, 3)
-    check(w.slots == [a, d, c, b], "two slots swap: CAM 2 and CAM 4 side by side")
-    w.set(0, to: c)
-    check(w.slots == [c, d, a, b], "putting a camera that's shown elsewhere swaps it there (never twice on the wall)")
-    w.fill(count: 2, cameras: [a, b, c, d])
-    check(w.slots == [c, d], "fewer tiles keeps the first ones")
-    w.fill(count: 4, cameras: [a, b, c, d])
-    check(w.slots == [c, d, a, b], "more tiles adds the cameras not shown yet")
-    w.fill(count: 4, cameras: [a, c, d])
-    check(!w.slots.contains(b) && w.slots.count == 3, "a removed camera leaves the wall")
-    let back = try! JSONDecoder().decode(CCUWall.self, from: try! JSONEncoder().encode(w))
-    check(back == w, "the wall saves and loads")
+    var o = CCUCameraOrder()
+    let all: Set<UUID> = [a, b, c, d]
+    check(o.keys(cameras: [a, b, c], existing: all) == [a, b, c], "no assignment: camera inputs in input order")
+    o.set(0, to: d, current: [a, b, c])
+    check(o.keys(cameras: [a, b, c], existing: all) == [d, b, c, a], "key 1 = a non-camera input; the old key-1 camera moves on")
+    o.set(2, to: d, current: o.keys(cameras: [a, b, c], existing: all))
+    check(o.keys(cameras: [a, b, c], existing: all) == [c, b, d, a], "an input already on a key swaps (never on two keys)")
+    check(o.keys(cameras: [a, b, c], existing: [a, b, c]) == [c, b, a], "a removed input leaves its key")
+    let back = try! JSONDecoder().decode(CCUCameraOrder.self, from: try! JSONEncoder().encode(o))
+    check(back == o, "the key order saves and loads")
 }
 
 // MARK: the camera's make per input
@@ -101,5 +96,129 @@ do {
     check(SonyParam.step([], from: 1, up: true) == nil, "Sony step with no list")
 }
 
-print("\n\(passes) passed, \(failures) failed")
+// MARK: 2.9.6 review: a mock VISCA camera (no network) answers what the CCU sends
+do {
+    /// Keeps the values a direct command sets and answers inquiries like a camera: "90 50 00 00 0p 0q FF",
+    /// syntax error "90 60 02 FF" for what it doesn't know.
+    final class MockCamera {
+        var values: [UInt8: Int] = [:]
+        let knows: Set<UInt8>
+        init(knows: Set<UInt8>) { self.knows = knows }
+        func receive(_ m: [UInt8]) -> [UInt8] {
+            guard m.count >= 5, m.first! & 0xF0 == 0x80, m.last == 0xFF, m[2] == 0x04, knows.contains(m[3]) else {
+                return [0x90, 0x60, 0x02, 0xFF]
+            }
+            if m[1] == 0x01, m.count == 9 { values[m[3]] = Int(m[6]) << 4 | Int(m[7]); return [0x90, 0x51, 0xFF] }
+            if m[1] == 0x09 { let v = values[m[3]] ?? 0; return [0x90, 0x50, 0x00, 0x00, UInt8(v >> 4), UInt8(v & 0x0F), 0xFF] }
+            return [0x90, 0x60, 0x02, 0xFF]
+        }
+    }
+    let cam = MockCamera(knows: [0x4B, 0x4C, 0x4A, 0x43])   // no B gain
+    var s = CCUState()
+    for p in CCUParam.allCases {
+        _ = cam.receive(CCUVISCA.direct(p, p == .redGain ? 0x9C : 0x07, address: 1))
+        let r = cam.receive(CCUVISCA.inquiry(.value(p), address: 1))
+        if r[1] == 0x50 { check(s.apply(.value(p), data: Array(r[2..<(r.count - 1)])), "mock reply for \(p) read") }
+        else { check(CCUVISCA.meansNotSupported(errorCode: r[2]), "mock syntax error = not supported (\(p))") }
+    }
+    check(s.values[.iris] == 0x07 && s.values[.redGain] == 0x9C && !s.supports(.blueGain), "set → read back through the mock camera")
+    check(!CCUVISCA.meansNotSupported(errorCode: 0x03), "command buffer full is not 'not supported'")
+    check(CCUVISCA.direct(.gain, 5, address: 9)[0] == 0x87 && CCUVISCA.direct(.gain, 5, address: 0)[0] == 0x81, "address clamped to 1…7")
+    check(CCUVISCA.direct(.redGain, 300, address: 1)[6...7] == [0x0F, 0x0F] && CCUVISCA.direct(.iris, -4, address: 1)[6...7] == [0, 0],
+          "value clamped to one byte")
+    check(CCUVISCA.direct(.iris, 0x0C, address: 1).allSatisfy { $0 != 0xFF } == false &&
+          CCUVISCA.direct(.redGain, 0xFF, address: 1).dropLast().allSatisfy { $0 != 0xFF }, "no FF inside a message")
+    check(CCUScale.next(.iris, from: 0x14, up: false) == 0x11 && CCUScale.next(.iris, from: 0x14, up: true) == 0x11,
+          "iris from an unknown wide code goes to the widest, never to CLOSE")
+    check(CCUScale.next(.iris, from: 0x03, up: true) == 0x05 && CCUScale.next(.iris, from: 0x03, up: false) == 0x00, "iris between CLOSE and F14")
+}
+
+// MARK: 2.9.6 RCP: coalescing, quick keys, Sony ordering, scene files
+do {
+    var c = CCUCoalescer()
+    c.push(.iris, 5); c.push(.iris, 6); c.push(.iris, 7)
+    c.push(.exposure, 3)
+    check(c.pending.count == 2 && c.pending[0].kind == .exposure, "drag values coalesce; a mode goes first")
+    check(c.next(now: 0)?.kind == .exposure, "first change goes at once")
+    check(c.next(now: 0.03) == nil && abs((c.wait(now: 0.03) ?? 0) - 0.045) < 1e-9, "the next waits for the interval")
+    let n = c.next(now: 0.08)
+    check(n?.kind == .iris && n?.value == 7, "only the latest iris value is sent")
+    check(c.next(now: 1) == nil && c.wait(now: 1) == nil, "nothing left")
+    // at most one command per 75 ms: a 1 s drag of 200 moves sends ≤ 14
+    var d = CCUCoalescer(); var sent = 0
+    for t in 0..<200 { d.push(.iris, Int64(t)); if d.next(now: Double(t) * 0.005) != nil { sent += 1 } }
+    check(sent <= 14 && sent >= 12, "a fast drag is held to about 13 commands / s (\(sent))")
+
+    let gain = CCUScale.codes(.gain).map(Int64.init)
+    let q = RCPQuick.pick(gain, label: { CCUScale.label(.gain, Int($0)) }, prefer: ["0 dB", "+6 dB", "+12 dB", "+3 dB"])
+    check(q == [1, 4, 7], "quick keys: only labels the camera has, in order")
+    check(RCPQuick.sonyIrisOrder([280, 0xFFFE, 400, 1600, 0]) == [1600, 400, 280], "Sony iris closed → open, no-value codes dropped")
+    check(RCPQuick.sonyShutterOrder([0x0001_0064, 0, 0x0001_0032, 0x0002_0001]) == [0, 0x0002_0001, 0x0001_0032, 0x0001_0064],
+          "Sony shutter slow → fast, bulb first")
+    let iris = CCUScale.codes(.iris).map(Int64.init)
+    check(RCPQuick.position(iris.last!, in: iris) == 1 && RCPQuick.position(iris.first!, in: iris) == 0, "fader: widest at the top")
+    check(RCPQuick.value(at: 1.4, in: iris) == iris.last && RCPQuick.value(at: -1, in: iris) == iris.first, "fader clamps")
+    check(RCPQuick.position(99, in: iris) == nil, "a value outside the list has no fader position")
+
+    let cam = UUID()
+    var book = CCUSceneBook()
+    book.store(2, camera: cam, CCUScene(savedAt: Date(timeIntervalSince1970: 0),
+                                        values: ["iris": 0x0C, "exposure": 3, "wb": 5, "whiteR": 0x90, "nd": 1, "bogus": 9]))
+    book.store(7, camera: cam, CCUScene(savedAt: Date(), values: ["iris": 1]))
+    check(book.scene(7, camera: cam) == nil && book.scene(2, camera: cam) != nil, "scenes 1–6 only")
+    let order = book.scene(2, camera: cam)!.recallOrder.map(\.0)
+    check(order == [.exposure, .wb, .iris, .nd, .whiteR], "recall: modes first; unknown controls left out")
+    let back = try! JSONDecoder().decode(CCUSceneBook.self, from: try! JSONEncoder().encode(book))
+    check(back == book, "scene files save and load")
+}
+
+// MARK: 2.9.6 v7 layout: picture 2/3, panel 1/3 (never under its minimum)
+do {
+    let small = RCPLayout.plan(width: RCPLayout.minWindow.width)
+    check(small.panel >= RCPLayout.panelMin && abs(small.left + small.panel + RCPLayout.gap + 2 * RCPLayout.pad - RCPLayout.minWindow.width) < 0.5,
+          "min window: panel at least its minimum, columns fill the width")
+    let big = RCPLayout.plan(width: 1500)
+    check(abs(big.panel - (1500 - 2 * RCPLayout.pad - RCPLayout.gap) / 3) < 0.5, "1500 pt: panel is a third")
+    check(RCPLayout.plan(width: 3000).panel == RCPLayout.panelMax, "very wide: the panel stops growing")
+    // 5 displays (GAIN SHUTTER WB TINT ND) at ≥ 64 pt + gaps fit the panel's minimum inside its padding
+    check(5 * 64 + 4 * 6 + 24 <= RCPLayout.panelMin, "displays fit panelMin")
+}
+
+// MARK: 2.9.6 v7 protocols: the exact messages (sources in CCUProtocols.swift)
+do {
+    func http(_ w: [CCUWire]) -> [String] { w.compactMap { if case .http(let m, let p, let b) = $0 { return "\(m) \(p) \(b ?? "")" }; return nil } }
+    // Blackmagic Camera Control REST API
+    check(http(CCUNet.wires(.blackmagic, .iris, 28)) == ["PUT /control/api/v1/lens/iris {\"apertureStop\":2.8}"], "BMD iris")
+    check(http(CCUNet.wires(.blackmagic, .gain, 6)) == ["PUT /control/api/v1/video/gain {\"gain\":6}"], "BMD gain")
+    check(http(CCUNet.wires(.blackmagic, .shutter, 50)) == ["PUT /control/api/v1/video/shutter {\"shutterSpeed\":50}"], "BMD shutter")
+    check(http(CCUNet.wires(.blackmagic, .nd, 2)) == ["PUT /control/api/v1/video/ndFilter {\"stop\":2}"], "BMD ND")
+    check(http(CCUNet.wires(.blackmagic, .kelvin, 5600)) == ["PUT /control/api/v1/video/whiteBalance {\"whiteBalance\":5600}"], "BMD WB")
+    check(http(CCUNet.wires(.blackmagic, .whiteR, 12)) == ["PUT /control/api/v1/colorCorrection/gain {\"red\":1.12}"], "BMD white R = gain red")
+    check(http(CCUNet.wires(.blackmagic, .masterBlack, -5)) == ["PUT /control/api/v1/colorCorrection/lift {\"luma\":-0.05}"], "BMD master black = lift luma")
+    check(http(CCUNet.wires(.blackmagic, .saturation, 0)) == ["PUT /control/api/v1/colorCorrection/color {\"saturation\":1}"], "BMD sat")
+    check(http(CCUNet.wires(.blackmagic, .bars, 1)) == ["PUT /control/api/v1/camera/colorBars {\"enabled\":true}"], "BMD bars")
+    check(CCUNet.spec(.blackmagic, .knee) == nil && !CCUNet.has(.blackmagic, .abb) && CCUNet.has(.blackmagic, .awb), "BMD: no knee, no ABB")
+    check(CCUNet.bmdParse("/colorCorrection/lift", ["red": 0.1, "luma": -0.02])[.masterBlack] == -2, "BMD lift read back")
+    check(CCUNet.firstNumberList(["supportedGains": [-12, 0, 12]]) == [-12, 0, 12], "BMD supported list")
+    // Sony FR7 VISCA v1.10
+    func visca(_ w: [CCUWire]) -> [[UInt8]] { w.compactMap { if case .visca(let b) = $0 { return b }; return nil } }
+    check(visca(CCUNet.wires(.sonyVISCA, .masterBlack, 0)) == [[0x81, 0x01, 0x05, 0x48, 0x00, 0x03, 0x0D, 0x0E, 0xFF]], "FR7 master black 0 = 03DE")
+    check(visca(CCUNet.wires(.sonyVISCA, .blackR, 99)) == [[0x81, 0x01, 0x7E, 0x04, 0x43, 0x00, 0x07, 0x0B, 0x0C, 0xFF]], "FR7 R black +99 = 07BC")
+    check(visca(CCUNet.wires(.sonyVISCA, .tint, 0)) == [[0x81, 0x01, 0x05, 0x44, 0x02, 0x00, 0x00, 0x06, 0x03, 0xFF]], "FR7 tint 0 = 63")
+    check(visca(CCUNet.wires(.sonyVISCA, .bars, 1, address: 2)) == [[0x82, 0x01, 0x04, 0x7D, 0x02, 0xFF]], "FR7 colour bar on")
+    check(visca(CCUNet.wires(.sonyVISCA, .autoIris, 0)) == [[0x81, 0x01, 0x05, 0x34, 0x03, 0xFF]], "FR7 auto iris off")
+    // Panasonic AW
+    check(http(CCUNet.wires(.panasonicPTZ, .gain, 0)) == ["GET /cgi-bin/aw_cam?cmd=OGU:08&res=1 "], "AW gain 0 dB = 08h")
+    check(http(CCUNet.wires(.panasonicPTZ, .whiteR, 0)) == ["GET /cgi-bin/aw_cam?cmd=OSG:39:800&res=1 "], "AW R gain centre 800h")
+    check(http(CCUNet.action(.panasonicPTZ, .abb, address: 1)) == ["GET /cgi-bin/aw_cam?cmd=OAS&res=1 "], "AW ABB")
+    // ATEM CCmd: 8.0 lift, 4 × fixed16
+    let m = CCUATEM.ccmd(source: 1, category: 8, parameter: 0, type: 0x80, values: [0.5, 0, 0, -0.5])
+    check(Array(m[4..<8]) == Array("CCmd".utf8) && m[8] == 1 && m[9] == 8 && m[12] == 0x80 && m[17] == 4, "ATEM CCmd header")
+    check(Array(m[24..<26]) == [0x04, 0x00] && Array(m[30..<32]) == [0xFC, 0x00] && m.count % 4 == 0, "ATEM fixed16 5.11")
+    // API numbers
+    check(CCUNet.number("F2.8") == 2.8 && CCUNet.number("+6 dB") == 6 && CCUNet.number("1/50") == 50 && CCUNet.number("CLEAR") == nil, "label numbers")
+    check(CCUNet.nearest(2.7, in: CCUNet.irisValues, label: CCUNet.irisLabel) == 28, "API iris 2.7 → F2.8")
+}
+
+print("ccu: \(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

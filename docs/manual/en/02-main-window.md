@@ -1,4 +1,4 @@
-<sub>HongMix 2.9.1 Manual · [Contents](README.md)</sub>
+<sub>HongMix 3.0.0 Manual · [Contents](README.md)</sub>
 
 # 2. The main window
 
@@ -40,15 +40,10 @@ The main window has the same layout as vMix.
 | **DISPLAY** | Turn full-screen monitor output on/off. Gear = display settings |
 | **Replay** | Instant Replay window |
 | **Scopes** | Waveform, vectorscope and histogram window |
-| **PTZ** | PTZ camera control window |
-| **Talent Cue** | Presenter screen (stage timer and messages) window |
-| **Video Cue** | Cue-list playback window |
-| **MultiLayouts** | Window for 8-box layouts and scenes |
-| **Remote Guests** | VDO.Ninja guest window (only when the option is on) |
 | **MultiView** | MultiView editor |
-| Slider icon | Show/hide the Audio Mixer |
-| **⋯ Tools** | **Start MultiCorder**, **MultiCorder Settings…**, **All Outputs…**, **Overlay Settings…**, **Rundown / Cue Sheet**, **Scheduler…**, **Captions…**, **Pre-flight Check…**, **Status Board / Black Box…**, **Save Snapshot** |
-| Bar-graph icon (far right) | **Statistics & Monitoring** window (fps per input, late frames, 2-minute graph) |
+| Slider icon (right end) | Show/hide the Audio Mixer |
+| **⋯ Tools** (far right) | **Start MultiCorder**, **MultiCorder Settings…**, **All Outputs…**, the windows **PTZ**, **Camera Control (CCU)**, **Talent Cue**, **Video Cue**, **Title Desk**, **MultiLayouts** and **Remote Guests** (only when the option is on), **Overlay Settings…**, **Rundown / Cue Sheet**, **Scheduler…**, **Captions…**, **Pre-flight Check…**, **Status Board / Black Box…**, **Save Snapshot** |
+| Bar-graph icon (far left) | **Statistics & Monitoring** window (fps per input, late frames, 2-minute graph) |
 
 > [!NOTE]
 > In the default skin, **Black & White**, the output buttons read **REC / EXTERNAL / STREAM / DISPLAY**; in the older **Default** skin they read **Record / External / Stream / Display**. Choose a skin in **Settings › Appearance › Skin**.
@@ -60,6 +55,8 @@ The main window has the same layout as vMix.
 - **View › Modules**: add modules when the modules layout is on ([Appearance in Chapter 15](15-settings.md#appearance)).
 - **Window**: all the tool windows (Rundown, Data Sources, Audio Mixer, Replay, Scopes, PTZ Control, MultiView, Talent Cue, Remote Studio, Teleprompter, Scripts, Video Cue, MultiLayouts, plus Videohub, HyperDeck and Remote Guests when enabled), and **Zoom In** (⌘+) / **Zoom Out** (⌘−) / **Actual Size** (⌘0) for the interface.
 - **Tools**: appears next to Window only when **Settings › General › Extra features › Tools menu and ToolViewer** is on. It gathers the tool windows in one place, and **ToolViewer** (⇧⌘T) shows up to 4 tools on one screen (handy on a second monitor).
+
+<p align="center"><img src="../../screenshots/3.0.0/d-toolviewer-en.png" width="760" alt="ToolViewer"></p>
 
 > [!TIP]
 > **Use it when — interface zoom**
@@ -85,6 +82,21 @@ The main window has the same layout as vMix.
 - In the input header or tile right-click menu, turn on **Tile buttons on hover only** to show just the picture and name until the mouse is over a tile (off by default).
 - **Category**: color-code inputs with ⚙ › **Category**, then filter by the color tabs on the left of the tiles and search by name or number with the magnifier.
 - Since 2.9.1 only the tile that changed redraws (before, every tile redrew up to 10 times a second whenever any file played). Scrolling and dragging stay smooth with many inputs.
+
+
+## Bottom bar in 3.0.0
+
+The Audio Mixer toggle and the **⋯ Tools** menu sit together at the **right end** of the bottom bar, so the output buttons stay in one row on the left.
+
+**Step by step**
+1. Show or hide the mixer: click the slider icon at the right end (second from the right).
+2. Open a tool window: click **⋯ Tools** (far right) › **Camera Control (CCU)**, **Title Desk**, **PTZ**, **Talent Cue**, **Video Cue**, **MultiLayouts** … The **Audio Player** opens from the menu bar: **Tools › Audio Player**.
+
+**Options and defaults**: none; the position is fixed.
+
+**Common mistakes**
+- *"The mixer button is gone."* It moved to the right end, next to **⋯ Tools**.
+- *"Title Desk / Camera Control is not in ⋯ Tools."* Check you are on 3.0.0 (**Settings › About**). Both are also in the menu bar under **Tools**.
 
 ---
 

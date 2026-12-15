@@ -1,4 +1,4 @@
-<sub>HongMix 2.9.1 Manual · [Contents](README.md)</sub>
+<sub>HongMix 3.0.0 Manual · [Contents](README.md)</sub>
 
 # 8. Titles and MultiView
 
@@ -30,6 +30,10 @@ The **Add Input › Title › Scoreboard** template shows score, period and game
 ## Data Sources
 
 <img src="../../screenshots/2.9.0/datasources-en.png" width="640" alt="Data Sources">
+
+<img src="../../screenshots/3.0.0/06-data-link-popover-en.png" width="360" alt="Field link popover — link a title field to a data column">
+
+<img src="../../screenshots/3.0.0/07-data-title-desk-next-row-en.png" width="640" alt="Title Desk — a frozen on-air title with the next row waiting">
 
 In **Window › Data Sources**, read Excel, CSV, JSON, XML/RSS, text and Google Sheets and link them to title fields. When the data changes, the titles change with it.
 
@@ -64,6 +68,30 @@ Under **Title links (column → title field)**, pick the **Title** input, what t
 - **Row**: **Selected row** follows the row you step through; **Fixed row** always reads one row number.
 - With **Selected row**, the ± stepper reads a few rows below or above (for "next up" lists, or standings built from several fields).
 - When the sheet has real column names, a link follows its column by name even if columns move.
+
+### Link a title field to a column (3.0.0)
+
+Open the title (**double-click the title input**, or **Title Desk** › card › edit). The **data bar** under the preview shows the source the title reads, **Row n/N**, **◀ ▶** and **⟳**.
+
+1. **Add a source** in **Window › Data Sources**. Try the examples `docs/examples/players.csv` and `players.json` (JSON path `players`).
+2. **Click the 🔗 button** at the right of a field row, **or click a text box on the preview**. A popover opens:
+   - **Data source**: pick the source (or **Direct input** to unlink).
+   - **Column**: the column to show. The **Current value** box shows the real value of the current row and the preview changes at once.
+   - **Template**: mix several columns and text, for example `{{country}} · {{chips}}`. **Insert column** adds a `{{column name}}`.
+   - **Thousands separators**: `1234567` reads `1,234,567` (numbers only; other text stays).
+   - **Unlink** goes back to direct input; the text on screen stays.
+3. **Step through the rows** with **◀ ▶** (the title changes immediately), or with the API.
+
+Two safety options sit in the data bar (per source):
+
+- **Freeze while on air**: while a title that reads the source is on air its text does not change. The new row (or new data) is applied when the title goes off air. The bar shows **On air · frozen**, and **Next: row N · applied when it goes off air** with an **Apply now** button (asks first). API: `TitleApplyPendingRow`.
+- **Keep last value on error**: on (default) a failed refresh keeps showing the last good value. Off: the linked text goes blank.
+
+A light shows how fresh the data is: green **Fresh**, amber **Stale 1m** (no good read for 3 refresh intervals, at least 10 s), red **Error** (the last refresh failed).
+
+In the **Title Desk** every card with data shows `🔗 source · row n/N`, a lock when frozen and an amber warning with the age when stale. **◀ ▶** on a card move its row; **Refresh data** in the header reads every source again.
+
+API: `DataSourceRefresh` (Value=name; empty = all), `DataSourceFreezeOn` / `Off` / `OnOff`, `DataSourceKeepLastOn` / `Off` / `OnOff`, `TitleBindField` (Input, SelectedName=field, Value=name,column, Format=`{{country}} · {{chips}}`, NumberFormat=true), `TitleUnbindField`, `TitleSetRow` / `TitleNextRow` / `TitlePrevRow` (Input=title). The state lists each source with `stale`, `failed` and `ageSeconds`. Companion: actions for next / previous row, refresh and freeze toggle, a **stale** feedback and variables.
 
 ### Step through rows during the show
 
@@ -114,6 +142,79 @@ In the cell popup, **Scopes · audio** turns a cell into a measuring instrument.
 <img src="../../screenshots/2.9.0/scopes-window-en.png" width="640" alt="Scopes window">
 
 **Scopes** on the bottom bar: view the waveform, RGB parade, vectorscope and histogram in a separate window. Open more windows with **+** to watch each camera separately. On the main window's Preview/Program you can turn on **Safe Areas** (90% action safe / 80% title safe / center mark).
+
+
+## Title Desk (3.0.0)
+
+<p align="center"><img src="../../screenshots/3.0.0/d-title-desk-card-en.png" width="300" alt="Title Desk card"> <img src="../../screenshots/3.0.0/d-title-desk-take-bar-en.png" width="560" alt="TAKE / OUT / NEXT"></p>
+
+One window to run every title of the show: see all of them as thumbnails, fix the text, and put the next one on air with one key.
+
+**Step by step**
+1. Make title inputs first (**Add Input › Title**, or in the Title Desk **New Title from Library…**). Each title input gets its own section on the desk ("5 · Lower third"); a new section takes the first free overlay.
+2. Open it: **⋯ Tools › Title Desk** on the bottom bar, or **Tools › Title Desk** in the menu bar. It opens on the **Gallery**: every page as a thumbnail with its real text and page number. Red border = on Program, green = NEXT. Use **Search** (name, number, text), filters and the **Thumbnail size** slider.
+3. Click a card: it becomes NEXT and the **Desk** opens with **PREVIEW (next)** over the Program picture and the card's fields. **A click never puts a card on air.** Only the **TAKE** button, **F1**, **Space**, or the **On/Off** key of an on/off section does. Type the text; typed text stays in the card and goes on air only with **TAKE**.
+4. **TAKE** puts the NEXT card on air on its section's overlay. **OUT** takes that title out (press twice = cut at once). **All out**: **⇧Esc**. **NEXT ▶** moves to the next card.
+5. Fix a typo on air: the edit waits instead of going live. The TAKE button turns into **Apply Changes (TAKE)** with an orange border. **TAKE** sends it again with the new text; **UPDATE** (**⌘↩**) changes only the text, with no out and in.
+6. Jump to a page: type its number and press **↩**: that card becomes NEXT.
+7. Undo: deleting, adding, duplicating or editing cards, and Import, can be undone with **⌘Z**, **Edit › Undo**, or the **Undo** button at the top (enabled only when there is something to undo).
+- More pages: **Add page (with the current text)**. Data: **Link Data…** links the section to a Data Source (Window › Data Sources) and **Make a Card for Every Row**; arrows **← →** step rows.
+
+**Keys while the Title Desk is in front**: **F1** TAKE, **F2** OUT, **F3** NEXT (plus **Space** TAKE, **Esc** OUT, **↓ ↑** next/previous card, **← →** rows, number + **↩**, **⌘↩** UPDATE).
+
+**Options and defaults**
+- **F1 TAKE · F2 OUT · F3 NEXT**: on.
+- **Click card to take** (⋯ menu): off. When on, a **lock** appears at the top. It starts locked every time the window opens (🔒 **Click = select**, safe); unlock it (🔓 **Click = TAKE**, red) and a click on a card puts it on air at once.
+- Per card: hold timer (**until OUT** or a time after which it goes out by itself) and **Out on next cut**: off.
+- Per section: overlay, **On/Off Buttons (scoreboard, logo)**, **AR follow (experimental)**.
+- **Export… / Import…** saves the desk as a file. The desk is saved in the project only once you use it.
+- API: `TitleDeskTake`, `TitleDeskOut`, `TitleDeskAllOut`, `TitleDeskNext`, `TitleDeskPrevious`, `TitleDeskSelect`, `TitleDeskNextRow`, `TitleDeskPreviousRow`, `TitleDeskToggle`, `TitleDeskUpdate`.
+
+**Common mistakes**
+- *Empty desk ("No title inputs").* Add a title input first (step 1).
+- *Typed text doesn't go on air.* That's on purpose (no accidents). Press **Apply Changes (TAKE)**, or **UPDATE** (⌘↩).
+- *Clicking a card doesn't put it on air.* A click only selects. Press **TAKE** (F1, Space). To take by click, turn on **Click card to take** and unlock the lock.
+- *Deleted a card by mistake.* **⌘Z** or **Undo**.
+- *F1–F3 do nothing.* The Title Desk window must be in front, and the option must be on. On some keyboards press **fn** with F1–F3.
+- *Two titles replace each other.* They share an overlay. Pick another overlay in one section.
+- *"this card's data row is gone, not taken".* The Data Source changed; pick the row again.
+
+> [!WARNING]
+> **Experimental (AR follow in the Title Desk) — not yet checked on real equipment. Please tell us how it works with a GitHub issue.**
+
+
+## Import vMix GT titles (3.0.0, experimental)
+
+<img src="../../screenshots/3.0.0/08-gt-import-en.png" width="640" alt="vMix GT import report">
+
+Bring your own vMix GT title designs (`.gtzip`) into HongMix as a title template, so you don't have to rebuild a lower third by hand.
+
+**Step by step**
+1. Open the title gallery: **Add Input › Title**, or in the Title Desk **New Title from Library…**.
+2. Click **Import vMix GT… (experimental)** and pick a `.gtzip` file that you made yourself or are allowed to use. A bare `.gtxml` also works, without its images.
+3. The import report opens: the original preview next to the **HongMix result**, and three lists: **Imported as is**, **Approximated**, **Left out**, with an estimated match for the still picture.
+4. Give it a name and click **Import as my template**. It is saved in your templates and picked for the new title. **Cancel** throws it away.
+5. Text fields keep their vMix names (for example `Name.Text`), so `SetText`, Companion buttons and Data Sources work with the same names.
+
+**What comes over**
+- Kept: images, text (several lines, wrapping, alignment, line spacing, weight, uppercase), rectangles and ellipses, colors, gradients (several stops), outlines, opacity, rotation, layer order. The 1920×1080 layout maps to the title's size.
+- One in/out effect for the whole title.
+- Not yet: animations per element, ticker direction, masks. They are listed under **Left out**.
+
+**How it works**
+- HongMix has its own reader (no vMix or GT-Plus code): it opens the ZIP, reads `document.xml` (UTF-8 or UTF-16), and maps each element to a title layer. Unsafe files (odd paths, huge sizes, DOCTYPE) are refused.
+- The new drawing features are only used by imported titles, so your existing titles look exactly the same.
+
+**Common mistakes**
+- *"Not a GT file, or damaged (not a ZIP)".* Pick the `.gtzip` file as vMix saved it; a renamed or broken file is refused.
+- *Fonts look different.* The title uses the font only if it is installed on this Mac. Install it, or choose another in the title editor.
+- *Something moved or is missing.* Check **Approximated** and **Left out** in the report, then fix it in the title editor.
+
+> [!NOTE]
+> vMix and GT Title Designer are names of StudioCoast; HongMix is not affiliated with them. Import only files you made yourself or have the right to use. HongMix does not include any vMix titles.
+
+> [!WARNING]
+> **Experimental — tested with our own sample files, not yet with many real vMix titles. Please tell us how it works with a GitHub issue (without attaching titles you may not share).**
 
 ---
 

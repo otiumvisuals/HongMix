@@ -2,6 +2,84 @@
 
 Newest first. Download builds from [Releases](https://github.com/HongMix/HongMix/releases). Back to the [README](README.md) · [한국어](CHANGELOG.ko.md)
 
+## 3.0.0 — ME 2, CCU, Virtual PTZ, data titles, GT import
+
+_Released 2026-12-15 · includes everything from the unreleased 2.9.6_
+
+**Big new features**
+- **ME 2 and Master Overlays** (off by default): a second mix/effects bank. Settings › ME 2 in three steps, the ME 2 window (⌥⌘2), an ME 2 multiview, tally (red, yellow or off), MIDI / X-Touch. Rendered only when something shows it. (PR #123)
+- **Virtual PTZ**: several inputs cut out of one camera picture (Tools › Virtual PTZ). Drag the box, follow a person A–D without zooming, presets 1–8, overview, ISO recording. The source is decoded once.
+- **Data-driven titles**: link a title field to a Data Source, step rows, freeze while on air, keep the last value, stale warning; Title Desk data row.
+- **Import vMix GT titles** (experimental): `.gtzip` to a title template with an import report.
+- **CCU v7**: one-camera RCP panel, camera wall, HongMix Correction tab, Blackmagic (REST / ATEM), VISCA (Sony FR7 / BRC paint), Panasonic AW and Canon PTZ (experimental). The scroll wheel never changes values.
+- **RTMPS** (#124): the server certificate is verified (switch per output), addresses are cleaned up, errors name the cause. `StreamingSetVerifyTLS`.
+- **Lip sync for NDI / OMT / SRT inputs** (on): the picture waits for the 120 ms sound buffer.
+- **OMT** input explains how to install its libraries, with a link to the manual (OMT is still not bundled).
+- **Lighter**: no per-frame arrays in the render loop and monitor tick; 15-minute load × 3 passes with UI stalls 362–436 ms (2.9.5: 439–705 ms).
+
+**New tools**
+- **Title Desk** (⋯ Tools or Tools › Title Desk): every title as a thumbnail in a gallery, one section per title input, and a desk with PREVIEW (next) and PROGRAM. Typed text goes on air only with TAKE. Keys while it is in front: **F1 TAKE / F2 OUT / F3 NEXT** (option, on), Space, Esc (twice = cut, ⇧Esc all out), number + Return jumps to a page, **⌘Return UPDATE** fixes the text on air without out and in. Data rows, hold timer, out on next cut, export/import, `TitleDesk*` API. (PR #126, otiumvisuals)
+- **Camera Control (CCU)** (⋯ Tools or Tools › Camera Control): a camera wall with tally and a panel for iris, gain, shutter and white balance, plus HongMix Correction. PTZ moves cameras; Camera Control sets how their picture looks. VISCA works now; other camera types are saved for a later version. (PR #127, otiumvisuals)
+- **Audio Player** (Tools › Audio Player): playlists, shuffle, repeat, crossfade, its own mixer channel. **A new Audio Player channel starts at −∞: raise its fader.** Nothing plays when a project opens. (PR #133, otiumvisuals)
+- **AR follow**: a graphic sticks next to a person, horse or car (tile right-click › AR: follow with a graphic…). It tracks only while the camera is on Preview or Program. Experimental. (PR #125, otiumvisuals)
+- **Companion module 0.6.0**: feedback pushed live from HongMix, one action per API function, a "Dangerous on air" tick for functions that can disturb the show, and preset pages for ME 2 (32 buttons), CCU, Virtual PTZ and Data. Experimental.
+
+**Switching, replay and outputs**
+- Replay → Program: Cut, Mix, Wipe or Stinger 1–4, going in and coming back (default Cut, as before); the replay starts as it goes out, and your own CUT / AUTO is never cancelled by it. (#132)
+- NDI outputs each get their own name; a name clash is refused with a note, and an old project with duplicate names still opens. (#128)
+- Option: show each output's source in the External Outputs list (Settings › Appearance, off). (#129)
+- Option: new Teleprompter inputs start as Never on air (Settings › General › Safety, off). (#134)
+- NDI inputs: **Reconnect NDI** in the tile's right-click menu (asks first when on air) and the `NDIReconnect` API.
+
+**Audio**
+- Option: the audio key mutes one bus only, or Master only (Settings › General › Safety, off). POST / PRE labels on bus sends. (PR #131)
+- A click on a fader's dB scale selects the strip instead of moving the fader. (#130)
+- Statistics splits audio underruns into "ring starved" and "source silent". **Fill short audio gaps** is on; the **adaptive audio buffer for NDI and SRT** is an option (off, never more than one frame).
+
+**Main window and smoothness**
+- Bottom bar: the Audio Mixer toggle and the ⋯ Tools menu sit at the right end.
+- Input tiles redraw far less: not on every cut or input change, light tiles until the pointer is over them, the stats chips update on their own (`statsChipsIsolated`, on), pre-rendered key faces.
+- Terminal options for testing, off: `tileMetalGrid`, `tileLayerThumbs`, `tileGridEager`.
+- Settings › Engine shows a hint when the display's refresh rate doesn't fit the project frame rate.
+
+**Engine options (off, experimental)**
+- Receive NDI as UYVY: half the memory and copying per NDI input.
+- Chromium in a separate process (HongMix Web Host): Chromium can no longer change the whole app's memory handling next to NDI.
+
+**Help**
+- Manual (KO/EN): a how-to section for every 3.0.0 feature, with screenshots. Camera Control and Audio Player show a short hint when there is nothing to show yet.
+
+**Fixes**
+- API `CloseWindow` with "Video Call" reaches the Remote Guests window again.
+- "탤리" spelling in Korean everywhere.
+
+## 2.9.5 — stability, Companion API, audio on its own clock
+
+_Released 2026-12-13_
+
+**New**
+- **Audio on its own clock** (Settings › Engine, off by default, experimental, applies after a restart). The audio mix runs every 10 ms on its own real-time thread, apart from the video render, so output sound keeps going when the video render stalls briefly. File lip sync, Video Cue, captions, FTB, mix-minus and the A/V sync measure's test beep all run on that clock. Replay and MultiCorder ISO take their sound from it through lock-free rings and may be about 10–20 ms late. Off = exactly as before.
+- The update check asks GitHub on every launch and on Pre-show "Check again" (was once a day).
+- With no internet the update check says "No internet connection — can't check for updates" (Pre-show check, Settings › About) instead of "couldn't check", and checks once more when the connection comes back (never on air).
+- **Bottom bar, tidier**: PTZ, Talent Cue, Video Cue, MultiLayouts and Remote Guests moved from their own buttons into the bottom bar's **⋯ Tools** menu; the Statistics button is now at the far left; the orange status text at the right end is gone.
+- **Camera color match, safer** — it never pushes big changes on its own: lift ±0.05, gamma 0.8–1.25, temperature ±40; an uncertain fit matches white balance and gain only, at reduced strength ("Scenes differ: matched white balance and gain only", with a menu to switch to chart or skin tones); "Already close — no change needed" under ΔE 3. It analyzes about one second of frames and first checks the pictures like a broadcast engineer: clipping, crushed blacks, exposure gap, log footage, legal/full range, color cast and mixed light, flicker, framing, chart and face found. The vectorscope shows the skin-tone line.
+- **State API for Companion and your own tools**: `GET /api/state` and TCP `STATE` (everything in `/companion.json` plus input keys, levels in dBFS, outputs and their errors, buses, HyperDeck/Videohub, transitions, stingers); `SUBSCRIBE STATE` and `ws://…:8088/api/ws` push only what changed (at most 15 times a second, levels 10); `GET /api/info` / TCP `HELLO` say what this version supports (API version "1"). Same sign-in as before. `docs/api/functions.json` now types every function (parameters, category, state paths, safe), checked against the code by a test. `/companion.json` and the vMix XML are unchanged.
+
+**Performance**
+- **One GPU wait** (Settings › Engine › Advanced, off by default, experimental): Program, Preview, buses 2–4, fullscreen and displays wait for the GPU once per frame instead of once per pass, with the mixer's passes chained on the GPU. Off keeps the 2.9.4 timing, which kept NDI loopback audio steadier in testing. Applies after restarting the app.
+- A stinger that ducks Program no longer copies the audio weights every frame.
+- Input tiles scrolled out of sight stop drawing and stop making thumbnails (checked on every scroll step, not only on resize) and show their last picture at once when they come back; HyperDeck status no longer redraws every tile. New option, off by default: Settings › General › **Pause thumbnails while scrolling**.
+- Less work on the main thread: output rotation and scaling no longer hold the output's lock (routing and stats never wait on the GPU); the chroma-key preview, incident snapshots, Talent Cue's live file, browser-window snapshots, the DeckLink device list and the Chrome keep-drawing check all run off it; the replay system timecode redraws at most 25 times a second; PTZ keep-alive timers run only while a joystick or rocker is held; LUT and key caches no longer build strings every frame.
+
+**Fixes**
+- **Stability: built-in Chromium only when needed** (Settings › Engine "Always prepare Chromium", off by default). Loading Chromium switches the whole app's memory allocator to Chromium's, and under heavy NDI load 2.9.4 could stop with an out-of-memory error inside it. Chromium is now prepared at launch only when the last session has a Chromium browser input; otherwise browser inputs show in Safari/WebKit until the next launch (the input settings say so). Turn the option on for the old behavior.
+- **Safe start after a crash loop**: when auto-recovery restarts HongMix twice within 30 s, NDI inputs connect one at a time, 1 s apart, and Incidents records a "Crash loop" entry.
+- Streams (#124): a failed connection says why — the server refused the stream key (expired or single-use key, live not set up, e.g. Facebook Live Producer), secure connection (RTMPS) failed, server address not found, or server unreachable (port/firewall). FFmpeg's own words stay on the line below and on hover; the output list shows the whole message.
+- Stopping a DeckLink output with scheduled playback no longer holds the window for about a second; DeckLink closes run off the main thread (also an input whose card is unplugged), and the next open waits for them.
+- Browser inputs: a rare late frame when the page asked for work at the same moment as the idle pump; surfaces from an old Chromium frame pool are let go at once.
+- Input frame sync (option) decides once per frame, so Program, Preview and MultiView always show the same frame.
+- The audio matrix window, and the other tool windows when first opened, are exactly as tall as their content.
+
 ## 2.9.4 — Stinger 1–4, AUX and audio matrix, camera color match
 
 _Released 2026-12-13_
@@ -125,7 +203,7 @@ _Released 2026-12-12 together with 2.9.1 (no separate 2.9.0 download)_
   - **Hold to run risky buttons** (option, off by default): REC, STREAM, EXTERNAL and FTB run after a 1-second press and hold.
   - **Role pages:** `/?role=camera` (big tally for camera operators), `role=audio` (audio only); the default is the full remote for the director.
   - Smoother Korean and English wording on the web pages.
-- Korean UI: "탈리" is now "탤리" everywhere.
+- Korean UI: "tally" is now spelled "탤리" everywhere.
 - Fixes since 2.8.9:
   - **API format string back to the old spelling.** `format` in the XML API, `/companion.json` and the web remote is written as before 2.8.9 again, with a space: "1080p 29.97". New fields: `formatLabel` in `/companion.json` and the web remote, the way the app shows it ("1080p29.97", "1080i50"), and `scan` in `/companion.json` ("p" or "i").
   - **59.94 Test Signal sound on time.** Beeps were one frame late at 59.94 and 60 fps; now in step (measured in recordings: +16.7 ms → +0.1 ms).

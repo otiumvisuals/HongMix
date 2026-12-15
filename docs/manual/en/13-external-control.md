@@ -1,4 +1,4 @@
-<sub>HongMix 2.9.1 Manual · [Contents](README.md)</sub>
+<sub>HongMix 3.0.0 Manual · [Contents](README.md)</sub>
 
 # 13. External control
 
@@ -23,6 +23,8 @@ The TCP API is the vMix TCP protocol that Companion and other controllers use fo
 | `XML` · `XMLTEXT vmix/active` | Returns the full XML status, or one value from it |
 | `TALLY` | Returns the tally of every input (0 off · 1 program · 2 preview) |
 | `SUBSCRIBE TALLY` · `SUBSCRIBE ACTS` | Sends tally or activator changes as they happen (`UNSUBSCRIBE` stops) |
+| `STATE` · `SUBSCRIBE STATE` | The JSON state on one line, or a stream of only what changed (2.9.5, see below) |
+| `HELLO` | What this HongMix supports (2.9.5) |
 | `VERSION` · `QUIT` | Version, close the connection |
 
 > [!IMPORTANT]
@@ -107,6 +109,43 @@ Function=OverlayInput2In&Input=Name Title
 
 Test every assignment before the show.
 
+
+## HongMix Companion module 0.6.0 (3.0.0)
+
+The HongMix module for Bitfocus Companion: every HongMix function as a button, with button colors and text pushed live from HongMix.
+
+**Step by step**
+1. Needs Companion 5.1 or later. Get the module `.tgz` from the HongMix release page, then Companion › **Modules › Import module package**.
+2. In Companion, add a **HongMix** connection: the Mac's IP (`127.0.0.1` on the same Mac), port **8088**, and the password if HongMix Remote Control has one. In HongMix, Remote Control must allow **Devices on the network**.
+3. Open **Presets** in Companion and drag ready-made buttons onto a page. Each group is a page you can build in a minute:
+   - **Switching, Inputs, Overlays, Outputs**: CUT, AUTO, FTB, inputs to Preview, overlays 1–4, record, stream.
+   - **ME 2** (32 buttons): ME 2 Preview inputs 1–16, ME 2 keys, both MEs and Master.
+   - **CCU Select / Exposure / White & Paint / Tools**: pick a camera, then iris, gain, shutter, ND, white balance, paint, bars, CALL. Buttons grey out when the camera lacks that control.
+   - **Virtual PTZ**: each Virtual PTZ to Preview (red = on air), follow on/off (yellow), select (orange), and for the selected one: pan/tilt/zoom, follow person A–D (green), presets 1–4.
+   - **Data**: previous / next row, refresh (amber = stale), freeze while on air (red).
+   - Video Cue, MultiLayouts, Talent Cue, PTZ.
+4. Any other function: add the action named after the API function (for example **VirtualPTZFollowFace**); its fields are typed (dropdowns, numbers).
+
+**How it works**
+- Buttons call the HongMix HTTP API (`/api/?Function=…`). The list of actions is made from HongMix's own `docs/api/functions.json`, so every API function has a button.
+- Colors and texts come live over `ws://…:8088/api/ws`: HongMix sends the whole state once, then only what changed. If the link drops it reconnects in 1–10 s and polls meanwhile.
+- Variables you can put on a button, for example `$(hongmix:vptz_selected_name)`, `$(hongmix:vptz_3_status)` (`AUTO B` or `2.0x`), `$(hongmix:ccu_iris)`, `$(hongmix:data_1_name)`.
+
+**Options and defaults**
+- **Dangerous on air**: functions that can disturb the show (stop stream, close input …) only run when this box is ticked on that button. Off by default.
+- **Polling only** (connection setting): off; use it with older HongMix.
+- Feedbacks for any value: **Any state value** (a path in `/api/state`) and **Input: a state field is on**.
+
+**Common mistakes**
+- *Button does nothing, log says "marked dangerous on air".* Tick **Dangerous on air** on that button, if you really want it.
+- *No feedback.* Check the password and that Remote Control allows devices on the network (not **Links only**).
+- *Virtual PTZ or CCU buttons do nothing.* Without a camera/input chosen on the button they act on the one selected in HongMix: select it first, or set the option on the button.
+- *Data buttons act on the wrong source.* The presets use data source 1; change the name in the button's action.
+- *Old buttons after updating the module.* Presets are templates: placed buttons pick up the update. Re-drag only if a button was made before 0.3.0.
+
+> [!WARNING]
+> **Experimental (module install and live push) — not yet checked on real equipment. Please tell us how it works with a GitHub issue.**
+
 ---
 
 [← 12. Web remote and Web server](12-web-remote.md) · [Contents](README.md) · [14. HyperDeck and Videohub →](14-hyperdeck-videohub.md)
@@ -115,3 +154,18 @@ Test every assignment before the show.
 Turn on **Settings › Network › Require password on TCP too** and TCP 8099 clients must send `AUTH <password or token>` as their first line (reply `AUTH OK` / `AUTH ER`). A client that sends nothing within 10 s, or another command first, is disconnected. After 5 wrong tries in a minute, that device waits a minute. This Mac isn't exempt.
 **TCP tokens** can be used instead of the password. A "Switch only" token can cut, run transitions, stingers and overlays, set volume and mute, and go to the next/previous rundown item; files, settings and output start/stop are refused (`FUNCTION ER Not allowed with this token`). "Full" equals the password. A token is shown in full only when it's made, so copy it then.
 - Note: Companion's vMix module doesn't send AUTH. Check your Companion setup before turning this on. Off = as before, no sign-in.
+
+## State API and live push (2.9.5)
+A Companion module or your own tool can read HongMix's whole state at once and then receive only what changes. Sign-in is as before (the web/HTTP password for HTTP, AUTH for TCP).
+
+| Address / command | What you get |
+|---|---|
+| `GET /api/state` · TCP `STATE` | The whole state as JSON: everything in `/companion.json` plus input keys, levels (dBFS), outputs and their errors, buses, HyperDeck, Videohub, transitions and stingers |
+| `GET /api/info` · TCP `HELLO` | App version, `apiVersion` (now `"1"`), list of capabilities |
+| `GET /api/ping-bg` | (3.0.0) Answered off the main thread: `mainHangs` with `count`, `longestMs`, `mainLagMs`, `hungNow`. Tells "the main thread is stuck" from "slow". `/api/state` also has `mainHangs` (`count`, `longestMs`). Each UI hang (no answer for 2 s) leaves an Incidents folder with every thread's stack |
+| TCP `SUBSCRIBE STATE` | First `STATE FULL {…}` on one line, then only changed paths: `STATE PATCH {"inputs.2.muted":true}` (at most 15 times a second, levels 10). Removed paths are `null` |
+| `ws://<Mac IP>:8088/api/ws` | The same over WebSocket (`{"state":…}`, then `{"patch":…}`). With a password set, use Basic auth or the `X-HongMix-Key` header. Not open in "links only" mode |
+
+- For machines, `docs/api/functions.json` now gives each function's parameters (`args`), `category` (Companion grouping), the state paths that show its result (`state`), and `safe` (`false` = dangerous on air: removing an input, resets, clears… a module should ask first).
+- `/companion.json` and the vMix XML are unchanged. Their values now come from one place, so they can't disagree.
+- With no subscriber, the push doesn't run at all.

@@ -97,12 +97,13 @@ struct ReplayView: View {
             ReplayLive { live in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(statusLine(live.status)).font(.system(size: 11, weight: .semibold).monospacedDigit())
-                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)   // 2.9.6: wraps, never cut (U10)
                     Text(diskLine(live.status)).font(.system(size: 10).monospacedDigit()).foregroundColor(.secondary).lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(minWidth: 160, alignment: .leading)
-                .help(diskLine(live.status))
+                .layoutPriority(1)
+                .help(statusLine(live.status) + "\n" + diskLine(live.status))
             }
             Spacer()
             ReplayLive { _ in
@@ -112,7 +113,9 @@ struct ReplayView: View {
                                 sub: replay.selectedClock(), subColor: ReplayColors.clock)
                     .help(L("선택한 덱 위치의 TC와 그 장면이 실제로 녹화된 시각"))
             }
-            TimelineView(.periodic(from: .now, by: 1.0 / max(1, engine.format.fps))) { context in
+            // 2.9.5: at most 25 redraws a second (was the frame rate: 60 SwiftUI updates a second at 59.94 for a
+            // readout no one reads frame by frame); the frame field still shows the right frame at each redraw
+            TimelineView(.periodic(from: .now, by: 1.0 / min(25, max(1, engine.format.fps)))) { context in
                 timecodeReadout(label: "SYSTEM TC", value: replay.systemTimecode(context.date), color: .green,
                                 sub: "REC START  \(replay.recordingStartText())", subColor: .secondary)
             }
@@ -156,10 +159,13 @@ struct ReplayView: View {
         .overlay(Rectangle().strokeBorder(color.opacity(0.5), lineWidth: 1))
     }
 
+    /// Clip bin header: Korean in KO, the uppercase deck style in EN (no key: "클립" etc. already mean other things).
+    private func hdr(_ ko: String, _ en: String) -> String { AppLanguage.current == .en ? en : ko }
+
     private func statusLine(_ s: ReplayStatus) -> String {
         let cams = replay.recording ? s.cameras : replay.settings.assignedCount
         let buf = Int(s.bufferedSeconds)
-        return String(format: "%@ · %d cam · %@ %02d:%02d:%02d", replay.recording ? "Recording" : "Stopped", cams,
+        return String(format: "%@ · %@ · %@ %02d:%02d:%02d", replay.recording ? L("녹화 중") : L("정지됨"), Lf("카메라 %@대", "\(cams)"),
                       L("버퍼"), buf / 3600, (buf / 60) % 60, buf % 60)
     }
 
@@ -498,14 +504,15 @@ struct ReplayView: View {
                     .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.8)
             }
             HStack(spacing: 10) {
-                Text("CLIP").frame(width: 40, alignment: .leading)
+                // KO: Korean headers (IN/OUT/TC stay as broadcast terms); EN: the uppercase deck style as before
+                Text(hdr("클립", "CLIP")).frame(width: 40, alignment: .leading)
                 Text("IN TC").frame(width: 92, alignment: .leading)
                 Text(L("IN 시각")).frame(width: 92, alignment: .leading).foregroundColor(ReplayColors.clock)
                 Text("OUT TC").frame(width: 92, alignment: .leading)
                 Text(L("OUT 시각")).frame(width: 92, alignment: .leading).foregroundColor(ReplayColors.clock)
-                Text("DURATION").frame(width: 62, alignment: .leading)
-                Text("ANGLE").frame(width: 112, alignment: .leading)
-                Text("NAME")
+                Text(hdr("길이", "DURATION")).frame(width: 62, alignment: .leading)
+                Text(hdr("앵글", "ANGLE")).frame(width: 112, alignment: .leading)
+                Text(hdr("이름", "NAME"))
             }
             .font(.system(size: 9, weight: .bold)).foregroundColor(.secondary).padding(.horizontal, 8)
             .lineLimit(1).minimumScaleFactor(0.8)
@@ -622,6 +629,27 @@ struct ReplaySettingsSheet: View {
     @ObservedObject var replay = ReplayEngine.shared
     @Environment(\.dismiss) private var dismiss
 
+    /// Cut / Mix / Wipe / Stinger 1–4 and, for Mix and Wipe, the duration. A stinger without media says so (it cuts).
+    private func takeRow(_ title: String, _ take: Binding<ReplayTake>, _ ms: Binding<Int>) -> some View {
+        HStack {
+            Picker(title, selection: take) {
+                ForEach(ReplayTake.allCases) { t in
+                    if let slot = t.stingerSlot, engine.input(withID: engine.stingers[slot - 1].inputID) == nil {
+                        Text(t.label + " (" + L("미디어 없음") + ")").foregroundColor(.secondary).tag(t)
+                    } else {
+                        Text(t.label).tag(t)
+                    }
+                }
+            }
+            if take.wrappedValue.hasDuration {
+                Stepper(value: ms, in: 100...5000, step: 100) {
+                    Text(String(format: "%.1fs", Double(ms.wrappedValue) / 1000)).monospacedDigit()
+                }
+                .fixedSize()
+            }
+        }
+    }
+
     private var formatTag: Binding<String> {
         Binding(get: {
                     let st = replay.settings
@@ -675,11 +703,18 @@ struct ReplaySettingsSheet: View {
                                 .font(.caption).foregroundColor(.orange)
                         }
                     }
-                    let est = replay.estimate(cameras: max(1, replay.settings.assignedCount))
-                    Text(Lf("카메라 %@대 · 시간당 %@ · 남은 공간 %@ → 약 %@시간 녹화 가능",
-                            "\(max(1, replay.settings.assignedCount))", OutputConfig.bytesText(est.perHour),
-                            OutputConfig.bytesText(est.free), String(format: "%.1f", est.hours)))
-                        .font(.caption).monospacedDigit().foregroundColor(.secondary)
+                    // free space is measured in the background: redraw every second, and say "checking"
+                    // instead of "0KB" until the first measurement is in
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        let cams = "\(max(1, replay.settings.assignedCount))"
+                        let est = replay.estimate(cameras: max(1, replay.settings.assignedCount))
+                        Text(est.free > 0
+                             ? Lf("카메라 %@대 · 시간당 %@ · 남은 공간 %@ → 약 %@시간 녹화 가능",
+                                  cams, OutputConfig.bytesText(est.perHour),
+                                  OutputConfig.bytesText(est.free), String(format: "%.1f", est.hours))
+                             : Lf("카메라 %@대 · 시간당 %@ · 남은 공간 확인 중…", cams, OutputConfig.bytesText(est.perHour)))
+                            .font(.caption).monospacedDigit().foregroundColor(.secondary)
+                    }
                     Text(L("형식을 바꾸면 다음 녹화 시작 때 새 세션으로 시작합니다."))
                         .font(.caption).foregroundColor(.secondary)
                 }
@@ -719,12 +754,10 @@ struct ReplaySettingsSheet: View {
                 }
                 Section(L("재생 설정")) {
                     Toggle(L("REPLAY → 프로그램: 이벤트가 끝나면 원래 화면으로 돌아가기"), isOn: $replay.settings.autoReturn)
-                    Picker(L("REPLAY → 프로그램 전환"), selection: $replay.settings.stingerSlot) {
-                        Text(L("컷")).tag(0)
-                        ForEach(1...SwitcherEngine.stingerCount, id: \.self) { Text("Stinger \($0)").tag($0) }
-                    }
-                    Toggle(L("돌아갈 때도 Stinger 사용"), isOn: $replay.settings.stingerOnReturn)
-                        .disabled(replay.settings.stingerSlot == 0 || !replay.settings.autoReturn)
+                    // 2.9.6 (#132, otiumvisuals): the switch used going in and on the automatic return (default: cut)
+                    takeRow(L("REPLAY → 프로그램: 들어갈 때"), $replay.settings.inTransition, $replay.settings.inDurationMs)
+                    takeRow(L("돌아올 때"), $replay.settings.outTransition, $replay.settings.outDurationMs)
+                        .disabled(!replay.settings.autoReturn)
                     Toggle(L("새 클립을 자동으로 Video Cue 'Replays' 목록에 추가"), isOn: $replay.settings.toVideoCue)
                     Stepper(value: $replay.settings.videoCuePlayer, in: 1...VideoCueEngine.maxPlayers) {
                         Text(Lf("Video Cue 플레이어 %@", "\(replay.settings.videoCuePlayer)"))
@@ -745,28 +778,10 @@ struct ReplaySettingsSheet: View {
             HStack { Spacer(); Button(L("닫기")) { dismiss() }.keyboardShortcut(.defaultAction) }
         }
         .padding(16)
-        .frame(width: 600, height: 720)
+        .frame(width: 600, height: Self.height)
     }
-}
-
-/// Bottom-bar button that opens the replay window.
-struct ReplayButton: View {
-    @Environment(\.openWindow) private var openWindow
-    @ObservedObject var replay = ReplayEngine.shared
-
-    var body: some View {
-        Button { openWindow(id: "replay") } label: {
-            Image(systemName: "gobackward")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: 34, height: 30)
-                .background(replay.recording ? Theme.live.opacity(0.7) : Theme.button)
-                .clipShape(RoundedRectangle(cornerRadius: 3))
-                .hmBevel(cornerRadius: 3)
-        }
-        .buttonStyle(.plain)
-        .help(L("Instant Replay — 녹화 · 마크 · 슬로모션 재생"))
-    }
+    /// 720 in the app; the 3.0.0 release-shot hook ("replaysettings-tall") draws the whole form once.
+    static var height: CGFloat = 720
 }
 
 

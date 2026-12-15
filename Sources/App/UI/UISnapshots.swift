@@ -66,13 +66,31 @@ enum UISnapshots {
         case "datasources":     // Data window, first source selected
             return view(DataSourcesSheet(manager: engine.dataSources, select: engine.dataSources.sources.first?.id).environment(engine).background(Color(white: 0.12)),
                         size: NSSize(width: 1100, height: 820), to: path)
+        // 3.0.0 data binding: "datalinksetup" (a Players CSV source + links on the first title with text fields),
+        // then "datalink:popover[:n]" (link popover of text field n, 0-based), "datalink:desk" (Title Desk gallery)
+        case "datalinksetup":
+            return DataLinkSnapshots.setup(engine)
+        case let n where n.hasPrefix("datalink:popover"):
+            let idx = Int(n.split(separator: ":").last ?? "") ?? 1
+            guard let t = DataLinkSnapshots.title(engine) else { return "No title input" }
+            let texts = t.document.fields.filter { $0.kind == .text && $0.mode == .plain }
+            guard let f = texts.indices.contains(idx) ? texts[idx] : texts.last else { return "No text field" }
+            return view(DataLinkPopover(manager: engine.dataSources, title: t, fieldID: f.id).environment(engine)
+                            .background(Color(white: 0.16)), size: NSSize(width: 360, height: 400), to: path)
+        case "datalink:desk":
+            return view(TitleDeskWindow().environment(engine).background(Color(white: 0.12)),
+                        size: NSSize(width: 1280, height: 760), to: path)
         case let n where n.hasPrefix("titleeditor"):     // "titleeditor" or "titleeditor:<input number>", first table selected
             let titles = engine.inputs.compactMap { $0 as? TitleInput }
             let num = Int(n.split(separator: ":").last ?? "") ?? 0
             guard let t = titles.first(where: { engine.number(of: $0) == num }) ?? titles.first else { return "No title input" }
             return view(TitleEditorSheet(title: t, select: t.document.fields.first { $0.kind == .table }?.id)
                             .environment(engine).background(Color(white: 0.12)),
-                        size: NSSize(width: 900, height: 760), to: path)
+                        size: NSSize(width: 900, height: 960), to: path)
+        case "gtimport":        // 3.0.0: vMix GT import report (a made-up sample document)
+            guard let r = GTImportSample.result() else { return "sample failed" }
+            return view(GTImportSheet(result: r, save: { _ in }, cancel: {}).environment(engine).background(Color(white: 0.12)),
+                        size: NSSize(width: 800, height: 700), to: path)
         case "replaysettings":
             return view(ReplaySettingsSheet().environment(engine).background(Color(white: 0.12)),
                         size: NSSize(width: 720, height: 980), to: path)
@@ -89,6 +107,15 @@ enum UISnapshots {
                         size: NSSize(width: 1180, height: 720), to: path)
         case "addinput":        // Add Input, its category list (Camera selected)
             return view(InputEditorSheet(kind: .camera, editing: nil).environment(engine).background(Color(white: 0.12)),
+                        size: NSSize(width: 900, height: 760), to: path)
+        case "addinput:omt-missing":    // 3.0.0: the OMT install help, as on a Mac without libomt
+            InputEditorSheet.snapshotOMTMissing = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { InputEditorSheet.snapshotOMTMissing = false }   // drawn after 1 s
+            return view(InputEditorSheet(kind: .omt, editing: nil).environment(engine).background(Color(white: 0.12)),
+                        size: NSSize(width: 900, height: 760), to: path)
+        case let n where n.hasPrefix("addinput:"):     // 3.0.0: Add Input on another kind ("addinput:omt", "addinput:ndi" …)
+            guard let k = InputKind(rawValue: String(n.dropFirst("addinput:".count))) else { return "unknown input kind" }
+            return view(InputEditorSheet(kind: k, editing: nil).environment(engine).background(Color(white: 0.12)),
                         size: NSSize(width: 900, height: 760), to: path)
         case "cellpopup":       // 2.8.10: a MultiView cell's popover (cell 2), offscreen
             return view(MultiViewCellMenuSnapshot(cell: 1).environment(engine).background(Color(white: 0.16)),
@@ -162,6 +189,20 @@ enum UISnapshots {
         case "audiomatrix":   // 2.9.4
             return view(BusManagerSheet(floating: true).environment(engine).frame(width: 900, height: 600),
                         size: NSSize(width: 900, height: 600), to: path)
+        // 3.0.0 Virtual PTZ: the window's editor (first / selected Virtual PTZ input), the overview, the create sheet
+        case "virtualptz", "virtualptz-editor", "virtualptz-overview", "virtualptz-editor-tall":
+            let vp = VirtualPTZEngine.shared   // look for people for a few seconds so the letters show
+            if let s = vp.inputs(engine).first(where: { $0.id == vp.selected })?.originalID ?? vp.inputs(engine).first?.originalID,
+               !vp.watching.contains(s) {
+                vp.watching.insert(s)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) { vp.watching.remove(s) }
+            }
+            let page: VirtualPTZWindow.Page = name.lowercased() == "virtualptz-overview" ? .overview : .editor
+            let h: CGFloat = name.lowercased() == "virtualptz-editor-tall" ? 1180 : 820   // tall = whole controls column
+            return view(VirtualPTZWindow(snapshot: true, page: page).environment(engine).frame(width: 1240, height: h),
+                        size: NSSize(width: 1240, height: h), to: path)
+        case "virtualptz-create":
+            return view(VPTZCreateSheet(initialSource: nil, snapshot: true).environment(engine), size: NSSize(width: 560, height: 620), to: path)
         case "colormatch":   // 2.9.4
             return view(ColorMatchWindow(snapshot: true).environment(engine).frame(width: 940, height: 980),
                         size: NSSize(width: 940, height: 980), to: path)
@@ -190,8 +231,53 @@ enum UISnapshots {
             guard let inp = engine.inputs.first(where: { $0.kind == .media }) ?? engine.inputs.first else { return "No input" }
             return view(Form { AudioDelayField(input: inp) }.formStyle(.grouped).environment(engine)
                             .frame(width: 620, height: 170), size: NSSize(width: 620, height: 170), to: path)
+        case "engine":       // 2.9.5: Settings › Engine (audio clock, Chromium, one GPU wait)
+            return view(EngineOptionsSettings().environment(engine).frame(width: 640, height: 1400),
+                        size: NSSize(width: 640, height: 1400), to: path)
+        case "ccu":          // 2.9.6 CCU v7 window (no live picture offscreen), at its minimum size
+            return view(CCURCPView(windowShown: false, selectCamera: { n in
+                                       let c = CCUEngine.shared.cameras(engine)
+                                       if c.indices.contains(n) { CCUEngine.shared.select(c[n].id) } },
+                                   snapshot: true).environment(engine).frame(width: 1180, height: 820),
+                        size: NSSize(width: 1180, height: 820), to: path)
+        case "ccularge":     // 2.9.6 CCU v7 window at a large size
+            return view(CCURCPView(windowShown: false, selectCamera: { n in
+                                       let c = CCUEngine.shared.cameras(engine)
+                                       if c.indices.contains(n) { CCUEngine.shared.select(c[n].id) } },
+                                   snapshot: true).environment(engine).frame(width: 1700, height: 1060),
+                        size: NSSize(width: 1700, height: 1060), to: path)
+        case "ccusheet":     // 2.9.6 CCU v7: the selected camera's connection sheet
+            guard let id = CCUEngine.shared.selected, let i = engine.input(withID: id) else { return "No CCU camera selected" }
+            let k = CCUEngine.shared.cameras(engine).firstIndex { $0.id == id } ?? 0
+            return view(CCUConnectionSheet(input: i, key: k) {}.environment(engine).background(Color(white: 0.13)),
+                        size: NSSize(width: 520, height: 470), to: path)
+        case "me2settings":  // 2.9.6: Settings › ME 2 (off: the 3 steps; on: steps + details)
+            return view(ME2Settings().environment(engine).frame(width: 640, height: 1000),
+                        size: NSSize(width: 640, height: 1000), to: path)
+        case "settingsview":  // 2.9.6: the whole Settings window content at its fixed size (tab bar clipping)
+            return view(SettingsView().environment(engine), size: NSSize(width: 860, height: 520), to: path)
+        case "me2multiview":  // 2.9.6: the MultiView editor on the ready-made "ME 2" layout (made if missing; ME 2 on)
+            guard engine.me2 != nil else { return "ME 2 off" }
+            let id = engine.ensureME2MultiView()
+            return view(MultiViewEditor(select: id).environment(engine).background(Color(white: 0.12)),
+                        size: NSSize(width: 980, height: 720), to: path)
+        case "me2askoff":     // 2.9.6 test hook: the ME 2 window's "turn ME 2 off?" confirmation (path unused)
+            NotificationCenter.default.post(name: ME2OffButton.askNotification, object: nil)
+            return nil
         case "general":
             return view(GeneralSettings().frame(width: 640, height: 900), size: NSSize(width: 640, height: 900), to: path)
+        case "general-tall":     // 3.0.0 release shots: the whole General tab (Safety options at the bottom)
+            return view(GeneralSettings().frame(width: 640, height: 2600), size: NSSize(width: 640, height: 2600), to: path)
+        case "arfollow":     // 3.0.0 release shots: AR follow window for the first video input (offscreen)
+            guard let cam = engine.inputs.first(where: { $0.kind == .media }) else { return "no video input" }
+            return view(ARFollowView(camera: cam).environment(engine), size: NSSize(width: 860, height: 640), to: path)
+        case "outputs":      // 3.0.0 release shots: External Outputs list (with "outputsShowSource" on if set)
+            return view(OutputsSheet().environment(engine), size: NSSize(width: 900, height: 640), to: path)
+        case "replaysettings-tall":  // 3.0.0 release shots: Replay settings down to "REPLAY → Program" (#132)
+            ReplaySettingsSheet.height = 1500
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { ReplaySettingsSheet.height = 720 }
+            return view(ReplaySettingsSheet().environment(engine).background(Color(white: 0.12)),
+                        size: NSSize(width: 632, height: 1532), to: path)
         case "topbar":
             return view(TopBar().environment(engine).padding(4).background(Color(white: 0.09)),
                         size: NSSize(width: 1500, height: 44), to: path)
@@ -200,6 +286,11 @@ enum UISnapshots {
                             .environment(engine).padding(4).background(Color(white: 0.09)),
                         size: NSSize(width: 1500, height: 72), to: path)
         // 2.1.2 / 2.1.3
+        case "ccu-shown:on", "ccu-shown:off":   // 3.0.0 screenshots: the CCU window draws its picture even behind
+            // other windows (HongMix runs in the background while the shot is taken; normally it pauses when covered)
+            CCUSnapshot.forceShown = name.hasSuffix(":on")
+            for w in NSApp.windows { NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: w) }
+            return nil
         case "lang-en", "lang-ko":          // switch the UI language (same as Settings › General)
             let l: AppLanguage = name.lowercased() == "lang-en" ? .en : .ko
             AppLanguage.set(l)
@@ -217,11 +308,16 @@ enum UISnapshots {
             return view(VStack(spacing: 0) { TopBar(); SystemHealthBanner(preview: fake) }
                             .environment(engine).padding(4).background(Color(white: 0.09)),
                         size: NSSize(width: 1500, height: 72), to: path)
+        case "rtmps":           // 3.0.0: a custom RTMPS stream output, its TLS check switch (#124)
+            var c = OutputConfig.defaultConfig(kind: .stream)
+            c.name = "RTMPS"; c.proto = .rtmp; c.platformID = ""; c.rtmpServer = "rtmps://live.example.com:443/app"; c.streamKey = "test-key"
+            return view(OutputEditor(output: OutputChannel(config: c)).environment(engine).frame(width: 740, height: 1000),
+                        size: NSSize(width: 740, height: 1000), to: path)   // 3.0.0: the Outputs sheet's stream editor minimum (was 620)
         case "encoding":
             var c = OutputConfig.defaultConfig(kind: .stream)
             c.proto = .srt; c.srtHost = "203.0.113.10"; c.cbr = true
-            return view(OutputEditor(output: OutputChannel(config: c)).environment(engine).frame(width: 620, height: 1000),
-                        size: NSSize(width: 620, height: 1000), to: path)
+            return view(OutputEditor(output: OutputChannel(config: c)).environment(engine).frame(width: 740, height: 1000),
+                        size: NSSize(width: 740, height: 1000), to: path)   // 3.0.0: the Outputs sheet's stream editor minimum (was 620)
         default:
             // "inputmonitor-<n>": open the monitor window of input n (captured from the screen — it shows video)
             // "props-<n>-<tab>": Input Settings of input n on a tab (3 = Position, 6 = Layers) — 2.1.4
@@ -547,6 +643,11 @@ enum SnapshotPrivacy {
     static func ip(_ s: String?) -> String? {
         guard active, let s, !s.isEmpty, s != "127.0.0.1", s != "localhost" else { return s }
         return s.contains(":") && !s.contains(".") ? "fe80::…" : "192.168.x.x"
+    }
+    /// CCU snapshots: a camera on this Mac (test mock) shows as an example address 10.0.0.11, .12 … per CAM key.
+    static func camera(_ s: String, key: Int) -> String {
+        guard active else { return s }
+        return s == "127.0.0.1" || s == "localhost" ? "10.0.0.\(11 + key)" : (ip(s) ?? s)
     }
     static func publicIP(_ s: String?) -> String? { active && s != nil ? "x.x.x.x" : s }
     /// any IPv4 inside a sentence (except loopback)

@@ -43,10 +43,12 @@ fi
 
 echo "==> FFmpeg 등 Homebrew 라이브러리를 앱 안에 포함 (다른 Mac에서도 실행되도록)"
 mkdir -p "$APP/Contents/Frameworks"
-dylibbundler -of -b -cd \
+# -s: FFmpeg built in a temporary folder keeps that folder in its library paths; look in build/ffmpeg-lgpl/lib.
+# </dev/null: never wait for typed input (dylibbundler asks again forever when a library can't be found).
+dylibbundler -of -b -cd -s "$PWD/build/ffmpeg-lgpl/lib" \
   -x "$APP/Contents/MacOS/$APP_NAME" \
   -d "$APP/Contents/Frameworks/" \
-  -p "@executable_path/../Frameworks/" >/dev/null
+  -p "@executable_path/../Frameworks/" >/dev/null </dev/null
 # dylibbundler can add the same LC_RPATH more than once → dyld refuses to launch. Keep exactly one.
 BIN="$APP/Contents/MacOS/$APP_NAME"
 RP="@executable_path/../Frameworks/"
@@ -125,6 +127,9 @@ strip -S -x "$SA/Contents/MacOS/$PRODUCT" 2>/dev/null || true
 # Backstage helper (same program): strip it too
 BSH="$SA/Contents/Helpers/HongMix Backstage.app/Contents/MacOS/HongMix Backstage"
 [ -f "$BSH" ] && { strip -S -x "$BSH" 2>/dev/null || true; }
+# 2.9.6: Chromium host (experimental out-of-process mode): strip it too
+WHH="$SA/Contents/Helpers/HongMix Web Host.app/Contents/MacOS/HongMix Web Host"
+[ -f "$WHH" ] && { strip -S -x "$WHH" 2>/dev/null || true; }
 # 오픈소스 고지 (FFmpeg, SRT, NDI, Chromium …)
 [ -f docs/THIRD-PARTY-NOTICES.txt ] && cp docs/THIRD-PARTY-NOTICES.txt "$SA/Contents/Resources/"
 mkdir -p "$SA/Contents/Resources/licenses"

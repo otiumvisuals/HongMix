@@ -24,6 +24,12 @@ export function inputName(state, number) {
 	return state?.inputs?.find((i) => i.number === number)?.name ?? ''
 }
 
+/** Data sources (3.0.0) that have not read well lately (stale or failed); `name` empty = any, else that source only. */
+export function staleSources(state, name = '') {
+	const want = String(name ?? '').trim().toLowerCase()
+	return (state?.dataSources ?? []).filter((d) => d.stale && (!want || String(d.name).toLowerCase() === want))
+}
+
 /** Variable definitions (SDK 2: an object by id): fixed ones, one name per input, one per MultiLayout. */
 export function variableDefinitions(state) {
 	const defs = {
@@ -43,8 +49,16 @@ export function variableDefinitions(state) {
 		talent_progress: { name: 'Talent Cue: time used (0–100, for a gauge)' },
 		talent_message: { name: 'Talent Cue: message on the display' },
 		held_changes: { name: 'Inputs whose changes wait for a take (On take)' },
+		me2_on: { name: 'ME 2 on (true/false)' },
+		me2_program: { name: 'ME 2 Program input number (0 = none or ME 2 off)' },
+		me2_program_name: { name: 'ME 2 Program input name' },
+		me2_preview: { name: 'ME 2 Preview input number (0 = none or ME 2 off)' },
+		me2_preview_name: { name: 'ME 2 Preview input name' },
+		data_stale: { name: 'Data: some data source is stale or failed (true/false)' },
+		data_stale_count: { name: 'Data: number of stale data sources' },
 	}
 	for (const i of state?.inputs ?? []) defs[`input_${i.number}_name`] = { name: `Input ${i.number}: name` }
+	for (const d of state?.dataSources ?? []) defs[`data_${d.number}_name`] = { name: `Data source ${d.number}: name` }
 	;(state?.videoCue?.cues ?? []).forEach((_, k) => (defs[`vc_cue_${k + 1}_name`] = { name: `Video Cue: cue ${k + 1} name` }))
 	for (const p of morePlayers(state)) {
 		const n = p.player, vc = `Video Cue ${n}`
@@ -62,8 +76,74 @@ export function variableDefinitions(state) {
 	for (const m of state?.multiLayouts ?? []) {
 		defs[`ml${m.input}_scene_name`] = { name: `MultiLayout ${m.input} (${m.name}): scene on air` }
 	}
+	// CCU (HongMix 2.9.6+)
+	Object.assign(defs, {
+		ccu_cam: { name: 'CCU: selected camera (CAM key number, 0 = none)' },
+		ccu_name: { name: 'CCU: selected camera name' },
+		ccu_ip: { name: 'CCU: selected camera address' },
+		ccu_type: { name: 'CCU: selected camera protocol' },
+		ccu_iris: { name: 'CCU: selected camera iris' },
+		ccu_gain: { name: 'CCU: selected camera gain' },
+		ccu_shutter: { name: 'CCU: selected camera shutter' },
+		ccu_wb: { name: 'CCU: selected camera white balance' },
+		ccu_tint: { name: 'CCU: selected camera tint' },
+		ccu_nd: { name: 'CCU: selected camera ND filter' },
+		ccu_master_black: { name: 'CCU: selected camera master black' },
+		ccu_sat: { name: 'CCU: selected camera saturation' },
+		ccu_contrast: { name: 'CCU: selected camera contrast' },
+		ccu_hue: { name: 'CCU: selected camera hue' },
+		ccu_panel: { name: 'CCU: panel ACTIVE / LOCKED' },
+	})
+	for (const cam of ccuCameras(state)) {
+		const n = cam.cam
+		defs[`ccu${n}_name`] = { name: `CCU CAM ${n}: name` }
+		defs[`ccu${n}_ip`] = { name: `CCU CAM ${n}: address` }
+		defs[`ccu${n}_type`] = { name: `CCU CAM ${n}: protocol` }
+		for (const k of CCU_KEY_VARS) defs[`ccu${n}_${k}`] = { name: `CCU CAM ${n}: ${k}` }
+	}
+	// Virtual PTZ (HongMix 3.0.0+): the selected one, and per Virtual PTZ input
+	defs.vptz_selected = { name: 'Virtual PTZ: selected input number (0 = none)' }
+	defs.vptz_selected_name = { name: 'Virtual PTZ: selected input name' }
+	for (const v of state?.virtualPTZ ?? []) {
+		const n = v.input
+		defs[`vptz_${n}_zoom`] = { name: `Virtual PTZ ${n}: zoom (1.0 = whole picture)` }
+		defs[`vptz_${n}_mode`] = { name: `Virtual PTZ ${n}: auto / manual` }
+		defs[`vptz_${n}_face`] = { name: `Virtual PTZ ${n}: followed person (A–D, empty = manual)` }
+		defs[`vptz_${n}_status`] = { name: `Virtual PTZ ${n}: short status for a key (e.g. "AUTO B", "2.0x")` }
+	}
 	return defs
 }
+
+/** CCU controls (HongMix API names) and their panel labels; `onoff` ones take on / off, the rest a number. */
+export const CCU_CONTROLS = [
+	['iris', 'Iris'], ['gain', 'Gain'], ['shutter', 'Shutter'], ['nd', 'ND filter'], ['wb', 'White balance'], ['tint', 'Tint'],
+	['masterblack', 'Master black'], ['whiter', 'White R'], ['whiteg', 'White G'], ['whiteb', 'White B'],
+	['gammar', 'Gamma R'], ['gammag', 'Gamma G'], ['gammab', 'Gamma B'], ['blackr', 'Black R'], ['blackg', 'Black G'], ['blackb', 'Black B'],
+	['saturation', 'Saturation'], ['contrast', 'Contrast'], ['hue', 'Hue'],
+	['detail', 'Detail (on / off)'], ['knee', 'Knee (on / off)'], ['bars', 'Colour bars (on / off)'], ['autoiris', 'Auto iris (on / off)'],
+].map(([id, label]) => ({ id, label, onoff: ['detail', 'knee', 'bars', 'autoiris'].includes(id) }))
+
+/** The CCU cameras HongMix lists (HongMix 2.9.6+), else []. */
+export const ccuCameras = (state) => state?.ccu?.cameras ?? []
+
+/** The camera for a camera option: '' = the CCU's selected one, else a HongMix input number. null if none. */
+export function ccuCamera(state, option) {
+	const cams = ccuCameras(state)
+	if (option === undefined || option === null || option === '') {
+		return cams.find((x) => x.selected) ?? cams.find((x) => x.cam === state?.ccu?.selected) ?? null
+	}
+	return cams.find((x) => x.input === Number(option)) ?? null
+}
+
+const ccuSupports = (cam, control) =>
+	!!cam && (!!cam.supported?.includes(control) || control in (cam.values ?? {}))
+
+/** Variable ids of the selected camera, and the control whose value string each one shows. */
+const CCU_SELECTED_VARS = {
+	ccu_iris: 'iris', ccu_gain: 'gain', ccu_shutter: 'shutter', ccu_wb: 'wb', ccu_tint: 'tint', ccu_nd: 'nd',
+	ccu_master_black: 'masterblack', ccu_sat: 'saturation', ccu_contrast: 'contrast', ccu_hue: 'hue',
+}
+const CCU_KEY_VARS = ['iris', 'gain', 'shutter', 'wb', 'nd']
 
 /** 0–100: share of `total` already used when `left` remains; 0 when unknown. */
 export function percentUsed(left, total) {
@@ -92,7 +172,15 @@ export function variableValues(state) {
 		talent_progress: t.countUp ? 0 : percentUsed(Math.max(0, t.remaining ?? 0), t.duration),
 		talent_message: t.message ?? '',
 		held_changes: state.heldChanges ?? 0,
+		me2_on: String(!!state.me2?.on),
+		me2_program: state.me2?.on ? (state.me2.program ?? 0) : 0,
+		me2_program_name: state.me2?.on ? inputName(state, state.me2.program) : '',
+		me2_preview: state.me2?.on ? (state.me2.preview ?? 0) : 0,
+		me2_preview_name: state.me2?.on ? inputName(state, state.me2.preview) : '',
+		data_stale: String(staleSources(state).length > 0),
+		data_stale_count: staleSources(state).length,
 	}
+	for (const d of state.dataSources ?? []) v[`data_${d.number}_name`] = d.name
 	for (const i of state.inputs ?? []) v[`input_${i.number}_name`] = i.name
 	;(vc.cues ?? []).forEach((n, k) => (v[`vc_cue_${k + 1}_name`] = n))
 	for (const p of morePlayers(state)) {
@@ -107,6 +195,31 @@ export function variableValues(state) {
 	;(t.messages ?? []).forEach((n, k) => (v[`talent_msg_${k + 1}`] = n))
 	for (const m of state.multiLayouts ?? []) m.scenes.forEach((n, k) => (v[`ml${m.input}_scene_${k + 1}_name`] = n))
 	for (const m of state.multiLayouts ?? []) v[`ml${m.input}_scene_name`] = m.sceneName ?? ''
+	// CCU: the selected camera's value strings ('' when missing), then every CAM key
+	const sel = ccuCamera(state, '')
+	v.ccu_cam = sel?.cam ?? 0
+	v.ccu_name = sel?.name ?? ''
+	v.ccu_ip = sel?.ip ?? ''
+	v.ccu_type = sel?.type ?? ''
+	for (const [id, control] of Object.entries(CCU_SELECTED_VARS)) v[id] = sel?.values?.[control] ?? ''
+	v.ccu_panel = state.ccu ? (state.ccu.panelActive ? 'ACTIVE' : 'LOCKED') : ''
+	for (const cam of ccuCameras(state)) {
+		const n = cam.cam
+		v[`ccu${n}_name`] = cam.name ?? ''
+		v[`ccu${n}_ip`] = cam.ip ?? ''
+		v[`ccu${n}_type`] = cam.type ?? ''
+		for (const k of CCU_KEY_VARS) v[`ccu${n}_${k}`] = cam.values?.[k] ?? ''
+	}
+	const vs = state.virtualPTZ ?? []
+	const vsel = vs.find((x) => x.selected)
+	v.vptz_selected = vsel?.input ?? 0
+	v.vptz_selected_name = vsel?.name ?? ''
+	for (const x of vs) {
+		v[`vptz_${x.input}_zoom`] = Number(x.zoom ?? 1).toFixed(1)
+		v[`vptz_${x.input}_mode`] = x.mode ?? ''
+		v[`vptz_${x.input}_face`] = x.face ?? ''
+		v[`vptz_${x.input}_status`] = x.following ? `AUTO ${x.face}` : `${Number(x.zoom ?? 1).toFixed(1)}x`
+	}
 	return v
 }
 
@@ -159,9 +272,82 @@ export function feedbackState(state, id, o = {}) {
 			return (state.heldChanges ?? 0) > 0
 		case 'changes_on_take':
 			return state.changesDirectLive === false
+		// ME 2: everything is off while ME 2 is off (older HongMix: no "me2" at all)
+		case 'me2_on':
+			return !!state.me2?.on
+		case 'me2_program':
+			return !!state.me2?.on && state.me2.program === Number(o.input)
+		case 'me2_preview':
+			return !!state.me2?.on && state.me2.preview === Number(o.input)
+		case 'me2_ftb':
+			return !!state.me2?.on && !!state.me2.ftb
+		case 'master_ftb':
+			return !!state.me2?.on && !!state.master?.ftb
+		case 'me2_follow':
+			return !!state.me2?.on && !!state.me2.follow
+		// CCU (HongMix 2.9.6+): camera option '' = the selected camera; "tally" is "program" / "preview" / ""
+		case 'ccu_tally_program':
+			return ccuCamera(state, o.camera)?.tally === 'program'
+		case 'ccu_tally_preview':
+			return ccuCamera(state, o.camera)?.tally === 'preview'
+		case 'ccu_selected': {
+			const cam = ccuCamera(state, o.camera)
+			return !!cam && (cam.selected === true || cam.cam === state.ccu?.selected)
+		}
+		case 'ccu_auto_iris':
+			return !!ccuCamera(state, o.camera)?.autoIris
+		case 'ccu_bars':
+			return ccuCamera(state, o.camera)?.values?.bars === 'ON'
+		case 'ccu_detail':
+			return ccuCamera(state, o.camera)?.values?.detail === 'ON'
+		case 'ccu_knee':
+			return ccuCamera(state, o.camera)?.values?.knee === 'ON'
+		case 'ccu_calling':
+			return !!ccuCamera(state, o.camera)?.calling
+		case 'ccu_panel_active':
+			return !!state.ccu?.panelActive
+		case 'ccu_coarse':
+			return !!state.ccu?.coarse
+		case 'ccu_supported':
+			return ccuSupports(ccuCamera(state, o.camera), o.control)
+		case 'ccu_unsupported': { // for greying a button: only when a camera is there and lacks the control
+			const cam = ccuCamera(state, o.camera)
+			return !!cam && !ccuSupports(cam, o.control)
+		}
+		case 'ccu_value': {
+			const n = ccuCamera(state, o.camera)?.numbers?.[o.control]
+			const want = Number(o.value)
+			if (typeof n !== 'number' || o.value === '' || Number.isNaN(want)) return false
+			return o.op === 'gt' ? n > want : o.op === 'lt' ? n < want : n === want
+		}
+		// data sources (HongMix 3.0.0; older HongMix: no dataSources, never on)
+		case 'data_stale':
+			return staleSources(state, o.source).length > 0
+		case 'data_freeze': {
+			const want = String(o.source ?? '').trim().toLowerCase()
+			return (state.dataSources ?? []).some((d) => d.freezeOnAir && (!want || String(d.name).toLowerCase() === want))
+		}
+		// Virtual PTZ: input '' = the one selected in HongMix
+		case 'vptz_following':
+			return !!vptzOf(state, o.input)?.following
+		case 'vptz_face': {
+			const x = vptzOf(state, o.input)
+			return !!x?.following && x.face === o.face
+		}
+		case 'vptz_on_air':
+			return !!vptzOf(state, o.input)?.onAir
+		case 'vptz_selected':
+			return !!vptzOf(state, o.input)?.selected
 		default:
 			return false
 	}
+}
+
+/** A Virtual PTZ entry by input number; '' / 0 = the one selected in HongMix. */
+export function vptzOf(state, input) {
+	const list = state?.virtualPTZ ?? []
+	const n = Number(input)
+	return n ? list.find((x) => x.input === n) : list.find((x) => x.selected)
 }
 
 /** Lists that shape the action/feedback dropdowns and presets: rebuild those when this changes. */
@@ -173,5 +359,8 @@ export function shapeKey(state) {
 		morePlayers(state).map((p) => [p.player, p.cues ?? []]),
 		(state.multiLayouts ?? []).map((m) => [m.input, m.scenes]),
 		state.talent?.messages ?? [],
+		ccuCameras(state).map((c) => [c.cam, c.input, c.name]),
+		(state.dataSources ?? []).map((d) => d.name),
+		(state.virtualPTZ ?? []).map((v) => [v.input, v.name]),
 	])
 }

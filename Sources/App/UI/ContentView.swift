@@ -41,9 +41,17 @@ enum AppLook {
     }
     static func syncTallyHeader(_ v: Bool) { if cachedTallyHeader != v { cachedTallyHeader = v } }
 
-    /// Compact look, always (no longer a setting): top bar on the window background (no band of its own), the
-    /// hardware look's audio strips at the clean look's sizes, transition tabs as one segmented row.
-    static let compact = true
+    /// Compact look option: top bar on the window background (no band of its own), the hardware look's audio
+    /// strips at the clean look's sizes, transition tabs as one segmented row. Off by default (as before).
+    static let compactKey = "appLookCompact"
+    private static var cachedCompact: Bool?
+    static var compact: Bool {
+        if let c = cachedCompact { return c }
+        let v = UserDefaults.standard.bool(forKey: compactKey)
+        cachedCompact = v
+        return v
+    }
+    static func syncCompact(_ v: Bool) { if cachedCompact != v { cachedCompact = v } }
 }
 
 enum AppSkin: String, CaseIterable, Identifiable {
@@ -193,6 +201,66 @@ struct HMBevel<S: InsettableShape>: ViewModifier {
     }
 }
 
+/// 2.9.6: the same relief as HMBevel on a rounded rectangle, from two images drawn once per corner radius (the
+/// SwiftUI shapes themselves, rendered by ImageRenderer) and stretched like a 9-slice: one image layer each instead
+/// of four gradient shapes per key (~2,800 shapes for 40 tiles). `defaults write … bevelFaces -bool false` = shapes.
+struct HMBevelFace: ViewModifier {
+    var cornerRadius: CGFloat
+    @ViewBuilder func body(content: Content) -> some View {
+        if !AppLook.hardware {
+            content
+        } else if BevelFaces.enabled, let f = BevelFaces.images(cornerRadius) {
+            let c = cornerRadius + 1
+            content
+                .overlay(Image(nsImage: f.face).resizable(capInsets: EdgeInsets(top: c, leading: c, bottom: c, trailing: c))
+                    .allowsHitTesting(false))
+                .background(alignment: .top) {
+                    Image(nsImage: f.drop).resizable(capInsets: EdgeInsets(top: c, leading: c, bottom: c + BevelFaces.dropPad, trailing: c))
+                        .padding(.bottom, -BevelFaces.dropPad).allowsHitTesting(false)
+                }
+        } else {
+            content.modifier(HMBevel(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
+        }
+    }
+}
+
+@MainActor enum BevelFaces {
+    static let enabled = UserDefaults.standard.object(forKey: "bevelFaces") as? Bool ?? true
+    /// Drawn at this size; the middle stretches (the gradient's middle is nearly flat, so it reads the same).
+    static let height: CGFloat = 22
+    static let dropPad: CGFloat = 2
+    private static var cache: [Int: (face: NSImage, drop: NSImage)] = [:]
+    static func images(_ r: CGFloat) -> (face: NSImage, drop: NSImage)? {
+        let key = Int((r * 100).rounded())
+        if let c = cache[key] { return c }
+        let shape = RoundedRectangle(cornerRadius: r, style: .continuous)
+        let w = 2 * (r + 1) + 6
+        let face = ZStack {
+            shape.fill(LinearGradient(stops: [
+                .init(color: .white.opacity(0.11), location: 0),
+                .init(color: .white.opacity(0.03), location: 0.48),
+                .init(color: .black.opacity(0.02), location: 0.52),
+                .init(color: .black.opacity(0.13), location: 1),
+            ], startPoint: .top, endPoint: .bottom))
+            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0.04), .black.opacity(0.28)],
+                                              startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
+        }.frame(width: w, height: height)
+        // HWDrop(opacity: 0.55, y: 1.2): two plain fills under the key, offset down
+        let drop = ZStack {
+            shape.fill(Color.black.opacity(0.55 * 0.45)).offset(y: 1.2 + 0.5)
+            shape.fill(Color.black.opacity(0.55 * 0.75)).offset(y: 1.2 * 0.6)
+        }.frame(width: w, height: height).frame(height: height + dropPad, alignment: .top)
+        func render<V: View>(_ v: V) -> NSImage? {
+            let ir = ImageRenderer(content: v)
+            ir.scale = max(2, NSScreen.screens.map(\.backingScaleFactor).max() ?? 2)
+            return ir.nsImage
+        }
+        guard let f = render(face), let d = render(drop) else { return nil }
+        cache[key] = (f, d)
+        return (f, d)
+    }
+}
+
 /// Raised-key drop shadow for the hardware look, drawn as two plain offset fills under the shape.
 /// SwiftUI's `.shadow` is rendered off-screen on every redraw: ~100 of them (tile keys, mixer strips)
 /// kept the GPU so busy in 2.3.7 that Program frames were dropped on every cut, fade and at launch.
@@ -210,7 +278,7 @@ struct HWDrop<S: Shape>: ViewModifier {
 
 extension View {
     func hwDrop<S: Shape>(_ shape: S, opacity: Double, y: CGFloat) -> some View { modifier(HWDrop(shape: shape, opacity: opacity, y: y)) }
-    func hmBevel(cornerRadius: CGFloat) -> some View { hmBevel(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)) }
+    func hmBevel(cornerRadius: CGFloat) -> some View { modifier(HMBevelFace(cornerRadius: cornerRadius)) }
     func hmBevel<S: InsettableShape>(_ shape: S) -> some View { modifier(HMBevel(shape: shape)) }
 
     func hmGlass(cornerRadius: CGFloat = 14, fallback: Color = Theme.panelDark) -> some View {
@@ -261,8 +329,12 @@ struct AudioMixerWindow: View {
     @AppStorage("audioInputStripsCollapsed") private var collapsed = false
 
     var body: some View {
-        AudioMixerPanel(sheet: $sheet, inputStripsCollapsed: $collapsed)
-            .overlay(alignment: .bottomTrailing) { MixerLinkButton().padding(8) }
+        // 2.9.6: the share button sits in its own bar under the strips (it floated over the right strip's S/→/⚙)
+        VStack(spacing: 0) {
+            AudioMixerPanel(sheet: $sheet, inputStripsCollapsed: $collapsed)
+            HStack { Spacer(); MixerLinkButton() }
+                .padding(.horizontal, 8).padding(.vertical, 4)
+        }
             .frame(minWidth: 320, minHeight: 360)
             .background(BrushedMetal(base: Theme.window))
             .onAppear { AudioMixerWindow.open += 1; engine.mixerVisible = false }
@@ -314,6 +386,10 @@ struct ContentView: View {
                                        strips: 1 + engine.visibleBuses.count + (audioInputStripsCollapsed ? 0 : activeAudioInputs.count),
                                        inputStripsCollapsed: audioInputStripsCollapsed,
                                        topFraction: monitorFraction)
+                // 2.9.6 (R4): the input/mixer row gets exactly the height that is left. With maxHeight .infinity the
+                // mixer's own minimum height made the row taller than the window: the tile scroll view ran on under
+                // the bottom bar, so its last row could never scroll into view.
+                let bottomH = max(0, geo.size.height - (lay.topHeight + SwitcherLayout.gap * 2) - 7)
                 VStack(spacing: 0) {
                     // Preview | transitions | Output — height follows the 16:9 monitors so nothing hangs below them
                     HStack(alignment: .top, spacing: SwitcherLayout.gap) {
@@ -361,8 +437,8 @@ struct ContentView: View {
                     // Inputs | module columns | audio mixer, with draggable dividers (ModuleDock.swift)
                     BottomRow(sheet: $sheet, audioInputStripsCollapsed: $audioInputStripsCollapsed,
                               autoMixerWidth: lay.mixerWidth, inputDockLeft: inputDockLeft)
-                        .frame(width: geo.size.width)
-                        .frame(maxHeight: .infinity)
+                        .frame(width: geo.size.width, height: bottomH)
+                        .clipped()
                     } else {
                     // Inputs (fill the rest) | Audio mixer docked right, same height
                     HStack(spacing: 0) {
@@ -377,8 +453,7 @@ struct ContentView: View {
                                 .frame(maxHeight: .infinity)
                         }
                     }
-                    .frame(width: geo.size.width)
-                    .frame(maxHeight: .infinity)
+                    .frame(width: geo.size.width, height: bottomH)
                     .clipped()
                     }
                 }
@@ -499,7 +574,7 @@ struct TopBar: View {
                     .help(L("녹화 폴더 디스크에 남은 녹화 가능 시간 (현재 비트레이트 기준)"))
             }
             DelayStatusChips()
-            EngineStatsChips(stats: engine.stats)
+            if StatsChipsHost.enabled { StatsChipsHost(engine: engine) } else { EngineStatsChips(stats: engine.stats) }
             if AppSkin.isMono && engine.anyRunning(kind: .stream) {
                 OnAirChip()
             }
@@ -570,6 +645,29 @@ struct EngineStatsChips: View {
             SystemLoadChips()
             SystemLagChip()
         }
+    }
+}
+
+/// 2.9.6 (on by default; `defaults write <bundle id> statsChipsIsolated -bool false` = as before, read at launch): the
+/// FPS / Render / CPU chips in their own NSHostingView. Their once-a-second ObservableObject publish then updates only
+/// that small view graph; in the main window's graph it flushed a transaction that re-placed the whole input
+/// LazyVGrid (measureBackwards over the tiles) during a scroll — the largest main-thread cost in a 2.9.6 profile.
+struct StatsChipsHost: NSViewRepresentable {
+    static let enabled = UserDefaults.standard.object(forKey: "statsChipsIsolated") as? Bool ?? true
+    let engine: SwitcherEngine
+
+    func makeNSView(context: Context) -> NSHostingView<AnyView> {
+        let v = NSHostingView(rootView: AnyView(EngineStatsChips(stats: engine.stats).environment(engine)))
+        v.sizingOptions = [.intrinsicContentSize]
+        v.setContentHuggingPriority(.required, for: .horizontal)
+        v.setContentHuggingPriority(.required, for: .vertical)
+        return v
+    }
+
+    func updateNSView(_ v: NSHostingView<AnyView>, context: Context) {}
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSHostingView<AnyView>, context: Context) -> CGSize? {
+        nsView.intrinsicContentSize
     }
 }
 
@@ -894,6 +992,18 @@ struct BottomBar: View {
     var body: some View {
         HStack(spacing: 6) {
             Button {
+                openWindow(id: "statistics")
+            } label: {
+                Image(systemName: "chart.bar.xaxis")
+                    .foregroundColor(.white)
+                    .frame(width: 30, height: 30)
+                    .background(Theme.button)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                    .hmBevel(cornerRadius: Theme.radius)
+            }
+            .buttonStyle(.plain)
+            .help(L("Statistics — 별도 모니터링 창 열기 (다른 디스플레이·데스크톱으로 이동 가능)"))
+            Button {
                 sheet = SheetRequest(kind: .media, editing: nil)
             } label: {
                 Text("Add Input")
@@ -917,24 +1027,11 @@ struct BottomBar: View {
                                 help: L("Instant Replay — 녹화 · 마크 · 슬로모션 재생"))
             ToolBarWindowButton(title: "Scopes", symbol: "waveform.path.ecg", windowID: "scopes",
                                 help: L("스코프 — 파형 · 벡터스코프 · 히스토그램"))
-            ToolBarWindowButton(title: "PTZ", symbol: "camera.metering.center.weighted", windowID: "ptz",
-                                help: L("PTZ 컨트롤 — 1~9 카메라 · WASD 이동 · Q/E 줌 · Z/X 포커스"))
-            ToolBarWindowButton(title: "CCU", symbol: "camera.aperture", windowID: "ccu",
-                                help: L("Camera Control (CCU) — 카메라 벽 · 노출 · 화이트밸런스 · PTZ"))
-            ToolBarWindowButton(title: "Talent Cue", symbol: "timer", windowID: "talentcue",
-                                help: L("Talent Cue — 발표자 화면: 메시지 · 타이머 · 사회자 원격"))
-            ToolBarWindowButton(title: "Video Cue", symbol: "play.rectangle.on.rectangle", windowID: "videocue",
-                                help: L("Video Cue — 큐 목록 재생: GO · STOP · 페이드"))
-            ToolBarWindowButton(title: "Title Desk", symbol: "captions.bubble", windowID: "titledesk",
-                                help: L("Title Desk — 이름·순위·프로그램 타이틀을 한 화면에서 준비하고 TAKE"))
-            ToolBarWindowButton(title: "MultiLayouts", symbol: "rectangle.3.group", windowID: "multilayouts",
-                                help: L("MultiLayouts — 상자 8개 레이아웃 · 장면 · 애니메이션 (SuperSource)"))
-            if remoteGuests {
-                ToolBarWindowButton(title: "Remote Guests", symbol: "phone.connection", windowID: "videocall",
-                                    help: L("Remote Guests — VDO.Ninja 게스트: 링크 · 대기실 · 준비 상태 · 채팅"))
-            }
+            // 2.9.5 (승훈): PTZ, Talent Cue, Video Cue, MultiLayouts, Remote Guests moved into Tools
             ToolBarWindowButton(title: "MultiView", symbol: "rectangle.split.3x3", windowID: "multiview",
                                 help: L("MultiView — 레이아웃 · 칸마다 화면 선택 · 여러 개 만들어 모니터에 보내기"))
+            Spacer()
+            // 2.9.6 (승훈): Audio Mixer toggle and ⋯ Tools sit at the right end of the bar
             Button {
                 engine.mixerVisible.toggle()
             } label: {
@@ -954,6 +1051,14 @@ struct BottomBar: View {
                 }
                 Button(L("MultiCorder 설정…")) { utilitySheet = .multiCorder }
                 Button(L("모든 출력 보기…")) { utilitySheet = .allOutputs }
+                Divider()
+                Button("PTZ") { openWindow(id: "ptz") }
+                Button("Camera Control (CCU)") { openWindow(id: "ccu") }
+                Button("Talent Cue") { openWindow(id: "talentcue") }
+                Button("Video Cue") { openWindow(id: "videocue") }
+                Button("Title Desk") { openWindow(id: "titledesk") }
+                Button("MultiLayouts") { openWindow(id: "multilayouts") }
+                if remoteGuests { Button("Remote Guests") { openWindow(id: "videocall") } }
                 Divider()
                 ToolWindowToggles()     // 2.9.4 v2: AUX / audio matrix / colour match / Stinger (✓ = open)
                 Divider()
@@ -976,36 +1081,15 @@ struct BottomBar: View {
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                     .hmBevel(cornerRadius: Theme.radius)
             }
-            .menuStyle(.borderlessButton)
+            // 2.9.6: button-style menu with a plain button draws our own label (a borderless menu drew it its own
+            // way: no background and an empty black square, U2/R2)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
+            .fixedSize()
             .help(L("도구: MultiCorder, 모든 출력, Overlay, 큐시트, 스케줄, 자막, 상황판, 스냅샷"))
 
-            Spacer()
-            Button {
-                openWindow(id: "statistics")
-            } label: {
-                Image(systemName: "chart.bar.xaxis")
-                    .foregroundColor(.white)
-                    .frame(width: 30, height: 30)
-                    .background(Theme.button)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                    .hmBevel(cornerRadius: Theme.radius)
-            }
-            .buttonStyle(.plain)
-            .help(L("Statistics — 별도 모니터링 창 열기 (다른 디스플레이·데스크톱으로 이동 가능)"))
-            VStack(alignment: .trailing, spacing: 1) {
-                // 2.8.5: the Web/API address left the bar (more room for the buttons) — Settings › Web server
-                if !engine.lastMessage.isEmpty {
-                    Text(engine.lastMessage)
-                        .font(.system(size: 10))
-                        .foregroundColor(.orange)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 360, alignment: .trailing)
-                        .help(engine.lastMessage)
-                }
-            }
-            .layoutPriority(-1)
+            // 2.9.5 (승훈): no orange status text in the bar; Statistics moved to the far left
         }
         .padding(.horizontal, AppSkin.isMono ? 10 : 8)
         .padding(.vertical, 5)
@@ -1084,6 +1168,7 @@ struct OutputBarButton: View {
                 if on {
                     let diskWarn = kind == .record && engine.recordingSafety.diskWarning
                     Text("● " + short).foregroundColor(error || diskWarn ? .orange : Color(red: 1, green: 0.42, blue: 0.38))
+                        .fixedSize().layoutPriority(2)      // 2.9.6: "● REC" always shows (R1)
                     let since = running.compactMap { $0.liveSince }.min()
                     let t = since.map { Int(ctx.date.timeIntervalSince($0)) } ?? 0
                     let mbps = running.map { $0.lastKbps }.reduce(0, +) / 1000
@@ -1093,12 +1178,14 @@ struct OutputBarButton: View {
                          (left != nil ? " · " + RecordingSafety.remainingText(left) : (mbps > 0 ? String(format: " · %.1f Mb/s", mbps) : "")))
                         .foregroundColor(diskWarn ? .orange : Color(white: 0.72))
                         .monospacedDigit()
+                        .fixedSize()            // 2.9.6: never "00:03:19 · 0.0…" (the bar's spacer gives way)
                 } else {
                     Text(short).foregroundColor(.white)
                 }
             }
             .font(.system(size: 12, weight: .semibold))
             .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)   // 2.9.6: the pill keeps its width; the bar's spacer gives way
             .padding(.horizontal, 14)
             .frame(height: 30)
             .background(on ? Theme.program.opacity(error ? 0.10 : 0.16) : Color.white.opacity(0.07))
@@ -1262,42 +1349,6 @@ struct ToolBarWindowButton: View {
         }
         .buttonStyle(.plain)
         .help(help)
-    }
-}
-
-struct MultiCorderBarButton: View {
-    @Environment(SwitcherEngine.self) var engine
-    @ViewState private var showSettings = false
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Button {
-                if engine.multiCorderOn { engine.stopMultiCorder() } else { engine.startMultiCorder() }
-            } label: {
-                Text("MultiCorder")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 14)
-                    .frame(height: 30)
-                    .background(engine.multiCorderOn ? (engine.multiCorderError != nil ? Color.orange : Theme.live) : Theme.button)
-            }
-            .buttonStyle(.plain)
-            .help(engine.multiCorderError ?? "")
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 10))
-                    .foregroundColor(.white.opacity(0.8))
-                    .frame(width: 22, height: 30)
-                    .background(Theme.button.opacity(0.8))
-            }
-            .buttonStyle(.plain)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-        .sheet(isPresented: $showSettings) {
-            MultiCorderSheet().environment(engine)
-        }
     }
 }
 

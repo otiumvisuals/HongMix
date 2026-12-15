@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 /// "Add Input" window: category list on the left, options on the right, OK / Cancel at the bottom.
 /// Also used to change the source of an existing input.
 struct InputEditorSheet: View {
+    /// Snapshot hook only ("addinput:omt-missing"): draw the OMT section as if libomt were not installed.
+    static var snapshotOMTMissing = false
     @Environment(SwitcherEngine.self) var engine
     @Environment(\.dismiss) private var dismiss
 
@@ -33,8 +35,35 @@ struct InputEditorSheet: View {
         case clock = "Clock"
         case prompter = "Teleprompter"
         case testSignal = "Test Signal"
+        case virtualPTZ = "Virtual PTZ"        // 3.0.0: VirtualPTZ.swift (a moving box of another input)
 
         var id: String { rawValue }
+
+        /// The name shown in the list: Korean in KO (product names such as NDI, OMT, Video Cue stay as they are).
+        /// rawValue stays the stable id (Category.order, API, saved choices).
+        var title: String {
+            switch self {
+            case .video: return L("비디오")
+            case .list: return L("목록")
+            case .colour: return L("색")
+            case .desktop: return L("화면 캡처")
+            case .image: return L("이미지")
+            case .photos: return L("사진")
+            case .powerpoint: return L("PDF 슬라이드")
+            case .title: return L("타이틀")
+            case .camera: return L("카메라")
+            case .stream: return L("스트림 / SRT")
+            case .browser: return L("웹 브라우저")
+            case .audio: return L("오디오 입력")
+            case .videoCall: return L("원격 게스트")
+            case .virtualSet: return L("가상 세트")
+            case .replay: return L("인스턴트 리플레이")
+            case .clock: return L("시계")
+            case .prompter: return L("텔레프롬프터")
+            case .testSignal: return L("테스트 신호")
+            default: return rawValue
+            }
+        }
 
         /// The heading the category sits under in the list.
         enum Group: CaseIterable {
@@ -57,7 +86,7 @@ struct InputEditorSheet: View {
             case .video, .list, .image, .photos, .powerpoint: return .media
             case .ndiDesktop, .omt, .stream, .browser, .videoCall: return .network
             case .title, .colour, .testSignal, .virtualSet, .multiLayout: return .content
-            case .replay, .videoCue, .clock, .prompter: return .production
+            case .replay, .videoCue, .clock, .prompter, .virtualPTZ: return .production
             }
         }
         /// Order inside a group.
@@ -96,6 +125,7 @@ struct InputEditorSheet: View {
             case .clock: return "clock"
             case .prompter: return "text.alignleft"
             case .testSignal: return "waveform.path.ecg.rectangle"
+            case .virtualPTZ: return "arrow.up.left.and.arrow.down.right"
             }
         }
         static func of(_ k: InputKind) -> Category {
@@ -153,6 +183,7 @@ struct InputEditorSheet: View {
     @ViewState private var audioChans = 0
     @ViewState private var confirmChrome = false
     @ViewState private var chromeMessage = ""
+    @ViewState private var chromeNeedsRelaunch = false   // 2.9.5: read off main (.task below)
 
     // stream
     @ViewState private var streamType: StreamType = .srtListener
@@ -178,6 +209,7 @@ struct InputEditorSheet: View {
     @ViewState private var cameraSelection = ""  // "av:<uniqueID>" or "dl:<index>"
     @ViewState private var cameraDeviceRefresh = 0
     @ViewState private var colorValue = Color.blue
+    @ViewState private var vptzDraft = VPTZDraft()
 
     init(kind: InputKind, editing: InputSource?) {
         self.editing = editing
@@ -258,7 +290,8 @@ struct InputEditorSheet: View {
                         if !cats.isEmpty {
                             Section(g.title) {
                                 ForEach(cats) { c in
-                                    Label(c.rawValue, systemImage: c.symbol).tag(c)
+                                    Label(c.title, systemImage: c.symbol).tag(c)
+                                        .foregroundColor(c == .audioPlayer && playerExists ? .secondary : nil)
                                 }
                             }
                         }
@@ -273,8 +306,10 @@ struct InputEditorSheet: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Form {
                         content
-                        Section {
-                            TextField(L("이름"), text: Binding(get: { cfg.name }, set: { cfg.name = $0; nameEdited = true }))
+                        if category != .virtualPTZ {
+                            Section {
+                                TextField(L("이름"), text: Binding(get: { cfg.name }, set: { cfg.name = $0; nameEdited = true }))
+                            }
                         }
                     }
                     .formStyle(.grouped)
@@ -305,6 +340,7 @@ struct InputEditorSheet: View {
     private func select(_ c: Category) {
         category = c
         ndiMode = c == .desktop ? 1 : 0
+        if c == .virtualPTZ, vptzDraft.source == nil { vptzDraft.source = VPTZCreateForm.sources(engine).first?.id }
         if !nameEdited { cfg.name = c == .testSignal ? L("테스트 신호") : InputEditorSheet.defaultName(kind) }
         prepareCategory()
     }
@@ -325,6 +361,11 @@ struct InputEditorSheet: View {
         case .replay: replaySection
         case .audioPlayer:
             Section("Audio Player") {
+                if playerExists {
+                    // 2.9.6: one Audio Player input (two would each get the same sound: twice as loud)
+                    Label(L("이미 있음: Audio Player 입력은 하나만 만들 수 있습니다"), systemImage: "exclamationmark.triangle.fill")
+                        .foregroundColor(.orange)
+                }
                 Text(L("음악 재생 입력입니다 (소리만). 곡 목록, 재생·셔플·반복·크로스페이드는 Audio Player 창이나 모듈에서 다룹니다. 볼륨·음소거·버스는 오디오 믹서의 이 채널에서 정합니다."))
                     .font(.caption).foregroundColor(.secondary)
             }
@@ -354,6 +395,8 @@ struct InputEditorSheet: View {
             }
         case .clock:
             ClockSettingsForm(settings: Binding(get: { cfg.clock ?? ClockSettings() }, set: { cfg.clock = $0 }))
+        case .virtualPTZ:
+            VPTZCreateForm(draft: $vptzDraft)
         case .testSignal:
             TestSignalForm(settings: Binding(get: { cfg.testSignal ?? TestSignalSettings() }, set: { cfg.testSignal = $0 }),
                            inputs: engine.inputs.filter { $0.id != cfg.id }.map { ($0.id.uuidString, $0.name) })
@@ -375,7 +418,7 @@ struct InputEditorSheet: View {
             }
         default:
             Section {
-                Text(Lf("%@ 입력은 HongMix에서 아직 지원하지 않습니다.", "\(category.rawValue)"))
+                Text(Lf("%@ 입력은 HongMix에서 아직 지원하지 않습니다.", category.title))
                     .foregroundColor(.secondary)
             }
         }
@@ -486,8 +529,16 @@ struct InputEditorSheet: View {
 
     @ViewBuilder private var omtSection: some View {
         Section(L("OMT 소스")) {
-            if mc_omt_available() == 0 {
+            if mc_omt_available() == 0 || Self.snapshotOMTMissing {
                 Text(L("OMT 라이브러리(libomt)를 찾을 수 없습니다.")).foregroundColor(.orange)
+                // 3.0.0: OMT is not bundled (install it once); say how and link the manual section
+                Text(L("HongMix에는 OMT가 들어 있지 않습니다. 공식 라이브러리 2개(libomt, libvmx)를 /usr/local/lib에 한 번 설치한 뒤 HongMix를 다시 여세요."))
+                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let url = URL(string: AppLanguage.current == .ko
+                    ? "https://github.com/HongMix/HongMix/blob/main/docs/manual/ko/03-inputs.md#omt"
+                    : "https://github.com/HongMix/HongMix/blob/main/docs/manual/en/03-inputs.md#omt") {
+                    Link(destination: url) { Label(L("설치 방법 보기 (설명서)"), systemImage: "book") }
+                }
             }
             HStack {
                 Text(omtSearching ? L("검색 중…") : Lf("%@개 발견", "\(omtSources.count)")).foregroundColor(.secondary)
@@ -572,15 +623,21 @@ struct InputEditorSheet: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(Lf("숨겨져도 %@ 계속 그리기", b.name))
-                            Text(ChromeKeepAlive.needsRelaunch(bundleID: b.bundleID)
+                            Text(chromeNeedsRelaunch
                                  ? L("다른 데스크탑에 있으면 브라우저가 화면 그리기를 멈춥니다. 계속 그리기 모드로 다시 열면 탭은 복원됩니다.")
                                  : L("계속 그리기 모드로 실행 중입니다."))
                                 .font(.caption).foregroundColor(.secondary)
                         }
                         Spacer()
-                        if ChromeKeepAlive.needsRelaunch(bundleID: b.bundleID) {
+                        if chromeNeedsRelaunch {
                             Button(Lf("%@ 다시 실행", b.name)) { confirmChrome = true }
                         }
+                    }
+                    // 2.9.5: the browser's arguments (sysctl, or `ps` as fallback) are read off the main thread once per
+                    // browser and after a relaunch, not on every redraw of the sheet
+                    .task(id: "\(b.bundleID)|\(chromeMessage)") {
+                        let id = b.bundleID
+                        chromeNeedsRelaunch = await Task.detached(priority: .utility) { ChromeKeepAlive.needsRelaunch(bundleID: id) }.value
                     }
                     if !chromeMessage.isEmpty { Text(chromeMessage).font(.caption) }
                 }
@@ -779,6 +836,11 @@ struct InputEditorSheet: View {
                  ? L("Chromium: 권한 없이 60fps, 소리는 오디오 믹서로. 단 H.264/AAC 영상(일부 사이트)은 재생되지 않으니 그런 페이지는 Safari/WebKit을 고르세요 (화면 기록 권한 필요).")
                  : L("이 빌드에는 내장 Chromium이 없어 Safari/WebKit으로 표시됩니다."))
                 .font(.caption).foregroundColor(.secondary)
+            if !cfg.browserUseWebKit && ChromiumLoad.afterRestart {
+                // 2.9.5: Chromium loads only at launch (when the session has a Chromium input)
+                Label(L("Chromium은 HongMix를 다시 시작하면 적용됩니다. 그때까지 Safari/WebKit으로 표시합니다."), systemImage: "arrow.clockwise")
+                    .font(.caption).foregroundColor(BC.warn)
+            }
             Text(L("출력보다 작게 지정하면 가운데에 그 크기로 표시됩니다. 위치는 입력 설정 → Position에서 옮깁니다. 페이지는 Preview/Output 화면에서 바로 클릭·스크롤·입력해서 조작합니다 (Esc로 해제)."))
                 .font(.caption).foregroundColor(.secondary)
         }
@@ -906,8 +968,15 @@ struct InputEditorSheet: View {
 
     // MARK: Logic
 
+    /// 2.9.6: an Audio Player input already exists (adding: only one; editing it: itself doesn't count)
+    private var playerExists: Bool {
+        engine.inputs.contains { $0.kind == .audioPlayer && $0.id != editing?.id }
+    }
+
     private var isValid: Bool {
         guard category.available else { return false }
+        if category == .virtualPTZ { return vptzDraft.source != nil }
+        if kind == .audioPlayer && playerExists { return false }
         switch kind {
         case .media: return category == .list ? cfg.playlist.count > 1 : !cfg.url.isEmpty
         case .stream:
@@ -1159,6 +1228,12 @@ struct InputEditorSheet: View {
         // channels ticked in the grid: Add makes one strip per pick (as the grid's own button does)
         // only for a new input (editing one: OK saves it, as before); channels of another device are not kept
         let ticked = chanSelected.filter { $0 < audioChans }
+        if editing == nil, category == .virtualPTZ {   // 3.0.0: one input per name (VirtualPTZ.swift)
+            VPTZCreateForm.commit(vptzDraft, engine)
+            ContentView.apiOpenWindow?("virtualptz")
+            dismiss()
+            return
+        }
         if editing == nil, kind == .audio, audioChans > 2, !ticked.isEmpty {
             addChannels(AudioChannelPick.picks(selected: ticked, mono: chanAllMono))
             return
@@ -1166,7 +1241,10 @@ struct InputEditorSheet: View {
         var c = cfg
         c.kind = kind
         if !kind.isAudioOnly { c.hiddenInInputs = false }
-        if editing == nil, kind == .audioPlayer { c.audioFollowsVideo = false }   // music: always heard, not only on air
+        if editing == nil, kind == .audioPlayer {
+            c.audioFollowsVideo = false     // music: always heard, not only on air
+            c.volume = 0                    // 2.9.6: the fader starts at −∞ (silent) until raised
+        }
         switch kind {
         case .stream:
             c.url = buildStreamURL()

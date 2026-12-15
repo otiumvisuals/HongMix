@@ -106,54 +106,13 @@ struct StatisticsSheet: View {
     }
 
     private var overviewContent: some View {
-        PreflightSafetyDashboard(engine: engine, items: checkItems, lastCheck: lastFullCheck,
+        PreflightSafetyDashboard(engine: engine, snapshot: checkItems, lastCheck: lastFullCheck,
                                  runCheck: runFullCheck, saveReport: saveDiagnosticReport)
     }
 
     private var allSRTStats: [SRTStats] {
         engine.inputs.compactMap { ($0 as? FFmpegInput)?.srtStats() }
             + engine.outputs.compactMap { $0.srtStats() }
-    }
-
-    private var broadcastHealthSection: some View {
-        let budget = engine.format.frameDuration * 1000
-        let renderer: PreflightItem.Level = engine.droppedTicks > 0 || engine.renderMsPeak > budget ? .warn : .ok
-        let audioPeak = max(engine.audioMixer.master.0, engine.audioMixer.master.1)
-        let audio: PreflightItem.Level = audioPeak < 0.003 || audioPeak > 0.99 ? .warn : .ok
-        let inputs: PreflightItem.Level = engine.inputs.contains(where: { $0.isLiveSource && $0.signalLost }) ? .fail : .ok
-        let srt = allSRTStats
-        let network: PreflightItem.Level = srt.contains(where: { $0.lossPercent > 1 || $0.dropped > 0 }) ? .fail
-            : (srt.contains(where: { $0.lossPercent > 0.3 || ($0.latencyMs > 0 && $0.rttMs * 4 > Double($0.latencyMs)) }) ? .warn : .ok)
-        let output: PreflightItem.Level = engine.outputs.contains(where: { $0.state == Int32(MC_STATE_ERROR) }) ? .fail : .ok
-        let diskGB = freeDiskGB
-        let storage: PreflightItem.Level = diskGB.map { $0 < 5 ? .fail : ($0 < 50 ? .warn : .ok) } ?? .ok
-        return GroupBox(L("방송 시스템")) {
-            HStack(spacing: 8) {
-                healthCard(L("렌더러"), renderer, renderer == .ok ? L("정상") : L("확인 필요"))
-                healthCard(L("오디오"), audio, audio == .ok ? L("정상") : L("레벨 확인"))
-                healthCard(L("입력"), inputs, inputs == .ok ? Lf("%@개 정상", "\(engine.inputs.count)") : L("신호 끊김"))
-                healthCard(L("네트워크"), network, srt.isEmpty ? L("SRT 연결 없음") : (network == .ok ? L("정상") : L("확인 필요")))
-                healthCard(L("출력"), output, engine.outputs.contains(where: { $0.running }) ? L("실행 중") : L("대기"))
-                healthCard(L("저장 공간"), storage, diskGB.map { String(format: L("%.0f GB 남음"), $0) } ?? "—")
-            }
-            .padding(4)
-        }
-    }
-
-    private func healthCard(_ title: String, _ level: PreflightItem.Level, _ detail: String) -> some View {
-        let color: Color = level == .ok ? .green : (level == .warn ? .orange : .red)
-        return HStack(alignment: .top, spacing: 7) {
-            Circle().fill(color).frame(width: 9, height: 9).padding(.top, 3)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Text(detail).font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 6).fill(color.opacity(0.10)))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(color.opacity(0.25)))
     }
 
     private var connectedDevicesSection: some View {
@@ -197,79 +156,9 @@ struct StatisticsSheet: View {
         return rows
     }
 
-    private var systemResourcesSection: some View {
-        let info = ProcessInfo.processInfo
-        let memoryGB = Double(info.physicalMemory) / 1_073_741_824
-        let thermal: String
-        let thermalColor: Color
-        switch info.thermalState {
-        case .nominal: thermal = L("정상"); thermalColor = .green
-        case .fair: thermal = L("주의"); thermalColor = .yellow
-        case .serious: thermal = L("높음"); thermalColor = .orange
-        case .critical: thermal = L("위험"); thermalColor = .red
-        @unknown default: thermal = "—"; thermalColor = .secondary
-        }
-        return GroupBox(L("시스템 자원")) {
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 9) {
-                resourceRow("GPU", MetalContext.shared.device.name)
-                resourceRow(L("CPU 코어"), "\(info.processorCount)")
-                resourceRow(L("메모리"), String(format: "%.1f GB", memoryGB))
-                resourceRow(L("SSD 여유"), freeDiskGB.map { String(format: "%.0f GB", $0) } ?? "—")
-                GridRow {
-                    Text(L("온도 상태")).foregroundColor(.secondary)
-                    HStack(spacing: 5) { Circle().fill(thermalColor).frame(width: 8, height: 8); Text(thermal) }
-                }
-            }
-            .font(.system(size: 11))
-            .padding(4)
-        }
-        .frame(width: 300, alignment: .topLeading)
-    }
-
-    private func resourceRow(_ label: String, _ value: String) -> some View {
-        GridRow { Text(label).foregroundColor(.secondary); Text(value).lineLimit(1) }
-    }
-
     private var freeDiskPath: String {
         let configured = engine.outputs.first(where: { $0.config.kind == .record })?.config.recordFolder ?? "~/Movies"
         return (configured as NSString).expandingTildeInPath
-    }
-
-    /// Read in the view body: cached, measured in the background (the volume query can block the main thread
-    /// for hundreds of ms on a busy disk). nil until the first measurement is in.
-    private var freeDiskGB: Double? {
-        DiskSpace.cachedFreeBytes(at: freeDiskPath).map { Double($0) / 1e9 }
-    }
-
-    private var overviewActions: some View {
-        HStack(spacing: 10) {
-            Button(L("전체 점검 실행")) { runFullCheck() }
-            Button(L("진단 보고서 저장…")) { saveDiagnosticReport() }
-            Spacer()
-            if let date = lastFullCheck {
-                Text(Lf("마지막 전체 점검: %@", date.formatted(date: .omitted, time: .standard)))
-                    .font(.caption).foregroundColor(.secondary)
-            }
-        }
-    }
-
-    private var preflightIssuesSection: some View {
-        GroupBox(L("점검 결과")) {
-            VStack(spacing: 5) {
-                ForEach(checkItems.filter { $0.level != .ok }) { item in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: item.level == .warn ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
-                            .foregroundColor(item.level == .warn ? .orange : .red)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(item.title).font(.system(size: 12, weight: .semibold))
-                            Text(item.detail).font(.system(size: 11)).foregroundColor(.secondary)
-                        }
-                        Spacer()
-                    }
-                }
-            }
-            .padding(4)
-        }
     }
 
     private var networkSummarySection: some View {
@@ -282,7 +171,8 @@ struct StatisticsSheet: View {
                 stat(L("최대 RTT"), String(format: "%.1f ms", worstRTT), warn: worstRTT > 100)
                 stat(L("최대 손실"), String(format: "%.2f %%", worstLoss), warn: worstLoss > 0.3)
                 stat("NDI Runtime", mc_ndi_available() != 0 ? L("로드됨") : L("설치 안 됨"), warn: mc_ndi_available() == 0)
-                stat(L("실행 중인 스트림"), "\(engine.outputs.filter { $0.config.kind == .stream && $0.running }.count)")
+                stat(L("실행 중인 스트림"), "\(engine.outputs.filter { $0.config.kind == .stream && $0.health == .live }.count)",
+                     warn: engine.outputs.contains { $0.config.kind == .stream && $0.health == .failing })
                 Spacer()
             }
             .padding(4)
@@ -412,11 +302,19 @@ struct StatisticsSheet: View {
                         Text("\(st.late)").monospacedDigit().foregroundColor(st.late > 0 ? .orange : .primary)
                         Text("\(i.video.sourceDropped)").monospacedDigit()
                             .foregroundColor(i.video.sourceDropped > 0 ? .orange : .primary)
-                        Text(String(format: "%.0f ms", Double(i.audio.available) / 48.0)).monospacedDigit()
+                        let split = i.underflowSplit
+                        Text(String(format: "%.0f ms", Double(i.audio.available) / 48.0)
+                             + (split.jitterExtraMs > 0 ? String(format: " (+%d)", split.jitterExtraMs) : "")).monospacedDigit()
+                            .help(split.jitterExtraMs > 0 ? L("괄호: 적응형 지터 버퍼가 지금 더한 시간(ms)") : "")
                         // Both old columns counted the same `got < n` event in AudioMixer.mix.
                         // Show that one input-ring underrun once; output-ring underruns remain below.
-                        Text("\(audio.shortReads)").monospacedDigit()
-                            .foregroundColor(audio.shortReads > 0 ? .red : .primary)
+                        // 2.9.6: then (ring starved / source silent), judged ~1.5 s after each underrun
+                        (Text("\(audio.shortReads)").foregroundColor(audio.shortReads > 0 ? .red : .primary)
+                         + Text(split.starved + split.silent > 0 ? " (" : "").foregroundColor(.secondary)
+                         + Text(split.starved + split.silent > 0 ? "\(split.starved)" : "").foregroundColor(split.starved > 0 ? .red : .secondary)
+                         + Text(split.starved + split.silent > 0 ? " / \(split.silent))" : "").foregroundColor(.secondary))
+                            .monospacedDigit()
+                            .help(L("괄호: 링 부족 / 소스 무음. 링 부족 = 소리는 (늦게) 왔는데 HongMix 버퍼가 비었음 — HongMix 쪽 문제. 소스 무음 = 소스가 그동안 소리를 보내지 않음 (멈춤, 끊김, 손실). 언더런 뒤 약 1.5초에 판정합니다."))
                         let minPCM = audio.minReadAvailable.map { String(format: "%.0f", Double($0) / 48.0) } ?? "—"
                         let ffQueue = decoderAudio.map {
                             String(format: "%.0f/%.0f · %llu/%.0f",
@@ -713,14 +611,33 @@ private final class DashboardStereoMeterView: NSView {
 
 private struct PreflightSafetyDashboard: View {
     let engine: SwitcherEngine
-    let items: [PreflightItem]
     let lastCheck: Date?
     let runCheck: () -> Void
     let saveReport: () -> Void
+    /// 2.9.6: the output entries are rebuilt every second (the overview runs in a 1 s TimelineView), the rest is
+    /// the last full check. A stream that can't connect turns the checklist red at once, as the status dot does.
+    /// Built once per redraw (here), not once per use in the body.
+    private let items: [PreflightItem]
+    private let pass: Int
+    private let warnings: Int
+    private let blocked: Int
 
-    private var pass: Int { items.filter { $0.level == .ok }.count }
-    private var warnings: Int { items.filter { $0.level == .warn }.count }
-    private var blocked: Int { items.filter { $0.level == .fail }.count }
+    init(engine: SwitcherEngine, snapshot: [PreflightItem], lastCheck: Date?,
+         runCheck: @escaping () -> Void, saveReport: @escaping () -> Void) {
+        self.engine = engine; self.lastCheck = lastCheck; self.runCheck = runCheck; self.saveReport = saveReport
+        var list: [PreflightItem]
+        if let at = snapshot.firstIndex(where: { $0.group == "outputs" }) {
+            list = snapshot.filter { $0.group != "outputs" }
+            list.insert(contentsOf: engine.outputPreflightItems(), at: min(at, list.count))
+        } else {
+            list = snapshot + engine.outputPreflightItems()
+        }
+        items = list
+        pass = list.filter { $0.level == .ok }.count
+        warnings = list.filter { $0.level == .warn }.count
+        blocked = list.filter { $0.level == .fail }.count
+    }
+
     private var readiness: Int {
         guard !items.isEmpty else { return 0 }
         return max(0, min(100, Int((Double(pass) + Double(warnings) * 0.5) / Double(items.count) * 100)))
@@ -733,13 +650,15 @@ private struct PreflightSafetyDashboard: View {
                 centerPanel.frame(maxWidth: .infinity)
                 readinessPanel.frame(width: 250)
             }
-            .frame(minHeight: 590)
+            // 2.9.6: no fixed 590 pt row (its content sat centred in it: big gaps above and below, U6)
             HStack(alignment: .top, spacing: 12) {
                 incidentPanel.frame(maxWidth: .infinity)
                 recoveryPanel.frame(width: 390)
                 savePanel.frame(width: 260)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)     // 2.9.6: its own height, top-aligned (no empty bands, U6)
+        .frame(maxWidth: .infinity, alignment: .top)
     }
 
     private var checklistPanel: some View {
@@ -792,14 +711,14 @@ private struct PreflightSafetyDashboard: View {
                         Label(L("프로그램 신뢰 상태"), systemImage: blocked == 0 ? "checkmark.circle.fill" : "xmark.octagon.fill")
                             .font(.headline).foregroundColor(blocked == 0 ? .green : .red)
                         Spacer()
-                        Text(blocked == 0 ? L("차단 문제 없음") : Lf("차단 문제 %@개", "\(blocked)"))
+                        Text(blocked == 0 ? L("차단 문제 없음") : (blocked == 1 ? L("차단 문제 1개") : Lf("차단 문제 %@개", "\(blocked)")))
                             .font(.caption).foregroundColor(.secondary)
                     }
                     HStack(spacing: 6) {
                         confidenceCard(L("비디오"), engine.formatLabel, blocked == 0)
                         confidenceCard(L("오디오"), masterDBText, max(engine.audioMixer.master.0, engine.audioMixer.master.1) > 0.003)
                         confidenceCard("SRT", engine.srtMonitor.links.isEmpty ? L("연결 없음") : L("연결됨"), !engine.srtMonitor.links.contains { $0.level == 2 })
-                        confidenceCard(L("녹화"), outputState(.record), !engine.outputs.contains { $0.config.kind == .record && $0.state == Int32(MC_STATE_ERROR) })
+                        confidenceCard(L("녹화"), outputState(.record), !engine.outputs.contains { $0.config.kind == .record && $0.health == .failing })
                     }
                 }
                 .padding(4)
@@ -896,9 +815,8 @@ private struct PreflightSafetyDashboard: View {
                             Image(systemName: output.config.kind.symbol)
                             Text(output.config.name).lineLimit(1)
                             Spacer()
-                            Circle().fill(output.state == Int32(MC_STATE_ERROR) ? Color.red : (output.running ? Color.green : Color.gray))
-                                .frame(width: 9, height: 9)
-                            Text(output.running ? L("실행 중") : L("대기")).font(.caption).foregroundColor(.secondary)
+                            Circle().fill(healthColor(output.health)).frame(width: 9, height: 9)
+                            Text(healthLabel(output)).font(.caption).foregroundColor(healthColor(output.health))
                         }
                     }
                     if engine.outputs.isEmpty { Text(L("설정된 출력 없음")).foregroundColor(.secondary) }
@@ -919,8 +837,10 @@ private struct PreflightSafetyDashboard: View {
                     HStack(spacing: 8) {
                         Text(incident.time.formatted(date: .omitted, time: .standard)).monospacedDigit().foregroundColor(.secondary)
                         Text(engine.blackbox.kindLabel(incident.kind)).foregroundColor(.orange).frame(width: 80, alignment: .leading)
-                        Text(incident.detail).lineLimit(1)
-                        Spacer()
+                        // 2.9.6: wraps (two lines) instead of cutting the reason; full text on hover (U5)
+                        Text(incident.detail).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .help(incident.detail)
                     }
                     .font(.system(size: 10))
                 }
@@ -993,8 +913,23 @@ private struct PreflightSafetyDashboard: View {
 
     private func outputState(_ kind: OutputKind) -> String {
         let matching = engine.outputs.filter { $0.config.kind == kind }
+        if matching.contains(where: { $0.health == .failing }) { return L("오류") }
+        if matching.contains(where: { $0.health == .connecting }) { return L("연결 중…") }
         if matching.contains(where: { $0.running }) { return L("실행 중") }
         return matching.isEmpty ? L("설정 안 됨") : L("준비")
+    }
+}
+
+/// 2.9.6: one colour/label rule for output health in every Statistics view (red = failing, never green).
+fileprivate func healthColor(_ h: OutputChannel.Health) -> Color {
+    switch h { case .failing: return .red; case .connecting: return .orange; case .live: return .green; case .idle: return .gray }
+}
+fileprivate func healthLabel(_ o: OutputChannel) -> String {
+    switch o.health {
+    case .failing: return o.config.kind == .stream ? L("연결 안 됨") : L("오류")
+    case .connecting: return L("연결 중…")
+    case .live: return L("실행 중")
+    case .idle: return L("대기")
     }
 }
 
@@ -1005,8 +940,10 @@ private struct OutputStatRow: View {
         GridRow {
             Text(output.config.name)
             Text(output.config.kind.label).foregroundColor(.secondary)
-            Text(output.running ? (output.message.isEmpty ? L("실행 중") : output.message) : L("중지"))
-                .foregroundColor(output.state == Int32(MC_STATE_ERROR) ? .orange : (output.running ? .green : .secondary))
+            Text(output.running ? (output.message.isEmpty ? L("실행 중")
+                                   : String(output.message.split(separator: "\n", maxSplits: 1).first ?? "")) : L("중지"))
+                .foregroundColor(output.health == .idle ? .secondary : healthColor(output.health))
+                .help(output.message)
             Text(output.statsText.isEmpty ? "—" : output.statsText).monospacedDigit()
         }
         .font(.system(size: 12))

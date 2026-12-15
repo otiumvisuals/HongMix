@@ -1,4 +1,4 @@
-<sub>HongMix 2.9.1 Manual · [Contents](README.md)</sub>
+<sub>HongMix 3.0.0 Manual · [Contents](README.md)</sub>
 
 # 15. Settings tabs
 
@@ -49,6 +49,7 @@ You can change it after stopping all outputs. Inputs are scaled to the program f
 | | **First click acts in windows in the back** | Buttons in a back window such as Video Cue act on the first click | Off |
 | **Playback** | **File frame-rate conform (60 ↔ 59.94)** | Plays a 60.00 file 0.1% slower in a 59.94 program to remove the drop that happened about every 17 seconds (sound is matched too) | |
 | | **Input thumbnail smoothness** | Only the small pictures on input tiles run at 6, 15 or 30 fps. Program, stream and recording always run at full speed | |
+| | **Pause thumbnails while scrolling** (2.9.5, off) | With many inputs, the small pictures hold still while you scroll the input area and move again about 0.15 s after scrolling stops. Tally and names keep updating. Tiles scrolled out of sight are never drawn, with or without this option, and show their last picture at once when they come back | |
 | | **Loop new video inputs** | The default Loop value for new videos | Off |
 | | **Lighten unseen inputs** | Web pages that aren't visible anywhere at 5 fps, AI background removal on 1 frame in 6 | Off |
 | **On-Air Safety** | **One tally rule** | Inputs in layers and MultiLayout boxes light red too | Off |
@@ -73,6 +74,8 @@ You can change it after stopping all outputs. Inputs are scaled to the program f
 | **Compact look** | Puts the top status row into the window background, makes audio channels smaller, and puts the transition tabs on one line | Off |
 | **Modules layout (experimental)** | A quick-control column between the inputs and the Audio Mixer (Video Cue · Talent Cue · Scoreboard · Replay · PTZ). Add modules in **View › Modules** | Off |
 | **Show the clock above the transition column** | The current time above the transition column | Off |
+
+<p align="center"><img src="../../screenshots/3.0.0/d-tile-options-en.png" width="480" alt="Input tile options"></p>
 
 > [!TIP]
 > **Use it when — compact look** you want to see more input tiles on one screen of a 13–14 inch laptop.
@@ -99,6 +102,13 @@ Version and build, credits, contact, and open-source **View notices**.
 
 Press a key to attach a function. You can also set an input number or name and a value. Some functions, such as **NextPicture** / **PreviousPicture**, control Program (or Preview if there is none) when the input is left empty.
 
+
+## Engine (3.0.0 additions)
+- **Fill short audio gaps** and **Adaptive audio buffer for NDI and SRT** (both off, experimental): see [7. Audio mixer](07-audio-mixer.md#audio-dropouts-from-ndi-and-srt-inputs-300).
+- **Input tiles**: **AppKit tiles (fast scrolling)** (on; off = the 2.9.5 tile grid) and **Metal tile video (even thumbnails)** (off; thumbnails move evenly with the display, about 8% more GPU). Both apply after a restart; **Restart now** asks first if outputs are running.
+- **Chromium in a separate process** (off, experimental): see [19. Performance and diagnostics](19-performance-and-diagnostics.md#chromium-in-a-separate-process-300).
+- **Settings › General › Safety** adds **New Teleprompter inputs: Never on air** and **Audio key can mute one bus only** (both off). **Settings › Appearance** adds **Show each output's source in the External Outputs list** (off).
+
 ---
 
 [← 14. HyperDeck and Videohub](14-hyperdeck-videohub.md) · [Contents](README.md) · [16. Troubleshooting and known limits →](16-troubleshooting.md)
@@ -108,4 +118,9 @@ Press a key to attach a function. You can also set an input number or name and a
 - **DeckLink scheduled playback** (off, untested on hardware): outputs run on the card's clock. Applies when the output restarts.
 - **Recover DeckLink outputs when the device is reconnected** (off, untested on hardware): outputs and inputs reopen on the device with the same name.
 - **Input frame sync** (off): moves the pick point when input frames land on the tick boundary and repeat or skip. Applies after restarting the app.
+- **Audio on its own clock** (off, 2.9.5): the audio mix runs every 10 ms apart from the video render, so output sound keeps going when the render stalls briefly. Replay and ISO sound may be about 10–20 ms late. Applies after restarting the app.
+- **One GPU wait** (off, experimental, 2.9.5): Program, Preview, buses and displays wait for the GPU once per frame instead of once per pass. Rendering is a little faster, but in testing sound received back over NDI had more dropouts, so the default stays the 2.9.4 timing. Applies after restarting the app.
+- **Always prepare Chromium** (off, 2.9.5): when off, Chromium is prepared at launch only if the last session has a Chromium browser input; otherwise browser inputs show in Safari/WebKit until the next launch (Chromium changes how the whole app manages memory, so it is safer not to load it when unused). Applies after restarting the app.
 - **Browser popups**: open in this input (default, as before) or block. Applies when the page reopens.
+- **Receive NDI as UYVY** (off, experimental, 3.0.0): NDI inputs arrive as UYVY (4:2:2) instead of BGRA, halving the memory and copying per input. Sources with alpha (key/fill) still arrive as BGRA. Color is converted as BT.709 for HD and up, BT.601 for SD, video levels. Applies when the NDI input restarts.
+- **Display refresh hint** (3.0.0): when the main display's refresh rate doesn't match the project frame rate (for example a 120 Hz ProMotion or 60 Hz screen with a 59.94 or 50 project), a short note appears at the top of this tab. Setting System Settings › Displays › Refresh Rate to match the project (59.94 Hz, 50 Hz …) makes thumbnails and previews move more smoothly. Outputs are not affected.

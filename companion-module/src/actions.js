@@ -1,4 +1,7 @@
 // Actions: each one is a HongMix API call (GET /api/?Function=…&Input=…&Value=…).
+// The hand-made ones below come first; every other documented function is generated from functions.json.
+import { generatedActions } from './functions.js'
+import { CCU_CONTROLS, ccuCameras } from './state.js'
 
 export function choices(state) {
 	const inputs = (state?.inputs ?? []).map((i) => ({ id: String(i.number), label: `${i.number}. ${i.name}` }))
@@ -10,7 +13,12 @@ export function choices(state) {
 	// Aux 1–3 (= Output 2–4): the fixed sources first, then every input by number
 	const auxSources = ['Program', 'Preview', 'Clean', 'ME2', 'MultiView'].map((id) => ({ id, label: id })).concat(inputs)
 	const auxes = [1, 2, 3].map((k) => ({ id: String(k), label: `Aux ${k} (Output ${k + 1})` }))
-	return { inputs, cues, mls, messages, overlays, transitions, auxSources, auxes }
+	// CCU cameras: 'CAM n · name' by HongMix input number; the option list adds '' = the CCU's selected camera
+	const ccuCams = ccuCameras(state).map((x) => ({ id: String(x.input), label: `CAM ${x.cam} · ${x.name}` }))
+	// Virtual PTZ inputs (HongMix 3.0.0+); '' = the one selected in HongMix
+	const vptz = [{ id: '', label: 'Selected Virtual PTZ' }].concat(
+		(state?.virtualPTZ ?? []).map((v) => ({ id: String(v.input), label: `${v.input}. ${v.name}` })))
+	return { ccuCams, inputs, cues, mls, messages, overlays, transitions, auxSources, auxes, vptz }
 }
 
 const input = (c) => ({
@@ -22,14 +30,60 @@ const input = (c) => ({
 	allowCustom: true, // a number or a name, also for inputs added later
 })
 
-/** `send(fn, { input, value })` calls the API. */
-export function actionDefinitions(state, send) {
+/** Camera option of the CCU actions and feedbacks: '' = the camera the CCU has selected. */
+export const ccuCameraOption = (c) => ({
+	type: 'dropdown',
+	id: 'camera',
+	label: 'Camera',
+	choices: [{ id: '', label: 'Selected camera' }, ...c.ccuCams],
+	default: '',
+	allowCustom: true, // a HongMix input number
+})
+export const ccuControlOption = (onlyNumbers = false) => {
+	const list = CCU_CONTROLS.filter((x) => !(onlyNumbers && x.onoff))
+	return { type: 'dropdown', id: 'control', label: 'Control', choices: list.map(({ id, label }) => ({ id, label })), default: list[0].id }
+}
+const ccuMode = {
+	type: 'dropdown', id: 'mode', label: 'Do', default: 'toggle',
+	choices: [{ id: 'toggle', label: 'Toggle' }, { id: 'on', label: 'On' }, { id: 'off', label: 'Off' }],
+}
+export const VPTZ_FACES = ['A', 'B', 'C', 'D'].map((f) => ({ id: f, label: `Person ${f}` }))
+export const VPTZ_MOVES = [
+	['left', 'Pan left'], ['right', 'Pan right'], ['up', 'Tilt up'], ['down', 'Tilt down'], ['in', 'Zoom in'], ['out', 'Zoom out'],
+]
+/** Direction → [function, sign of the step]. */
+export function vptzMove(dir) {
+	return {
+		left: ['VirtualPTZPan', -1], right: ['VirtualPTZPan', 1], up: ['VirtualPTZTilt', -1], down: ['VirtualPTZTilt', 1],
+		in: ['VirtualPTZZoom', 1], out: ['VirtualPTZZoom', -1],
+	}[dir] ?? ['VirtualPTZPan', 1]
+}
+/** No input = HongMix uses the selected Virtual PTZ. */
+const withInput = (input, p = {}) => (input ? { input, ...p } : p)
+const vptzInput = (c, allowSelected = true) => ({
+	type: 'dropdown',
+	id: 'input',
+	label: 'Virtual PTZ input',
+	choices: allowSelected ? c.vptz : c.vptz.slice(1),
+	default: allowSelected ? '' : (c.vptz[1]?.id ?? '1'),
+	allowCustom: true,
+})
+
+/** `send(fn, { input, value, player })` calls the API; `call(fn, params)` is the same for generated actions. */
+export function actionDefinitions(state, send, call, log) {
 	const c = choices(state)
 	const simple = (name, fn, value) => ({ name, options: [], callback: () => send(fn, value ? { value } : {}) })
 	// Video Cue: which player (1 = the first; buttons made before players existed play player 1)
 	const cuePlayer = { type: 'number', id: 'player', label: 'Video Cue player', default: 1, min: 1, max: 8 }
 	const cue = (name, fn) => ({ name, options: [cuePlayer], callback: (a) => send(fn, { player: a.options.player || 1 }) })
-	return {
+	const ccuCam = ccuCameraOption(c)
+	const ccuPush = (name, fn) => ({ name, options: [ccuCam], callback: (a) => send(fn, { input: a.options.camera }) })
+	const ccuToggle = (name, fn) => ({
+		name,
+		options: [ccuCam, ccuMode],
+		callback: (a) => send(fn, { input: a.options.camera, value: a.options.mode }),
+	})
+	const made = {
 		cut: simple('Cut (Preview → Program)', 'Cut'),
 		transition: {
 			name: 'Transition (AUTO with transition 1–4)',
@@ -162,6 +216,157 @@ export function actionDefinitions(state, send) {
 		// Changes direct live / On take
 		changes_mode: simple('Changes: Direct live ↔ On take', 'ChangesLiveOnOff'),
 		changes_apply: simple('Changes: apply waiting changes (no switch)', 'ApplyChanges'),
+		// ME 2 (HongMix 2.9.6+, Settings › ME 2). While ME 2 is off HongMix ignores these and answers "ME 2 off".
+		me2_preview_input: {
+			name: 'ME 2: input to Preview',
+			options: [input(c)],
+			callback: (a) => send('PreviewInput', { input: a.options.input, Mix: 1 }),
+		},
+		me2_program_input: {
+			name: 'ME 2: input straight to Program (cut)',
+			options: [input(c)],
+			callback: (a) => send('CutDirect', { input: a.options.input, Mix: 1 }),
+		},
+		me2_cut: { name: 'ME 2: Cut', options: [], callback: () => send('Cut', { Mix: 1 }) },
+		me2_auto: { name: 'ME 2: Auto (its own transition)', options: [], callback: () => send('Fade', { Mix: 1 }) },
+		me2_overlay: {
+			name: 'ME 2: overlay on / off (1–4)',
+			options: [{ type: 'dropdown', id: 'channel', label: 'Channel', choices: c.overlays.slice(0, 4), default: '1' }, {
+				...input(c), label: 'Input (empty = the overlay\'s own input)', default: '' }],
+			// no input: the channel's last input (on / off)
+			callback: (a) => a.options.input
+				? send(`OverlayInput${a.options.channel}`, { input: a.options.input, Mix: 1 })
+				: send(`OverlayInput${a.options.channel}Last`, { Mix: 1 }),
+		},
+		me2_ftb: { name: 'ME 2: fade to black (toggle)', options: [], callback: () => send('FadeToBlack', { Mix: 1 }) },
+		cut_both: simple('ME 1 + ME 2: Cut both', 'CutBoth'),
+		auto_both: simple('ME 1 + ME 2: Auto both', 'AutoBoth'),
+		me2_follow: {
+			name: 'ME 2: follow ME 1 / own switching',
+			options: [{ type: 'dropdown', id: 'mode', label: 'ME 2', default: 'ME2Follow',
+				choices: [{ id: 'ME2Follow', label: 'Follow ME 1' }, { id: 'ME2Own', label: 'Own switching' }] }],
+			callback: (a) => send(a.options.mode),
+		},
+		master_ftb: simple('Master: fade to black (both MEs, toggle)', 'MasterFadeToBlack'),
+		// Virtual PTZ (HongMix 3.0.0+): Input empty = the Virtual PTZ selected in HongMix
+		vptz_select: {
+			name: 'Virtual PTZ: select (joystick / buttons without an input work on it)',
+			options: [vptzInput(c, false)],
+			callback: (a) => send('VirtualPTZSelect', { input: a.options.input }),
+		},
+		vptz_move: {
+			name: 'Virtual PTZ: pan / tilt / zoom step',
+			options: [
+				vptzInput(c),
+				{ type: 'dropdown', id: 'dir', label: 'Move', default: 'right', choices: VPTZ_MOVES.map(([id, label]) => ({ id, label })) },
+				{ type: 'number', id: 'step', label: 'Step (share of the box, 0.01–1)', default: 0.1, min: 0.01, max: 1, step: 0.01 },
+			],
+			callback: (a) => {
+				const [fn, sign] = vptzMove(a.options.dir)
+				return send(fn, withInput(a.options.input, { value: String(sign * (Number(a.options.step) || 0.1)) }))
+			},
+		},
+		vptz_preset: {
+			name: 'Virtual PTZ: recall / save preset',
+			options: [
+				vptzInput(c),
+				{ type: 'dropdown', id: 'mode', label: 'Do', default: 'Recall',
+					choices: [{ id: 'Recall', label: 'Recall' }, { id: 'Save', label: 'Save the current framing' }] },
+				{ type: 'number', id: 'preset', label: 'Preset', default: 1, min: 1, max: 99 },
+			],
+			callback: (a) => send(`VirtualPTZ${a.options.mode}Preset`, withInput(a.options.input, { value: String(a.options.preset) })),
+		},
+		vptz_follow: {
+			name: 'Virtual PTZ: auto-follow on / off / toggle',
+			options: [
+				vptzInput(c),
+				{ type: 'dropdown', id: 'mode', label: 'Do', default: 'OnOff',
+					choices: [{ id: 'OnOff', label: 'Toggle' }, { id: 'On', label: 'On' }, { id: 'Off', label: 'Off' }] },
+			],
+			callback: (a) => send(`VirtualPTZFollow${a.options.mode}`, withInput(a.options.input)),
+		},
+		vptz_follow_face: {
+			name: 'Virtual PTZ: follow person A–D',
+			options: [vptzInput(c), { type: 'dropdown', id: 'face', label: 'Person', default: 'A', choices: VPTZ_FACES }],
+			callback: (a) => send('VirtualPTZFollowFace', withInput(a.options.input, { value: a.options.face })),
+		},
+		vptz_speed: {
+			name: 'Virtual PTZ: follow speed',
+			options: [vptzInput(c), { type: 'number', id: 'speed', label: 'Speed (0 = smooth, 1 = fast)', default: 0.4, min: 0, max: 1, step: 0.05 }],
+			callback: (a) => send('VirtualPTZSpeed', withInput(a.options.input, { value: String(a.options.speed) })),
+		},
+		me2_onoff: {
+			name: 'ME 2: on / off',
+			options: [{ type: 'dropdown', id: 'mode', label: 'Do', default: 'ME2OnOff',
+				choices: [{ id: 'ME2OnOff', label: 'Toggle' }, { id: 'ME2On', label: 'On' }, { id: 'ME2Off', label: 'Off' }] }],
+			// off is refused while an output, a stream or a recording shows ME 2 (HongMix answers "ME 2 in use")
+			callback: (a) => send(a.options.mode),
+		},
+		// CCU (HongMix 2.9.6+): camera '' = the camera selected in HongMix's CCU panel (no Input sent)
+		ccu_select: {
+			name: 'CCU: select camera',
+			options: [{
+				type: 'dropdown', id: 'camera', label: 'Camera (CAM key)', choices: c.ccuCams,
+				default: c.ccuCams[0]?.id ?? '1', allowCustom: true,
+			}],
+			callback: (a) => send('CCUSelect', { input: a.options.camera }),
+		},
+		ccu_set: {
+			name: 'CCU: set a control to a number (iris 2.8, gain 6, shutter 50, wb 5600 …)',
+			options: [
+				ccuControlOption(true),
+				{ type: 'textinput', id: 'value', label: 'Number as the panel shows it (F2.8 → 2.8, +6 dB → 6, 1/50 → 50)', default: '0', useVariables: true },
+				ccuCam,
+			],
+			callback: async (a, context) => {
+				let v = String(a.options.value ?? '')
+				if (v.includes('$(') && context?.parseVariablesInString) v = await context.parseVariablesInString(v)
+				return send('CCUSet', { input: a.options.camera, value: `${a.options.control},${v.trim()}` })
+			},
+		},
+		ccu_step: {
+			name: 'CCU: step a control up / down',
+			options: [
+				ccuControlOption(true),
+				{ type: 'dropdown', id: 'dir', label: 'Direction', default: 'up', choices: [{ id: 'up', label: 'Up' }, { id: 'down', label: 'Down' }] },
+				{ type: 'number', id: 'steps', label: 'Steps', default: 1, min: 1, max: 10 },
+				ccuCam,
+			],
+			callback: (a) => {
+				const n = Math.min(10, Math.max(1, Math.round(Number(a.options.steps)) || 1))
+				return send('CCUStep', { input: a.options.camera, value: `${a.options.control},${a.options.dir === 'down' ? 'down' : 'up'}${n > 1 ? `,${n}` : ''}` })
+			},
+		},
+		ccu_awb: ccuPush('CCU: auto white balance (one push)', 'CCUAWB'),
+		ccu_abb: ccuPush('CCU: auto black balance', 'CCUABB'),
+		ccu_af: ccuPush('CCU: autofocus (one push)', 'CCUAF'),
+		ccu_call: ccuPush('CCU: CALL (the CAM key blinks)', 'CCUCall'),
+		ccu_bars: ccuToggle('CCU: colour bars on / off', 'CCUBars'),
+		ccu_detail: ccuToggle('CCU: detail on / off', 'CCUDetail'),
+		ccu_knee: ccuToggle('CCU: knee on / off', 'CCUKnee'),
+		ccu_auto_iris: ccuToggle('CCU: auto iris on / off', 'CCUAutoIris'),
+		ccu_panel_active: {
+			name: 'CCU: panel ACTIVE / locked',
+			options: [ccuMode],
+			callback: (a) => send('CCUPanelActive', { value: a.options.mode }),
+		},
+		ccu_coarse: {
+			name: 'CCU: COARSE (4 steps at a time) on / off',
+			options: [ccuMode],
+			callback: (a) => send('CCUCoarse', { value: a.options.mode }),
+		},
+		ccu_scene: {
+			name: 'CCU: recall / store scene 1–6',
+			options: [
+				{ type: 'dropdown', id: 'mode', label: 'Do', default: 'recall', choices: [{ id: 'recall', label: 'Recall' }, { id: 'store', label: 'Store' }] },
+				{ type: 'number', id: 'scene', label: 'Scene', default: 1, min: 1, max: 6 },
+				ccuCam,
+			],
+			callback: (a) => {
+				const n = Math.min(6, Math.max(1, Math.round(Number(a.options.scene)) || 1))
+				return send('CCUScene', { input: a.options.camera, value: `${a.options.mode === 'store' ? 'store' : 'recall'},${n}` })
+			},
+		},
 		// anything else from the API
 		function: {
 			name: 'Any API function',
@@ -173,4 +378,5 @@ export function actionDefinitions(state, send) {
 			callback: (a) => send(a.options.fn, { input: a.options.input, value: a.options.value }),
 		},
 	}
+	return call ? { ...made, ...generatedActions(c.inputs, call, log) } : made
 }

@@ -45,6 +45,8 @@ struct OutputConfig: Codable, Identifiable, Equatable {
     // streaming
     var proto: StreamProtocol = .rtmp
     var rtmpServer: String = "rtmp://a.rtmp.youtube.com/live2"
+    /// 3.0.0 (#124): check the server certificate of rtmps:// (on; off only as a last resort for a self-signed server)
+    var verifyTLS = true
     var streamKey: String = ""
     var srtHost: String = ""
     var srtPort: Int = 9000
@@ -157,10 +159,12 @@ struct OutputConfig: Codable, Identifiable, Equatable {
                 let pass = rtmpPassword.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? rtmpPassword
                 server.insert(contentsOf: "\(user):\(pass)@", at: schemeEnd.upperBound)
             }
-            let key = streamKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            if key.isEmpty { return server }
-            if server.hasSuffix("/") { server.removeLast() }
-            return server + "/" + key
+            let key = streamKey.filter { !$0.isWhitespace && !$0.isNewline }   // a pasted key never has spaces
+            if !key.isEmpty {
+                if server.hasSuffix("/") { server.removeLast() }
+                server += "/" + key
+            }
+            return OutputConfig.cleanStreamURL(server)
         case .srt:
             let host = srtHost.isEmpty ? (srtMode == "listener" ? "0.0.0.0" : "127.0.0.1") : srtHost
             var url = "srt://\(host):\(srtPort)?mode=\(srtMode)&latency=\(srtLatencyMs * 1000)&pkt_size=1316"
@@ -172,8 +176,28 @@ struct OutputConfig: Codable, Identifiable, Equatable {
             }
             return url
         case .custom:
-            return customURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            return OutputConfig.cleanStreamURL(customURL)
         }
+    }
+
+    /// 3.0.0 (#124): trim, drop spaces, lowercase the scheme, rtmps default port 443 (mc_stream_url.h).
+    static func cleanStreamURL(_ raw: String) -> String {
+        var buf = [CChar](repeating: 0, count: raw.utf8.count + 16)
+        let r = mc_stream_url_normalize(raw, &buf, buf.count)
+        return r < 0 ? raw.trimmingCharacters(in: .whitespacesAndNewlines) : String(cString: buf)
+    }
+
+    /// 3.0.0 (#124): what looks wrong in the server address (the key goes in its own field). Empty when fine.
+    func streamAddressWarnings() -> [String] {
+        guard kind == .stream, proto == .rtmp else { return [] }
+        var buf = [CChar](repeating: 0, count: rtmpServer.utf8.count + 16)
+        let f = Int(mc_stream_url_normalize(rtmpServer, &buf, buf.count))
+        guard f > 0 else { return [] }
+        var out: [String] = []
+        if f & Int(MC_SU_WHITESPACE) != 0 { out.append(L("주소에 공백이 있어 제거했습니다")) }
+        if f & Int(MC_SU_NO_APP) != 0 { out.append(L("서버 주소에 경로(예: /rtmp/ 또는 /live2)가 없습니다 — 스트림 키는 별도 칸에 넣으세요")) }
+        if f & Int(MC_SU_KEY_IN_URL) != 0 { out.append(L("서버 주소에 스트림 키가 들어간 것 같습니다 — 키는 스트림 키 칸에 넣으세요")) }
+        return out
     }
 }
 
@@ -235,6 +259,7 @@ extension OutputConfig {
         d.fmtNum = c.value(.fmtNum, d.fmtNum)
         d.fmtDen = max(1, c.value(.fmtDen, d.fmtDen))
         d.fmtInterlaced = c.value(.fmtInterlaced, d.fmtInterlaced)
+        d.verifyTLS = c.value(.verifyTLS, d.verifyTLS)
         d.cbr = c.value(.cbr, d.cbr)
         d.source = try? c.decodeIfPresent(BusSource.self, forKey: .source)
         d.audioMinusInput = try? c.decodeIfPresent(UUID.self, forKey: .audioMinusInput)
@@ -455,11 +480,6 @@ enum RecordDisk {
         return UInt64(bitPattern: Int64(sb.st_dev))
     }
 
-    static func sameVolume(_ a: String, _ b: String) -> Bool {
-        guard let x = volumeID(a), let y = volumeID(b) else { return false }
-        return x == y
-    }
-
     /// "38분" / "1시간 12분"
     static func durationText(_ seconds: Double) -> String {
         let m = max(0, Int(seconds / 60))
@@ -560,6 +580,18 @@ final class OutputChannel: ObservableObject, Identifiable {
     private var lastRetrans: Int64?
     /// Time since the output was started.
     var uptime: TimeInterval? { running ? Date().timeIntervalSince(startedAt) : nil }
+
+    /// 2.9.6: an error was reported since the last good connection. Stays set while a stream reconnects
+    /// (CONNECTING ↔ ERROR), so a failing stream is never shown as running/green between tries.
+    @Published private(set) var failing = false
+    enum Health { case idle, connecting, live, failing }
+    /// What every status view shows (Statistics checklist, status dot, output list): one rule everywhere.
+    var health: Health {
+        if state == Int32(MC_STATE_ERROR) || (running && failing) { return .failing }
+        guard running else { return .idle }
+        return state == Int32(MC_STATE_RUNNING) ? .live : .connecting
+    }
+    var firstMessageLine: String { String(message.split(separator: "\n", maxSplits: 1).first ?? "") }
 
     /// Status callback (main thread): counts reconnects of network outputs.
     private func noteState(_ s: Int32) {
@@ -692,7 +724,7 @@ final class OutputChannel: ObservableObject, Identifiable {
             state = Int32(MC_STATE_ERROR)
             message = L("DeckLink 장치 분리됨 — 다시 연결되면 자동으로 복구합니다")
             // the card is gone: close off the main thread (the SDK may take a moment to give up on it)
-            if let d { DispatchQueue.global(qos: .userInitiated).async { mc_decklink_out_close(d) } }
+            if let d { DeckLinkCloser.close { mc_decklink_out_close(d) } }
             return
         }
         guard dlLost, dlRecoverWork == nil else { return }
@@ -738,19 +770,24 @@ final class OutputChannel: ObservableObject, Identifiable {
     }
 
     private let lock = OSAllocatedUnfairLock()   // 2.9.4 A17: render thread pushes; owner boost, never held across a close
-    private var ffOut: OpaquePointer?
+    private var ffOut: OpaquePointer? { didSet { let v = ffOut; audioTargets.withLock { $0.ff = v } } }
     /// Status-callback context of ffOut (released after mc_output_close returns).
     private var ffBox: Unmanaged<OutputStatusBox>?
     /// Bumped on every start/stop. A status callback carries the generation it was opened with, so a
     /// late "중지됨" from a closing encoder can never overwrite the state of the one that replaced it.
     private var generation = 0
-    private var ndiOut: OpaquePointer?
+    private var ndiOut: OpaquePointer? { didSet { let v = ndiOut; audioTargets.withLock { $0.ndi = v } } }
     /// Receivers of the NDI output (lock; refreshed once a second, and every 6th frame while there are none). With
     /// none, neither the frame nor the audio is copied into the sender (~400 MB/s at 1080p50 for nobody). Starts at 1
     /// so a new sender sends until it is counted.
-    private var ndiReceivers: Int32 = 1
+    private var ndiReceivers: Int32 = 1 { didSet { let v = ndiReceivers > 0; audioTargets.withLock { $0.ndiLive = v } } }
+    /// 2.9.5 (review): the audio handles under their own short lock, so pushAudio (the audio clock thread when
+    /// audioOwnClock is on) never waits behind pushVideo's scaling and weaving, which holds `lock`. A handle is
+    /// set to nil here (waiting for a push in progress) before it is closed.
+    private struct AudioTargets { var ff: OpaquePointer?; var ndi: OpaquePointer?; var ndiLive = true; var dl: OpaquePointer? }
+    private let audioTargets = OSAllocatedUnfairLock(initialState: AudioTargets())
     private var ndiIdleTicks = 0
-    private var dlOut: OpaquePointer?
+    private var dlOut: OpaquePointer? { didSet { let v = dlOut; audioTargets.withLock { $0.dl = v } } }
     /// 2.8.9 interlaced DeckLink/NDI: two output frames (fields) woven into one (lock). nil = progressive.
     private var weavePool: CVPixelBufferPool?
     private var weavePoolW = 0, weavePoolH = 0
@@ -793,8 +830,6 @@ final class OutputChannel: ObservableObject, Identifiable {
         self.config = config
         syncRouting()
     }
-
-    var isActiveForTally: Bool { running }
 
     /// Thread-safe: an encoder/sender is attached (render thread uses this to decide what to render).
     var hasHandle: Bool {
@@ -861,9 +896,10 @@ final class OutputChannel: ObservableObject, Identifiable {
                                                 : Lf("출력 레이트를 프로그램(%@)에 맞춤", r)
     }
 
+    /// Not started (a check outside the channel said no): show why on the output, like a failed start
+    /// (error state, so the note shows in the error color, not grey).
     @discardableResult
-    /// Not started (a check outside the channel said no): show why on the output, like a failed start.
-    func refuse(_ why: String) -> String { message = why; return why }
+    func refuse(_ why: String) -> String { state = Int32(MC_STATE_ERROR); message = why; return why }
 
     func start(format: VideoFormat) -> String? {
         if running { return nil }
@@ -943,6 +979,7 @@ final class OutputChannel: ObservableObject, Identifiable {
             let spillPtr: UnsafeMutablePointer<CChar>? = c.spillFolderPath.map { strdup($0) }
             defer { free(mirrorPtr); free(spillPtr) }
             cfg.mirror_dir = UnsafePointer(mirrorPtr)
+            cfg.tls_insecure = c.verifyTLS ? 0 : 1
             cfg.spill_dir = UnsafePointer(spillPtr)
             cfg.spill_reserve_bytes = spillPtr != nil ? OutputConfig.recordDiskReserve : 0
             let uPtr = strdup(url)
@@ -966,7 +1003,9 @@ final class OutputChannel: ObservableObject, Identifiable {
                     // ignore late messages after stop() and from an earlier start (split / restart)
                     guard let me = b.channel, me.running, me.generation == b.generation else { return }
                     me.state = state
-                    me.message = L(text)
+                    if state == Int32(MC_STATE_ERROR) { me.failing = true }
+                    else if state == Int32(MC_STATE_RUNNING) { me.failing = false }
+                    me.message = text.contains("\n") ? text.split(separator: "\n").map { L(String($0)) }.joined(separator: "\n") : L(text)
                     me.noteState(state)
                     me.noteRecordState(state)
                 }
@@ -1014,6 +1053,7 @@ final class OutputChannel: ObservableObject, Identifiable {
             // hotplug recovery re-opens on the index the device has now; otherwise the configured one
             let dlIndex = dlIndexOverride ?? c.deckLinkIndex
             let dlFlags: Int32 = UserDefaults.standard.bool(forKey: Self.deckLinkScheduledKey) ? MC_DL_OUT_SCHEDULED : 0
+            DeckLinkCloser.drain()     // a close still running (stop just before) frees the device first
             guard let h = mc_decklink_out_open2(Int32(dlIndex), Int32(x.width), Int32(x.height),
                                                 Int32(x.num), Int32(x.den * (dlInter ? 2 : 1)), keyOutput ? 1 : 0,
                                                 dlInter ? 1 : 0, dlFlags, &err, Int32(err.count)) else {
@@ -1062,6 +1102,7 @@ final class OutputChannel: ObservableObject, Identifiable {
         lastWarningSeq = 0
         history = []
         reconnectCount = 0
+        failing = false
         connectedSince = nil
         wasConnected = false
         lostConnection = false
@@ -1187,11 +1228,19 @@ final class OutputChannel: ObservableObject, Identifiable {
             box?.release()
         }
         if let n = n { mc_ndi_send_close(n) }
-        if let d = d { mc_decklink_out_close(d) }
+        // 2.9.5: a scheduled DeckLink output waits up to 1 s for playback to stop: close it off the main thread
+        // (serial, and the next DeckLink open waits for it, so the device is free again). At quit: as before.
+        // At quit (waitForClose) too: on the closer's queue, waited for until the shared quit deadline (or 3 s), so a card
+        // stuck in the SDK can't hang Quit
+        if let d = d {
+            DeckLinkCloser.close { mc_decklink_out_close(d) }
+            if waitForClose { DeckLinkCloser.drain(until: closeDeadline ?? .now() + 3) }
+        }
         running = false
         remainingSeconds = nil
         backupRemainingSeconds = nil
         connectedSince = nil
+        failing = false
         state = Int32(MC_STATE_STOPPED)
         if failedBefore && config.kind == .record {
             // the error message stays (it says why); the file, if any, may be incomplete
@@ -1233,31 +1282,46 @@ final class OutputChannel: ObservableObject, Identifiable {
             }
             frame = shaped
             width = CVPixelBufferGetWidth(frame); height = CVPixelBufferGetHeight(frame)
-        } else if let r = rotator {
-            guard let t = r.apply(source) else { lock.unlock(); return }
-            frame = t
-            if let f = fitter, dlOut != nil || ndiOut != nil, let fitted = f.scale(t) { frame = fitted }
-            width = CVPixelBufferGetWidth(frame); height = CVPixelBufferGetHeight(frame)
         }
-        if let f = ffOut, tick % Int64(frameDivisor) == 0 {
-            // a smaller recording whose scale failed skips the frame: the full-size picture in the smaller
-            // encoder would come out cropped (top left)
-            if let sc = scaler {
-                if let pb = sc.scale(frame) {
-                    mc_output_push_pixelbuffer(f, Unmanaged.passUnretained(pb).toOpaque(), tick / Int64(frameDivisor))
-                }
-            } else {
-                mc_output_push_pixelbuffer(f, Unmanaged.passUnretained(frame).toOpaque(), tick / Int64(frameDivisor))
-            }
-        }
+        // 2.9.5: the turn, the recording's scale and the own-size scale (GPU) run outside the lock too, so the main
+        // thread (routing, stats, crop) never waits on them. They are only ever replaced whole (under the lock),
+        // never changed in place; a frame whose tools were replaced meanwhile is skipped.
         if let n = ndiOut, ndiReceivers <= 0 {   // a receiver that just connected gets pictures within ~0.1 s
             ndiIdleTicks &+= 1
             weaveHasFirst = false
             if ndiIdleTicks % 6 == 0 { ndiReceivers = mc_ndi_send_connections(n) }
         }
-        // own output size (2.8.9), scaled on the GPU
-        if let sc = convScaler, (ndiOut != nil && ndiReceivers > 0) || dlOut != nil {
-            guard let pb = sc.scale(frame) else { lock.unlock(); return }
+        // (the receiver count is read first: the frame a new receiver triggers is scaled like the ones after it)
+        let rot = reframer == nil ? rotator : nil
+        let fit = fitter, sc = scaler, conv = convScaler
+        let fitWanted = dlOut != nil || ndiOut != nil
+        let wantsFF = ffOut != nil && tick % Int64(frameDivisor) == 0
+        let wantsConv = conv != nil && ((ndiOut != nil && ndiReceivers > 0) || dlOut != nil)
+        var ffFrame: CVPixelBuffer? = frame            // what the encoder gets (nil = skip: the scale failed)
+        var convFrame: CVPixelBuffer? = nil
+        if rot != nil || (wantsFF && sc != nil) || wantsConv {
+            lock.unlock()
+            var f: CVPixelBuffer? = frame
+            if let rot {
+                // turned picture (rotation / mirror); a frame whose turn failed is skipped, never sent unturned
+                f = rot.apply(frame)
+                if let t = f, let fit, fitWanted, let fitted = fit.scale(t) { f = fitted }
+            }
+            // a smaller recording whose scale failed skips the frame: the full-size picture in the smaller
+            // encoder would come out cropped (top left)
+            if let t = f, wantsFF, let sc { ffFrame = sc.scale(t) } else { ffFrame = f }
+            if let t = f, wantsConv, let conv { convFrame = conv.scale(t) }   // own output size (2.8.9)
+            lock.lock()
+            guard let t = f, reframer == nil || rot == nil, rotator === rot || rot == nil, fitter === fit,
+                  scaler === sc, convScaler === conv else { lock.unlock(); return }
+            frame = t
+            width = CVPixelBufferGetWidth(frame); height = CVPixelBufferGetHeight(frame)
+        }
+        if let f = ffOut, wantsFF, let pb = ffFrame {
+            mc_output_push_pixelbuffer(f, Unmanaged.passUnretained(pb).toOpaque(), tick / Int64(frameDivisor))
+        }
+        if wantsConv {
+            guard let pb = convFrame else { lock.unlock(); return }
             frame = pb
             width = CVPixelBufferGetWidth(frame); height = CVPixelBufferGetHeight(frame)
         }
@@ -1327,18 +1391,18 @@ final class OutputChannel: ObservableObject, Identifiable {
 
     /// Render thread: push the master audio for this tick.
     func pushAudio(_ samples: UnsafePointer<Float>, extra: [UnsafePointer<Float>?] = [], frames: Int) {
-        lock.lock()
-        if let f = ffOut {
-            if extra.isEmpty { mc_output_push_audio(f, samples, Int32(frames)) } else {
-                extra.withUnsafeBufferPointer { b in
-                    mc_output_push_audio_tracks(f, samples, b.baseAddress, Int32(b.count), Int32(frames))
+        audioTargets.withLock { t in
+            if let f = t.ff {
+                if extra.isEmpty { mc_output_push_audio(f, samples, Int32(frames)) } else {
+                    extra.withUnsafeBufferPointer { b in
+                        mc_output_push_audio_tracks(f, samples, b.baseAddress, Int32(b.count), Int32(frames))
+                    }
                 }
             }
+            // no receiver: no audio either, or up to 1 s of old sound would go out with the first picture
+            if let n = t.ndi, t.ndiLive { mc_ndi_send_audio(n, samples, Int32(frames)) }
+            if let d = t.dl { mc_decklink_out_audio(d, samples, Int32(frames)) }
         }
-        // no receiver: no audio either, or up to 1 s of old sound would go out with the first picture
-        if let n = ndiOut, ndiReceivers > 0 { mc_ndi_send_audio(n, samples, Int32(frames)) }
-        if let d = dlOut { mc_decklink_out_audio(d, samples, Int32(frames)) }
-        lock.unlock()
     }
 
     /// Main thread, ~1 Hz.
@@ -1532,14 +1596,6 @@ final class RecordingSafety: ObservableObject {
         return Lf("%@ 남음", RecordDisk.durationText(s))
     }
 
-    /// REC button text: "REC 1:02:14 · 38 min left" (time left only while it is worth showing).
-    func recLabel(elapsed: TimeInterval) -> String {
-        let t = Int(max(0, elapsed))
-        var s = String(format: "REC %d:%02d:%02d", t / 3600, t / 60 % 60, t % 60)
-        if let r = lowestRemainingSeconds, r < 24 * 3600 { s += " · " + RecordingSafety.remainingText(r) }
-        return s
-    }
-
     private func level(_ seconds: Double?, key: String) -> Int {
         guard warnMinutes > 0, let s = seconds else { return 0 }
         let prev = levels[key] ?? 0
@@ -1724,5 +1780,35 @@ final class DeckLinkHotplug {
         AppLog.info("DeckLink device \(arrived ? "arrived" : "removed"): \(name)")
         for c in channels.allObjects { c.deckLinkHotplug(arrived: arrived, name: name) }
         for i in inputs.allObjects { i.deckLinkHotplug(arrived: arrived, name: name) }
+    }
+}
+
+
+/// 2.9.5: DeckLink closes run here, one at a time, off the main thread (a scheduled output's close waits up to
+/// 1 s; a removed card can make the SDK slow). An open first waits for closes still running (`drain`), so a stop
+/// followed by a start never finds the device busy. `drain` returns at once when nothing is closing.
+enum DeckLinkCloser {
+    private static let queue = DispatchQueue(label: "HongMix.decklink.close", qos: .userInitiated)
+    private static let pending = OSAllocatedUnfairLock(initialState: 0)
+
+    static func close(_ work: @escaping () -> Void) {
+        pending.withLock { $0 += 1 }
+        queue.async {
+            work()
+            pending.withLock { $0 -= 1 }
+        }
+    }
+
+    /// Waits for earlier closes, at most `timeout` (a close stuck in the SDK on a removed card must not freeze
+    /// the main thread for good; the open then goes ahead as it did before 2.9.5).
+    static func drain(timeout: TimeInterval = 3) { drain(until: .now() + timeout) }
+
+    static func drain(until deadline: DispatchTime) {
+        guard pending.withLock({ $0 }) > 0 else { return }
+        let done = DispatchSemaphore(value: 0)
+        queue.async { done.signal() }
+        if done.wait(timeout: deadline) == .timedOut {
+            NSLog("HongMix: DeckLink close still running; not waiting longer")
+        }
     }
 }

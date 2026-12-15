@@ -24,6 +24,8 @@ struct MultiViewEditor: View {
     @ObservedObject var map = DisplayMap.shared
     @ViewState private var selected: UUID? = nil
 
+    init(select: UUID? = nil) { _selected = ViewState(wrappedValue: select) }
+
     private var index: Int {
         if let s = selected, let k = engine.multiViews.firstIndex(where: { $0.id == s }) { return k }
         return 0
@@ -157,8 +159,9 @@ struct MultiViewEditor: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(L("기본 레이아웃")).font(.system(size: 11, weight: .bold)).foregroundColor(.secondary)
-                HStack(spacing: 8) {
-                    ForEach(MultiViewLayoutKind.allCases) { l in
+                // 2.9.6: wraps to a second row when the ME 2 layout makes it wider than the window
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84, maximum: 84), spacing: 8)], alignment: .leading, spacing: 6) {
+                    ForEach(MultiViewLayoutKind.available(me2: engine.me2 != nil, current: mv.wrappedValue.layout)) { l in
                         Button { mv.wrappedValue.setLayout(l) } label: {
                             VStack(spacing: 4) {
                                 LayoutThumb(layout: l, highlight: mv.wrappedValue.layout == l)
@@ -222,7 +225,7 @@ struct MultiViewEditor: View {
                       systemImage: "speedometer")
                     .font(.caption).foregroundColor(.orange)
             }
-            Text(L("Output 2–4(외부 출력 · NDI · 녹화)와 디스플레이 출력 ⚙에서도 이 MultiView를 고를 수 있습니다."))
+            Text(L("출력 2–4(외부 출력 · NDI · 녹화)와 디스플레이 출력 ⚙에서도 이 MultiView를 고를 수 있습니다."))
                 .font(.caption).foregroundColor(.secondary)
         }
         .padding(16)
@@ -293,7 +296,8 @@ private struct CellCanvas: View {
             case .preview: return config.customLabel(k) ?? "PREVIEW"
             case .program: return config.customLabel(k) ?? (config.simpleLabels ? "PROGRAM" : "OUTPUT")
             case .talent: return config.customLabel(k) ?? "TALENT"
-            case .me2: return config.customLabel(k) ?? "ME 2"
+            case .me2: return config.customLabel(k) ?? "ME 2 PGM"
+            case .me2Preview: return config.customLabel(k) ?? "ME 2 PVW"
             case .empty, .auto: return isAuto ? L("자동 (입력 없음)") : L("비어 있음")
             case .input(let id):
                 guard let i = engine.input(withID: id) else { return L("입력 (없음)") }
@@ -334,6 +338,7 @@ private struct CellCanvas: View {
         case .input: return Color.white.opacity(0.20)
         case .talent: return Color.purple.opacity(0.45)
         case .me2: return Theme.program.opacity(0.35)
+        case .me2Preview: return Theme.preview.opacity(0.35)
         }
     }
 
@@ -355,7 +360,9 @@ private struct CellCanvas: View {
             VStack(spacing: 2) {
                 Text("\(i + 1)").font(.system(size: 9, weight: .bold)).foregroundColor(.white.opacity(0.5))
                 Text(title).font(.system(size: 11, weight: .semibold)).foregroundColor(.white)
-                    .lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 4)
+                    .lineLimit(3).truncationMode(.middle)   // 2.9.6: the end of a long file name stays (U12)
+                    .multilineTextAlignment(.center).padding(.horizontal, 4)
+                    .help(title)
                     .strikethrough(!config.labelShown(i), color: .white.opacity(0.6))
                     .opacity(config.labelShown(i) ? 1 : 0.5)
             }
@@ -398,6 +405,7 @@ private struct CellCanvas: View {
                 choice("Program", i, .program)
                 choice("Talent Display", i, .talent)
                 if engine.me2 != nil || config.slot(i) == .me2 { choice("ME 2 Program", i, .me2) }
+                if engine.me2 != nil || config.slot(i) == .me2Preview { choice("ME 2 Preview", i, .me2Preview) }
                 Divider().padding(.vertical, 3)
                 Text(L("스코프 · 오디오")).font(.system(size: 10, weight: .bold)).foregroundColor(.secondary)
                 ForEach(MultiViewSpecial.Scope.allCases, id: \.self) { sc in

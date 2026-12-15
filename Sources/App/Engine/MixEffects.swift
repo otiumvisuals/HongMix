@@ -115,7 +115,7 @@ struct StingerConfig: Codable, Equatable {
     var duckProgram = false
 
     init() {}
-    init(inputID: UUID?, cutPointMs: Int = 500) { self.inputID = inputID; self.cutPointMs = cutPointMs }
+    init(inputID: UUID?, cutPointMs: Int) { self.inputID = inputID; self.cutPointMs = cutPointMs }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         inputID = try c.decodeIfPresent(UUID.self, forKey: .inputID)
@@ -160,6 +160,12 @@ extension MEState {
     /// stinger's cut point, overlay fades and fade to black. Returns the transition position for this frame
     /// and whether the transition finished in it.
     mutating func advance(now: CFTimeInterval, frameDuration: Double) -> (t: Float, completed: Bool) {
+        var stingerCut = false
+        return advance(now: now, frameDuration: frameDuration, stingerCut: &stingerCut)
+    }
+
+    /// As above; `stingerCut` turns true on the frame the stinger reaches its cut point.
+    mutating func advance(now: CFTimeInterval, frameDuration: Double, stingerCut: inout Bool) -> (t: Float, completed: Bool) {
         var completed = false
         var t: Float = 0
         if transitionActive {
@@ -179,6 +185,7 @@ extension MEState {
             swap(&programID, &previewID)
             sg.cutDone = true
             stinger = sg
+            stingerCut = true
         }
         OverlayState.fade(&overlays, overlaySettings, frameDuration: frameDuration)
         OverlayState.fadeToBlack(&ftb, target: ftbTarget, frameDuration: frameDuration)
@@ -265,7 +272,14 @@ extension MEState {
         }
         if let sg = stinger {
             // 2.9.4 v2: "program −10 dB while the stinger plays" (everything else on air), then its own level
-            if sg.duck { for k in weights.keys where k != sg.id { weights[k] = (weights[k] ?? 0) * 0.316 } }
+            if sg.duck {
+                // in place, by index: iterating `weights.keys` while writing copied the dictionary every tick
+                var i = weights.startIndex
+                while i != weights.endIndex {
+                    if weights.keys[i] != sg.id { weights.values[i] *= 0.316 }
+                    i = weights.index(after: i)
+                }
+            }
             if sg.audio { weights[sg.id] = sg.level }
         }
         return weights

@@ -13,6 +13,9 @@ the code. Names in functions.json: `{A,B}` = alternatives, `1–8` = a number ra
 """
 import json, os, re, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import functypes  # noqa: E402
+
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 APP = os.path.join(ROOT, "Sources", "App")
 API = os.path.join(APP, "Engine", "APIFunctions.swift")
@@ -24,7 +27,8 @@ ROUTED_FILES = {
     "replay": "Engine/Replay.swift", "videocue": "Engine/VideoCue.swift", "multilayout": "Engine/MultiLayout.swift",
     "guestcall": "Engine/GuestCall.swift", "toolviewer": "UI/ToolViewer.swift", "script": "Engine/Scripts.swift",
     "videohub": "Engine/Videohub.swift", "hyperdeck": "Engine/HyperDeck.swift", "prompter": "Engine/Prompter.swift",
-    "remotestudio": "Engine/RemoteLink.swift", "ptz": "Engine/PTZ.swift", "audioplayer": "Engine/AudioPlayer.swift",
+    "remotestudio": "Engine/RemoteLink.swift", "ptz": "Engine/PTZ.swift", "ccu": "Engine/CCUAPI.swift", "audioplayer": "Engine/AudioPlayer.swift",
+    "virtualptz": "Engine/VirtualPTZ.swift",
 }
 
 SECTIONS = [  # (key, English heading, Korean heading)
@@ -450,8 +454,22 @@ def render(lang, entries, names, unsupported, routed):
 
 def main():
     entries = json.loads(read(JSON))
+    if "--type" in sys.argv:   # 2.9.5: (re)write the typed fields from params / name (scripts/functypes.py)
+        for e in entries:
+            e.update(functypes.typed(e, expand))
+        with open(JSON, "w", encoding="utf-8") as f:
+            f.write(json.dumps(entries, ensure_ascii=False, indent=1) + "\n")
+        print(f"gen-functions: typed {len(entries)} entries")
     names, local_only, unsupported, routed = code_names()
     problems, covered = check(entries, names, local_only, unsupported, routed)
+    for e in entries:          # typed fields present and in step with params (functions.json parity)
+        want = functypes.typed(e, expand)
+        for k, v in want.items():
+            if k == "since":
+                if not re.fullmatch(r"\d+\.\d+\.\d+", str(e.get(k, ""))):
+                    problems.append(f"entry {e['name']}: 'since' missing or not a version")
+            elif e.get(k) != v:
+                problems.append(f"entry {e['name']}: '{k}' is stale (run scripts/gen-functions.py --type)")
     if problems:
         print(f"gen-functions: {len(problems)} problem(s)")
         for p in problems:

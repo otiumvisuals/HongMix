@@ -1,4 +1,4 @@
-<sub>HongMix 2.9.1 Manual · [Contents](README.md)</sub>
+<sub>HongMix 3.0.0 Manual · [Contents](README.md)</sub>
 
 # 3. Adding inputs
 
@@ -175,6 +175,8 @@ NDI input tiles carry a small **NDI** badge whose color shows the receive state.
 
 **What it is**: Open Media Transport, an open network video protocol (an alternative to NDI).
 
+<p align="center"><img src="../../screenshots/3.0.0/d-omt-hint-en.png" width="480" alt="OMT hint"></p>
+
 HongMix does not include the OMT libraries. Install the official v1.0.0.19 files once from Terminal.
 
 ```bash
@@ -253,7 +255,7 @@ sudo rm /usr/local/lib/libomt.dylib /usr/local/lib/libvmx.dylib
 
 This appears only when **Settings › General › Extra features › Remote Guests (VDO.Ninja)** is on (off by default). It needs internet.
 
-1. Open the window with **Remote Guests** on the bottom bar.
+1. Open the window with **⋯ Tools › Remote Guests** on the bottom bar.
 2. Send the **Guest link** to your guest. The guest enters a name and waits in the waiting room.
 3. In the window, **Admit** the guest and drop them onto an input made with **＋ Remote Guest input** (Guest 1, 2 …). In **Add Input › Remote Guest**, the **Guest slot** (1–16) chooses which seat the input shows.
 4. Guests get a **Mix-minus (without guests)** return feed. You can send messages such as "On air in 1 minute".
@@ -324,7 +326,7 @@ This appears only when **Settings › General › Extra features › Remote Gues
 A **MultiLayout** is an input where you arrange up to 8 source boxes, save them as scenes, and switch with fly-in, grow or fade (similar to SuperSource on ATEM).
 
 1. Add **Add Input › MultiLayout**. It starts with four scenes (side by side, full, PIP, 4-up).
-2. Open the window with **MultiLayouts** on the bottom bar. Drag inputs from the input list onto a box to choose its source.
+2. Open the window with **⋯ Tools › MultiLayouts** on the bottom bar. Drag inputs from the input list onto a box to choose its source.
 3. Drag boxes to move them and the corners to resize. Boxes snap to each other and to the edges.
 4. The inspector on the right is split into a **Box** tab (border, rounded corners, zoom, move, crop, visible in this scene) and a **Whole layout** tab (background, foreground, scene change). **Apply this box's look to all boxes** copies only the look.
 5. For each scene, choose **Fly in**, **Grow**, **Fade** or **Cut** and the duration.
@@ -356,7 +358,7 @@ A **MultiLayout** is an input where you arrange up to 8 source boxes, save them 
 In **Add Input › Video Cue**, the **Player** picker chooses an existing player or makes a new one (up to 8; each has its own cue lists). Its sound is a channel in the audio mixer, so you can send it to a bus and a separate output.
 
 **Build it**
-1. Create your first Video Cue input with **Add Input › Video Cue**. Open the window with the **Video Cue** button on the bottom bar.
+1. Create your first Video Cue input with **Add Input › Video Cue**. Open the window with **⋯ Tools › Video Cue** on the bottom bar.
 2. Drag files or folders from Finder onto a cue (they go in before it) or onto a group. Drag cues to reorder them.
 3. Click a cue and set it in the inspector on the right: the output it **Shows** on, **Name**, **Start** / **End** (End 0 = end of file), image **Length** (0 = until the next GO), **Fade in** / **Fade out**, **At the end** (hold the last frame, black, loop, or auto-start the next cue), picture (**Fit**, **Fill (crop)**, **Stretch**, zoom, move), **Crop %**, and a per-cue **Gain**. In the inspector preview, **Listen on the headphones output** lets you audition the sound.
 
@@ -413,12 +415,88 @@ In **Add Input › Video Cue**, the **Player** picker chooses an existing player
 
 Use this when you want to use the same source again with a different position or crop, without decoding it twice. Right-click a tile › **Create Virtual Input**. Position, crop and layers are separate; playback and sound follow the original.
 
+## Virtual PTZ (3.0.0)
+
+<img src="../../screenshots/3.0.0/09-vptz-editor-en.png" width="640" alt="Virtual PTZ window — shot boxes over the source and each input">
+
+<p align="center"><img src="../../screenshots/3.0.0/vptz-demo-en.gif" width="860" alt="Virtual PTZ demo"><br><sub>Left: one camera with the Virtual PTZ boxes (red = on air, green = next) · right: the main Program cutting (video: Artem Podrez / Pexels)</sub></p>
+
+<p align="center"><img src="../../screenshots/3.0.0/d-vptz-people-en.png" width="520" alt="People A, B and the red box"> <img src="../../screenshots/3.0.0/d-vptz-follow-en.png" width="300" alt="Auto-follow"> <img src="../../screenshots/3.0.0/d-vptz-create-en.png" width="300" alt="Create Virtual PTZ"></p>
+
+One camera, several shots. A Virtual PTZ input shows a moving part of another input's picture, so one wide camera (4K is best) can give you a **Host**, a **Guest** and a **Two-shot** at once. Each one is a normal input: Preview, Program, CUT/AUTO, MultiView, tally and recording all work.
+
+**Step by step**
+1. Open **Tools › Virtual PTZ** (menu bar) and click **+ Create input source**. You can also right-click a camera tile › **Create virtual input (Virtual PTZ)…**, or use **Add Input › Virtual PTZ**.
+2. Pick the **Source input**, type the **Names (one input each)**: for example Host, Guest, Two-shot. Choose a **Start position**: center, whole picture, or **Find people (AR)** (the people found go to the names from the left; a name left over becomes a two-shot of everyone).
+3. Click **Create**. The new inputs appear as tiles with a ⤢ mark.
+4. In the **Edit** tab you see the whole source picture. The **red box** is what this input sends out. Drag it to move, drag a corner to resize, drag an empty area to draw a new box. The **Output** picture on the right shows the result; **To Preview** puts it on Preview.
+5. Manual moves: the joystick, **Zoom in / Zoom out**, **Full Screen**, arrow keys, **+ / −** or the scroll wheel.
+6. Presets 1–8: click an empty slot to save the current framing; click a saved slot to go there; right-click to overwrite or delete.
+7. Auto-follow: click a person (letters **A–D** on the picture) or pick **Person** and turn on **Follow the chosen person (zoom stays)**. The box keeps **your** size and only moves with the person.
+8. The **Overview** tab shows every box on one source picture, colored by tally (red = Program, green = Preview), with each output's mode underneath.
+
+**Options and defaults**
+- **Headroom** (space above the head), **Position** (Left / Center / Right), **Speed** (smooth ↔ fast), **Deadzone** (ignore small moves).
+- **Go wide when the person is lost**: off. Off = hold the last framing.
+- **Camera mode**: **Separate camera (cut)** (default) switches like any input. **One camera that moves**: going from another Virtual PTZ of the same source glides the box over instead of cutting.
+- **MultiCorder ISO recording (the cropped picture)**: off when created.
+- Moving a box that is on air shows a red line ("on air — moving the box moves the Program picture at once").
+
+**How it works**
+- The source is decoded **once**. Each Virtual PTZ only crops and scales that picture on the GPU, so four of them cost about as much as one 2× zoom (measured: 4K source 2.2 ms → 3.7 ms render with four boxes, no drops).
+- People are found with Apple's Vision (upper body) about 3–5 times a second, away from the render thread. Each person keeps a letter A–D while visible; a lost letter is kept for 10 seconds.
+- Follow never zooms: it only moves your box, eased so the shot doesn't shake.
+- API (Companion buttons): `VirtualPTZCreate`, `VirtualPTZSelect`, `VirtualPTZPan`, `VirtualPTZTilt`, `VirtualPTZZoom`, `VirtualPTZSetBox`, `VirtualPTZSavePreset`, `VirtualPTZRecallPreset`, `VirtualPTZFollowOn` / `Off` / `OnOff`, `VirtualPTZFollowFace`, `VirtualPTZSpeed`, `VirtualPTZMode`. Without `Input=` they act on the Virtual PTZ selected in the window.
+
+**Common mistakes**
+- *The picture is soft.* A 1080p source zoomed more than 1.5× loses detail (the editor warns). Use a 4K source or a wider box.
+- *Follow jumps to someone else after a cut.* Pick the person again (click the letter). In a wide shot with four people, one can be missed now and then.
+- *Mirror or crop does nothing.* They are off for a Virtual PTZ; the red box is the crop.
+- *A Virtual PTZ shows "No signal".* Its source input was removed or has no picture. Virtual PTZ inputs need their source: remove them before you remove the camera input.
+
+> [!WARNING]
+> **Experimental (auto-follow) — tested on recorded show footage, not yet in a live show. Please tell us how it works with a GitHub issue.**
+
 ## Signal loss and backup
 
 For live inputs (SRT, NDI, camera), set what to show when the signal drops and a **Backup input** under input settings › **General** › **Signal Loss / Failover**. If no frame arrives for 1 second or more, it counts as a drop and switches to the backup; after 2 seconds of stability it returns to the original input. The Pre-flight Check warns about live inputs with no backup.
 
 > [!TIP]
 > **Use it when** The field SRT drops and you want viewers to see a "Please stand by" image or a looping video instead of black.
+
+
+## NDI: Reconnect and UYVY receive (3.0.0)
+
+**Reconnect NDI** restarts one NDI input's receiver right away, without waiting for the automatic retry.
+
+**Step by step**
+1. Right-click the NDI input's tile › **Reconnect NDI**.
+2. If the input is on air, HongMix asks first ("This NDI input is on air. Reconnect it?"). Choose **Reconnect** only if the picture is already frozen or wrong.
+3. The last picture holds still for a moment, then the live picture comes back. The input, its tally and its settings stay as they are.
+- API: `NDIReconnect` with `Input=` (number or name), so a Companion button can do it.
+
+**Receive NDI as UYVY** (Settings › Engine › Advanced (engine), **off** by default) receives NDI video as 4:2:2 instead of BGRA: half the memory and copying per input. Sources with alpha (key/fill) still arrive as BGRA. Applies when the NDI input restarts (use **Reconnect NDI**).
+
+**Common mistakes**
+- *Reconnect did nothing.* The sender is really gone: check the sender's PC and the network. The status line under the tile says "reconnecting NDI" while it tries.
+- *Colors look slightly different with UYVY.* Turn the option off and reconnect; tell us with a GitHub issue which sender it was.
+
+> [!WARNING]
+> **Experimental (Receive NDI as UYVY) — not yet checked on real equipment. Please tell us how it works with a GitHub issue.**
+
+## Teleprompter: Never on air for new inputs (3.0.0)
+
+Makes every **new** Teleprompter input start with **Never on air** on, so a presenter's script can't be cut to Program by mistake.
+
+**Step by step**
+1. **Settings › General › Safety › New Teleprompter inputs: Never on air**: turn it on.
+2. Add a Teleprompter input as usual (**Add Input › Teleprompter**). It starts with Never on air on; send it to a display or output for the presenter.
+3. To put one Teleprompter input on air anyway, turn **Never on air** off in that input's settings.
+
+**Options and defaults**: off (as before). Existing inputs and saved projects are not changed.
+
+**Common mistakes**
+- *"An old Teleprompter still goes on air."* The option only affects new inputs. Turn Never on air on in the old input's settings.
 
 ---
 

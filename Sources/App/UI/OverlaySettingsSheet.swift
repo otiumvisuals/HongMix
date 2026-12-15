@@ -1,31 +1,5 @@
 import SwiftUI
 
-/// Bottom-bar "Overlay" button: opens the overlay channel / stinger settings.
-struct OverlaySettingsButton: View {
-    @Environment(SwitcherEngine.self) var engine
-    @ViewState private var show = false
-
-    var body: some View {
-        Button {
-            show = true
-        } label: {
-            Text("Overlay")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(.white)
-                .padding(.horizontal, 14)
-                .frame(height: 30)
-                .background(engine.overlayOn.contains(true) ? Theme.overlay : Theme.button)
-                .clipShape(RoundedRectangle(cornerRadius: 3))
-                .hmBevel(cornerRadius: 3)
-        }
-        .buttonStyle(.plain)
-        .help(L("오버레이 채널 1~8 / Stinger 설정"))
-        .sheet(isPresented: $show) {
-            OverlaySettingsSheet().environment(engine)
-        }
-    }
-}
-
 struct OverlaySettingsSheet: View {
     @Environment(SwitcherEngine.self) var engine
     @Environment(\.dismiss) private var dismiss
@@ -36,14 +10,17 @@ struct OverlaySettingsSheet: View {
             Text(L("Overlay 설정")).font(.headline).padding()
             Picker(L("번호"), selection: $number) {
                 ForEach(1...SwitcherEngine.overlayCount, id: \.self) { Text("Overlay \($0)").tag($0) }
-                ForEach(1...MasterState.overlayCount, id: \.self) { Text(Lf("Master Overlay %@ (두 ME 모두)", "\($0)")).tag(100 + $0) }
+                if engine.me2 != nil {
+                    ForEach(1...MasterState.overlayCount, id: \.self) { Text(Lf("Master Overlay %@ (두 ME 모두)", "\($0)")).tag(100 + $0) }
+                }
             }
             .pickerStyle(.menu)
             .frame(width: 260)
 
             Form {
-                if number > 100 {
-                    settingsSection("Master Overlay \(number - 100)", masterBinding(number - 100))
+                if number > 100 && engine.me2 != nil {
+                    settingsSection("Master Overlay \(min(MasterState.overlayCount, number - 100))",
+                                    masterBinding(min(MasterState.overlayCount, number - 100)))
                 } else {
                     overlaySection(max(0, min(SwitcherEngine.overlayCount, number) - 1))
                 }
@@ -70,6 +47,14 @@ struct OverlaySettingsSheet: View {
 
     private func masterBinding(_ ch: Int) -> Binding<OverlaySettings> {
         Binding(get: { engine.master.overlaySettings[ch - 1] }, set: { engine.setMasterOverlaySettings(ch, $0) })
+    }
+
+    /// Both coordinates in one write (one engine change, one save).
+    private func setPiP(_ o: Binding<OverlaySettings>, _ x: Float, _ y: Float) {
+        var v = o.wrappedValue
+        v.pipX = x
+        v.pipY = y
+        o.wrappedValue = v
     }
 
     @ViewBuilder private func settingsSection(_ title: String, _ o: Binding<OverlaySettings>) -> some View {
@@ -104,10 +89,10 @@ struct OverlaySettingsSheet: View {
                     Text(String(format: "%.2f", o.wrappedValue.pipY)).frame(width: 40)
                 }
                 HStack {
-                    Button(L("왼쪽 위")) { o.wrappedValue.pipX = -0.9; o.wrappedValue.pipY = 0.9 }
-                    Button(L("오른쪽 위")) { o.wrappedValue.pipX = 0.9; o.wrappedValue.pipY = 0.9 }
-                    Button(L("왼쪽 아래")) { o.wrappedValue.pipX = -0.9; o.wrappedValue.pipY = -0.9 }
-                    Button(L("오른쪽 아래")) { o.wrappedValue.pipX = 0.9; o.wrappedValue.pipY = -0.9 }
+                    Button(L("왼쪽 위")) { setPiP(o, -0.9, 0.9) }
+                    Button(L("오른쪽 위")) { setPiP(o, 0.9, 0.9) }
+                    Button(L("왼쪽 아래")) { setPiP(o, -0.9, -0.9) }
+                    Button(L("오른쪽 아래")) { setPiP(o, 0.9, -0.9) }
                 }
             }
         }
