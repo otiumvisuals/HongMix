@@ -43,7 +43,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 |---|---:|---:|---:|
 | [전환 (Transition)](#전환-transition) | 14 | 38 | 5 |
 | [오버레이 (Overlay)](#오버레이-overlay) | 6 | 49 | 0 |
-| [출력 · 녹화 (Output & Recording)](#출력--녹화-output--recording) | 26 | 28 | 13 |
+| [출력 · 녹화 (Output & Recording)](#출력--녹화-output--recording) | 27 | 29 | 14 |
 | [송출 (Streaming)](#송출-streaming) | 11 | 11 | 4 |
 | [오디오 (Audio)](#오디오-audio) | 39 | 41 | 14 |
 | [오디오 버스 (Audio Bus)](#오디오-버스-audio-bus) | 24 | 85 | 6 |
@@ -62,7 +62,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | [창 · 화면 (Windows & UI)](#창--화면-windows--ui) | 22 | 23 | 23 |
 | [원격 게스트 · Remote Studio · 장비 (PTZ, HyperDeck, Videohub, MIDI)](#원격-게스트--remote-studio--장비-ptz-hyperdeck-videohub-midi) | 87 | 96 | 74 |
 | [시험용 함수 (Test hooks)](#부록-시험용-함수-test-hooks) | 54 | 54 | 54 |
-| **합계** | **585** | **779** | **374** |
+| **합계** | **586** | **780** | **375** |
 
 ## 전환 (Transition)
 
@@ -124,6 +124,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `DelayDump` <sup>HM</sup> |  | 지연 중인 출력의 지연분을 버리고 바로 실시간으로 내보냅니다. |
 | `Snapshot` | [Value=file] | Output을 PNG로 저장합니다 (기본 위치 ~/Pictures/HongMix). 다른 기기에서는 ~/Pictures/HongMix 안의 파일 이름만 씁니다. |
 | `SnapshotInput` | Input, [Value=file] | 입력 화면을 PNG로 저장합니다 (Snapshot과 같은 규칙). |
+| `ClipMarker` <sup>HM</sup> | Value | 실행 중인 녹화(첫 녹화 출력)의 지금 위치에 Clip Studio 마커를 넣습니다: Value = 분류 1–9 또는 분류 이름, 쉼표 뒤에 메모를 붙일 수 있습니다 ("2,7번 골"). 비우면 분류 1. 파일 옆 <파일>.markers.json에 저장됩니다. |
 
 ## 송출 (Streaming)
 

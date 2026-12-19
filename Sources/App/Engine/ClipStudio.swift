@@ -1,0 +1,345 @@
+import Foundation
+import AVFoundation
+import AppKit
+
+/// Tools › Clip Studio: scrub the real recording file while it is still being written (or any earlier recording),
+/// put markers on it, export clips (as recorded, or 9:16) and the markers for an editor.
+/// Reading only: nothing here touches Program, the outputs or the recording itself. The picture is shown in the
+/// window only; the sound is heard on the Headphones device only (never the system output, which may be the PA).
+/// HongMix records fragmented MOV / MP4 (a fragment about every second), which AVFoundation reads while it grows
+/// (AVFragmentedAsset + minder). TS recordings can't be read while recording.
+@MainActor final class ClipStudio: ObservableObject {
+    static let shared = ClipStudio()
+
+    @Published private(set) var url: URL?
+    @Published var markers: [ClipMarker] = [] { didSet { if markers != oldValue, let url { saveFailed = !ClipMarkerFile.save(markers, for: url) } } }
+    @Published private(set) var duration = 0.0
+    /// The open file is a recording that is running now.
+    @Published private(set) var growing = false
+    @Published private(set) var time = 0.0
+    @Published private(set) var playing = false
+    @Published private(set) var message = ""
+    @Published private(set) var saveFailed = false
+    /// Export queue: marker id → status ("waiting for the recording", "42 %", …).
+    @Published private(set) var exportStatus: [UUID: String] = [:]
+    /// Running recordings (record outputs): name + file.
+    @Published private(set) var live: [(name: String, url: URL)] = []
+    @Published var listen = false { didSet { route() } }
+
+    let player = AVPlayer()
+    private var asset: AVFragmentedAsset?
+    private var minder: AVFragmentedAssetMinder?
+    private var timeObserver: Any?
+    private var durationObserver: NSObjectProtocol?
+    private var poll: Timer?
+    private weak var engine: SwitcherEngine?
+    private var jobs: [Job] = []
+    private var exporting = false
+    private(set) var videoSize = CGSize(width: 1920, height: 1080)
+    private(set) var fps = 25.0
+
+    struct Job {
+        var marker: ClipMarker
+        var range: ClosedRange<Double>
+        var source: URL
+        var vertical: Bool
+        var cropX: Double
+    }
+
+    private init() {
+        player.isMuted = true
+        player.actionAtItemEnd = .pause
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if t.isNumeric { self.time = t.seconds }
+                self.playing = self.player.rate != 0
+            }
+        }
+    }
+
+    /// The window is open: follow the running recordings (once a second, cheap: no file access).
+    func attach(_ engine: SwitcherEngine) {
+        self.engine = engine
+        refreshLive()
+        if poll == nil {
+            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refreshLive() } }
+            RunLoop.main.add(t, forMode: .common)
+            poll = t
+        }
+        if url == nil, let first = live.first { open(first.url) }
+    }
+
+    /// The window closed: stop playing and polling (exports already queued go on).
+    func detach() {
+        player.pause()
+        poll?.invalidate(); poll = nil
+    }
+
+    private static func runningRecordings(_ engine: SwitcherEngine?) -> [(name: String, url: URL, output: OutputChannel)] {
+        (engine?.outputs ?? []).filter { $0.config.kind == .record && $0.running && !$0.lastFile.isEmpty }
+            .map { ($0.config.name, URL(fileURLWithPath: $0.lastFile), $0) }
+    }
+
+    private func refreshLive() {
+        let now = Self.runningRecordings(engine).map { (name: $0.name, url: $0.url) }
+        if now.map(\.url) != live.map(\.url) { live = now }
+        let g = url.map { u in now.contains { $0.url == u } } ?? false
+        if g != growing { growing = g }
+    }
+
+    // MARK: open
+
+    func open(_ u: URL) {
+        guard u != url else { return }
+        if u.pathExtension.lowercased() == "ts" {
+            message = L("TS 녹화는 Clip Studio에서 열 수 없습니다. 녹화 형식을 MOV 또는 MP4로 바꾸세요.")
+            return
+        }
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        if let o = durationObserver { NotificationCenter.default.removeObserver(o) }
+        minder = nil
+        url = u
+        markers = ClipMarkerFile.load(u)
+        saveFailed = false
+        duration = 0; time = 0; message = ""
+        refreshLive()
+        let a = AVFragmentedAsset(url: u, options: nil)
+        asset = a
+        Task { [weak self] in
+            // the duration and tracks must be loaded before the minder adds new fragments (else it stays at the first)
+            let d = try? await a.load(.duration)
+            let video = try? await a.loadTracks(withMediaType: .video).first
+            let size = try? await video?.load(.naturalSize)
+            let rate = try? await video?.load(.nominalFrameRate)
+            guard let self, self.asset === a else { return }
+            guard let d, video != nil else { self.message = L("이 파일을 열 수 없습니다 (영상 없음 또는 아직 비어 있음)."); return }
+            if let size, size.width > 0 { self.videoSize = size }
+            if let rate, rate > 0 { self.fps = Double(rate) }
+            self.duration = d.seconds.isFinite ? d.seconds : 0
+            self.minder = AVFragmentedAssetMinder(asset: a, mindingInterval: 1)
+            self.durationObserver = NotificationCenter.default.addObserver(forName: .AVAssetDurationDidChange, object: a, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.asset === a else { return }
+                    let s = a.duration.seconds
+                    if s.isFinite { self.duration = s }
+                    self.startJobs()
+                }
+            }
+            let item = AVPlayerItem(asset: a)
+            self.player.replaceCurrentItem(with: item)
+            self.route()
+            // a running recording opens at its live end, a finished one at the start
+            if self.growing { self.seek(max(0, self.duration - 1)) }
+        }
+    }
+
+    func openFile() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie]
+        if let u = url { p.directoryURL = u.deletingLastPathComponent() }
+        p.begin { [weak self] r in
+            guard r == .OK, let u = p.url else { return }
+            MainActor.assumeIsolated { self?.open(u) }
+        }
+    }
+
+    // MARK: transport
+
+    var behindLive: Double { growing ? max(0, duration - time) : 0 }
+
+    func seek(_ t: Double) {
+        let c = min(max(0, t), max(0, duration - 0.04))
+        time = c
+        player.seek(to: CMTime(seconds: c, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func step(_ s: Double) { seek(time + s) }
+    func playPause() {
+        if player.rate != 0 { player.pause() } else {
+            if time >= duration - 0.1 { seek(growing ? max(0, duration - 2) : 0) }
+            player.play()
+        }
+        playing = player.rate != 0
+    }
+    func toLive() { seek(max(0, duration - 1.5)); player.play() }
+
+    /// Heard only on the Headphones device while it is there (see CuePreviewPlayer.route).
+    private func route() {
+        let r = engine?.audioOutputRoutes[8]
+        if listen, let r, let uid = CueListen.device(enabled: r.enabled, uid: r.deviceUID, firstChannel: r.firstChannel),
+           CoreAudioOutputs.devices().contains(where: { $0.uid == uid }) {
+            player.audioOutputDeviceUniqueID = uid
+            player.isMuted = false
+        } else {
+            player.isMuted = true
+            if listen { message = L("소리는 헤드폰 출력으로만 나옵니다: 오디오 출력에서 Headphones 장치를 켜세요.") }
+        }
+    }
+
+    // MARK: markers
+
+    static var categoryNames: [String] {
+        ClipCategories.names(saved: UserDefaults.standard.string(forKey: ClipCategories.key) ?? "",
+                             defaults: [L("하이라이트"), L("득점"), L("인터뷰"), L("연설"), L("재미"), L("실수"), L("스폰서"), L("리플레이"), L("기타")])
+    }
+
+    func addMarker(category: Int, inPoint: Double?) {
+        guard url != nil else { return }
+        if let a = inPoint, abs(time - a) >= 0.04 {
+            markers.append(ClipMarker(time: min(a, time), end: max(a, time), category: category))
+        } else {
+            markers.append(ClipMarker(time: time, category: category))
+        }
+        markers.sort { $0.time < $1.time }
+    }
+
+    /// API / Stream Deck: a marker now on the running recording (the first record output if there are several).
+    /// The file's own sidecar is written even while Clip Studio shows another file or is closed.
+    func liveMarker(_ engine: SwitcherEngine, value: String) -> String? {
+        self.engine = engine
+        let v = value.split(separator: ",", maxSplits: 1).map { String($0) }
+        let names = Self.categoryNames
+        let cat: Int
+        if let c = v.first, !c.trimmingCharacters(in: .whitespaces).isEmpty {
+            guard let i = ClipCategories.index(of: c, names: names) else { return "Value=1…9 or a category name" }
+            cat = i
+        } else { cat = 0 }
+        guard let rec = Self.runningRecordings(engine).first else { return "No recording running" }
+        let m = ClipMarker(time: max(0, Date().timeIntervalSince(rec.output.fileStartedAt)), category: cat,
+                           note: v.count > 1 ? v[1].trimmingCharacters(in: .whitespaces) : "")
+        if rec.url == url {
+            markers.append(m); markers.sort { $0.time < $1.time }
+        } else {
+            guard ClipMarkerFile.save(ClipMarkerFile.load(rec.url) + [m], for: rec.url) else { return "Could not write the marker file" }
+        }
+        AppLog.info("Clip Studio marker \(names[cat]) at \(ClipMath.clock(m.time)) in \(rec.url.lastPathComponent)")
+        return nil
+    }
+
+    // MARK: export
+
+    func export(_ ms: [ClipMarker], pre: Double, post: Double, vertical: Bool, cropX: Double) {
+        guard let src = url else { return }
+        for m in ms {
+            // a moment's range is clamped later, against the file as it is then (the end may not be written yet)
+            let r = m.isRange ? m.time...(m.end ?? m.time) : max(0, m.time - pre)...(m.time + post)
+            jobs.append(Job(marker: m, range: r, source: src, vertical: vertical, cropX: cropX))
+            exportStatus[m.id] = L("대기 중")
+        }
+        startJobs()
+    }
+
+    /// One export at a time, at utility priority; a clip whose end is not written yet waits for the recording.
+    private func startJobs() {
+        guard !exporting, let i = jobs.indices.first else { return }
+        let j = jobs[i]
+        let grows = live.contains { $0.url == j.source }
+        let dur = j.source == url ? duration : .infinity
+        guard ClipMath.ready(end: j.range.upperBound, duration: dur, growing: grows) else {
+            exportStatus[j.marker.id] = L("녹화를 기다리는 중…")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.startJobs() }
+            return
+        }
+        jobs.remove(at: i)
+        exporting = true
+        exportStatus[j.marker.id] = L("내보내는 중…")
+        let names = Self.categoryNames
+        Task.detached(priority: .utility) { [weak self] in
+            let result = await Self.run(j, names: names)
+            await MainActor.run {
+                guard let self else { return }
+                self.exporting = false
+                switch result {
+                case .success(let out):
+                    self.exportStatus[j.marker.id] = L("완료")
+                    self.message = Lf("저장됨: %@", out.lastPathComponent)
+                    self.lastExport = out
+                case .failure(let e):
+                    self.exportStatus[j.marker.id] = L("실패")
+                    self.message = Lf("내보내기 실패: %@", e.localizedDescription)
+                    AppLog.error("Clip Studio export: \(e.localizedDescription)")
+                }
+                self.startJobs()
+            }
+        }
+    }
+
+    @Published private(set) var lastExport: URL?
+
+    struct ExportError: LocalizedError { let errorDescription: String? }
+
+    nonisolated private static func run(_ j: Job, names: [String]) async -> Result<URL, Error> {
+        let a = AVFragmentedAsset(url: j.source, options: nil)
+        do {
+            let d = try await a.load(.duration).seconds
+            guard let video = try await a.loadTracks(withMediaType: .video).first else { throw ExportError(errorDescription: L("영상 트랙 없음")) }
+            let m = j.marker
+            guard let r = ClipMath.range(ClipMarker(time: j.range.lowerBound, end: j.range.upperBound, category: m.category),
+                                         pre: 0, post: 0, duration: d) else { throw ExportError(errorDescription: L("마커가 파일 밖에 있습니다")) }
+            let folder = j.source.deletingLastPathComponent().appendingPathComponent("Clips")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let ext = j.vertical ? "mp4" : (j.source.pathExtension.lowercased() == "mp4" ? "mp4" : "mov")
+            let cat = (0..<names.count).contains(m.category) ? names[m.category] : "\(m.category + 1)"
+            let name = ClipMath.fileName(recording: j.source.deletingPathExtension().lastPathComponent, category: cat,
+                                         time: m.time, note: m.note, ext: ext)
+            var out = folder.appendingPathComponent(name)
+            var n = 2
+            while FileManager.default.fileExists(atPath: out.path) {      // never overwrite an earlier export
+                out = folder.appendingPathComponent((name as NSString).deletingPathExtension + "_\(n).\(ext)"); n += 1
+            }
+            let preset = j.vertical ? AVAssetExportPresetHighestQuality : AVAssetExportPresetPassthrough
+            guard let s = AVAssetExportSession(asset: a, presetName: preset) else { throw ExportError(errorDescription: L("내보내기를 시작할 수 없습니다")) }
+            s.outputURL = out
+            s.outputFileType = ext == "mp4" ? .mp4 : .mov
+            s.timeRange = CMTimeRange(start: CMTime(seconds: r.lowerBound, preferredTimescale: 600),
+                                      end: CMTime(seconds: r.upperBound, preferredTimescale: 600))
+            if j.vertical {
+                let size = try await video.load(.naturalSize)
+                let rate = try await video.load(.nominalFrameRate)
+                let crop = ClipMath.verticalCrop(width: size.width, height: size.height, x: j.cropX)
+                let vc = AVMutableVideoComposition()
+                vc.renderSize = CGSize(width: crop.width, height: size.height)
+                vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(max(1, Int(rate.rounded()))))
+                let ins = AVMutableVideoCompositionInstruction()
+                ins.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: d, preferredTimescale: 600))
+                let li = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
+                li.setTransform(CGAffineTransform(translationX: -crop.origin, y: 0), at: .zero)
+                ins.layerInstructions = [li]
+                vc.instructions = [ins]
+                s.videoComposition = vc
+            }
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in s.exportAsynchronously { c.resume() } }
+            guard s.status == .completed else {
+                try? FileManager.default.removeItem(at: out)
+                throw s.error ?? ExportError(errorDescription: L("내보내기 실패"))
+            }
+            return .success(out)
+        } catch { return .failure(error) }
+    }
+
+    func revealExports() {
+        if let e = lastExport { NSWorkspace.shared.activateFileViewerSelecting([e]) }
+        else if let u = url {
+            let f = u.deletingLastPathComponent().appendingPathComponent("Clips")
+            NSWorkspace.shared.open(FileManager.default.fileExists(atPath: f.path) ? f : u.deletingLastPathComponent())
+        }
+    }
+
+    /// Markers for an editor, next to the recording: "<name> markers.fcpxml" (Final Cut Pro) or ".xml" (Premiere / Resolve).
+    func exportEditMarkers(premiere: Bool) {
+        guard let u = url else { return }
+        let media = EditMarkers.Media(url: u, duration: duration, fps: fps, width: Int(videoSize.width), height: Int(videoSize.height))
+        let names = Self.categoryNames
+        let text = premiere ? EditMarkers.xmeml(media, markers: markers, names: names) : EditMarkers.fcpxml(media, markers: markers, names: names)
+        let out = u.deletingLastPathComponent().appendingPathComponent(u.deletingPathExtension().lastPathComponent + " markers." + (premiere ? "xml" : "fcpxml"))
+        do {
+            try text.write(to: out, atomically: true, encoding: .utf8)
+            message = Lf("저장됨: %@", out.lastPathComponent)
+            NSWorkspace.shared.activateFileViewerSelecting([out])
+        } catch {
+            message = Lf("내보내기 실패: %@", error.localizedDescription)
+        }
+    }
+}

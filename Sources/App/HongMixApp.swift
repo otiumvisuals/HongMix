@@ -221,6 +221,13 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 520, height: 600)
+        Window("Clip Studio", id: "clipstudio") {
+            ClipStudioWindow()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1180, height: 760)
         Window("Video Cue", id: "videocue") {
             VideoCueWindow()
                 .id(language + skin + look)
@@ -1150,6 +1157,7 @@ private struct ToolsMenuItems: View {
         Button("Scripts") { openWindow(id: "scripts") }
         Button("Video Cue") { openWindow(id: "videocue") }
         Button("Audio Player") { openWindow(id: "audioplayer") }
+        Button("Clip Studio") { openWindow(id: "clipstudio") }
         Button("Camera Control") { openWindow(id: "ccu") }
         Button(L("H 타이틀 데스크")) { openWindow(id: "titledesk") }
         Button("MultiLayouts") { openWindow(id: "multilayouts") }
