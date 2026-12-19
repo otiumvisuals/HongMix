@@ -21,14 +21,17 @@ PING_BG = "http://127.0.0.1:8088/api/ping-bg"   # 2.9.6: answered off HongMix's 
 # HongMix's HTTP password (Basic auth, any user name), only from the environment: never stored or logged
 _pw = os.environ.get("HONGMIX_API_PASSWORD", "")
 AUTH = ("Basic " + __import__("base64").b64encode((":" + _pw).encode()).decode()) if _pw else ""
-BUNDLE = "com.hongseunghoon.HongMix"
-SESSION = os.path.expanduser("~/Library/Application Support/HongMix/last-session.bmix")
+BUNDLE = os.environ.get("HONGMIX_BUNDLE", "com.hongseunghoon.HongMix")   # QC copy: its own id
+# HONGMIX_FAKE_HOME: the app runs with CFFIXED_USER_HOME there (session, incidents, recordings stay out of the operator's home)
+FAKE_HOME = os.environ.get("HONGMIX_FAKE_HOME")
+HOME_DIR = FAKE_HOME or os.path.expanduser("~")
+SESSION = os.path.join(HOME_DIR, "Library/Application Support/HongMix/last-session.bmix")
 SRT_PORT = 9119
 SRT_OUT_PORT = 9201          # STREAM output → a local ffmpeg listener (nothing leaves the Mac)
 WEB_PORT = 8766              # local page for the Browser input
 NDI_NAME = "HongMix Stress"
 # HONGMIX_STRESS_BACKGROUND=1: launch with open -g (HongMix stays behind the frontmost app; the screen is not taken)
-OPEN_BG = ["-g"] if os.environ.get("HONGMIX_STRESS_BACKGROUND") == "1" else []
+OPEN_BG = (["-g"] if os.environ.get("HONGMIX_STRESS_BACKGROUND") == "1" else []) + (["--env", "CFFIXED_USER_HOME=" + FAKE_HOME] if FAKE_HOME else [])
 NDI_COUNT = 6
 NDI_LIB = "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib"
 
@@ -142,7 +145,7 @@ class HangWatch:
     ~/Movies/HongMix/Incidents too; `sample` is the outside view). At the end, this run's uiHang incident folders are
     copied into the run folder with their stacks demangled (`xcrun swift-demangle`)."""
 
-    INCIDENTS = os.path.expanduser("~/Movies/HongMix/Incidents")
+    INCIDENTS = os.path.join(HOME_DIR, "Movies/HongMix/Incidents")
 
     def __init__(self, folder, log, pid_fn):
         self.folder, self.log, self.pid_fn = folder, log, pid_fn
@@ -397,7 +400,8 @@ class Runner:
                        "signalLost": {str(k): v.get("signalLost") for k, v in s["inputStats"].items()},
                        "active": s["active"], "recording": s["recording"]}
                 self.samples.append(rec)
-                self.log.write("sample", **{k: v for k, v in rec.items() if k != "positions"})
+                self.log.write("sample", **{k: v for k, v in rec.items() if k != "positions"},
+                               clipPos={t: v[0] for t, v in rec["positions"].items() if t in self.titles})   # clip-stall diagnosis
             except Exception as e:
                 self.log.write("error", where="sample", msg=str(e)[:200])
             self.stop_sampling.wait(self.args.interval)
@@ -781,7 +785,7 @@ class Runner:
             for title, (pos, dur, _) in s.get("positions", {}).items():
                 if title in self.titles and not title.endswith(".png"):
                     by_title.setdefault(title, []).append((s["t"], pos, dur))
-        stuck = []
+        stuck, stuck_windows = [], []
         for title, seq in by_title.items():
             total += 1
             # every 30 s window must show progress (a looping clip never stops)
@@ -794,13 +798,13 @@ class Runner:
                     moved = True
                 if t1 - win_start >= 30:
                     if not moved and not self.in_restart(win_start, t1):
-                        ok = False
+                        ok = False; stuck_windows.append((title, round(win_start), round(t1)))
                     win_start = None
             moving += ok
             if not ok:
                 stuck.append(title)
         pct = round(100 * moving / total, 1) if total else None
-        self.results["tests"]["clipsKeepPlaying"] = {"pct": pct, "stuck": stuck}
+        self.results["tests"]["clipsKeepPlaying"] = {"pct": pct, "stuck": stuck, "stuckWindows": stuck_windows[:8]}
         return pct
 
     def check_recordings(self):

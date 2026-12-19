@@ -25,7 +25,7 @@ Every key HongMix knows, by window. A window's keys work only while that window 
 |---|---|
 | ⌘, | HongMix › **Settings…** |
 | ⌘Q | HongMix › **Quit HongMix**. While something is streaming or recording, it asks first (**Quitting stops all outputs and finalizes the recordings.**) |
-| ⌘N | File › **New Project** |
+| ⌘N | File › **Turn On Features…** (3.0.1) |
 | ⌘O | File › **Open Project…** |
 | ⌘S | File › **Save Project…** (always asks for a file name, see [Chapter 18](18-projects-and-backups.md#saving-and-opening-a-project)) |
 | ⌘W | File › **Close Window**: closes the front tool window or sheet. It never closes the main switcher window or a Display output; there it only beeps. A question box (for example "Stop the stream?") must be answered with a button, so ⌘W beeps there too |
@@ -33,7 +33,9 @@ Every key HongMix knows, by window. A window's keys work only while that window 
 | ⇧⌘T | Tools › **ToolViewer** (only when **Settings › General › Extra features › Tools menu and ToolViewer** is on) |
 
 > [!WARNING]
-> ⌘N and ⌘O stop every output. Keep **Settings › General › Safety › Ask before New / Open while streaming or recording** on (default).
+> **New Project has no shortcut, on purpose**, so it can't be hit by accident. Use the **[New]** button at the top left of the top bar (File › New Project… does the same).
+>
+> [New] and ⌘O stop every output. Keep **Settings › General › Safety › Ask before New / Open while streaming or recording** on (default).
 
 ## Replay
 
@@ -142,7 +144,7 @@ In the **Remote Guests** window, **⌘Return** sends the chat message.
 
 1. Click **Add Shortcut**, then press the key (with ⌘ ⌥ ⇧ ⌃ if you like).
 2. Choose the function, and if needed an input and a value.
-3. Or click **Add vMix default set (F1–F4 overlays, F5 record, F6 stream, F12 FTB)**.
+3. Or click **Add the default set (F1–F4 overlays, F5 record, F6 stream, F12 FTB)**.
 
 - Your own shortcut **takes priority** over the built-in keys above (for example, if you put Space on something else, Space no longer cuts).
 - They don't fire while you are typing in a text field or a web page.

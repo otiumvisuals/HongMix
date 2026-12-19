@@ -4204,7 +4204,7 @@ export default [
 	{
 		"name": "TitleDeskTake",
 		"category": "Inputs",
-		"en": "Title Desk: puts the NEXT card on its title input's overlay (Value = a page number or card name: that card). Something else on that overlay goes out first.",
+		"en": "H Title Desk: puts the NEXT card on its title input's overlay (Value = a page number or card name: that card). Something else on that overlay goes out first.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -4219,7 +4219,7 @@ export default [
 	{
 		"name": "TitleDeskOut",
 		"category": "Inputs",
-		"en": "Title Desk: takes the NEXT card's overlay out (Value = 1–8: that overlay).",
+		"en": "H Title Desk: takes the NEXT card's overlay out (Value = 1–8: that overlay).",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -4234,7 +4234,7 @@ export default [
 	{
 		"name": "TitleDeskAllOut",
 		"category": "Inputs",
-		"en": "Title Desk: takes every overlay the desk uses out.",
+		"en": "H Title Desk: takes every overlay the desk uses out.",
 		"scope": "all",
 		"safe": true,
 		"args": []
@@ -4242,7 +4242,7 @@ export default [
 	{
 		"name": "TitleDeskNext",
 		"category": "Inputs",
-		"en": "Title Desk: the next card becomes NEXT (on into the next title input).",
+		"en": "H Title Desk: the next card becomes NEXT (on into the next title input).",
 		"scope": "all",
 		"safe": true,
 		"args": []
@@ -4250,7 +4250,7 @@ export default [
 	{
 		"name": "TitleDeskPrevious",
 		"category": "Inputs",
-		"en": "Title Desk: the previous card becomes NEXT.",
+		"en": "H Title Desk: the previous card becomes NEXT.",
 		"scope": "all",
 		"safe": true,
 		"args": []
@@ -4258,7 +4258,7 @@ export default [
 	{
 		"name": "TitleDeskSelect",
 		"category": "Inputs",
-		"en": "Title Desk: the card with this page number or name becomes NEXT.",
+		"en": "H Title Desk: the card with this page number or name becomes NEXT.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -4272,7 +4272,7 @@ export default [
 	{
 		"name": "TitleDeskNextRow",
 		"category": "Inputs",
-		"en": "Title Desk: the NEXT card, if it comes from data, shows the next row (the next rider).",
+		"en": "H Title Desk: the NEXT card, if it comes from data, shows the next row (the next rider).",
 		"scope": "all",
 		"safe": true,
 		"args": []
@@ -4280,7 +4280,7 @@ export default [
 	{
 		"name": "TitleDeskPreviousRow",
 		"category": "Inputs",
-		"en": "Title Desk: the NEXT data card shows the previous row.",
+		"en": "H Title Desk: the NEXT data card shows the previous row.",
 		"scope": "all",
 		"safe": true,
 		"args": []
@@ -4288,7 +4288,7 @@ export default [
 	{
 		"name": "TitleDeskToggle",
 		"category": "Inputs",
-		"en": "Title Desk: the card with this page number or name goes on air if it isn't, out if it is (scoreboard / logo buttons). NEXT stays.",
+		"en": "H Title Desk: the card with this page number or name goes on air if it isn't, out if it is (scoreboard / logo buttons). NEXT stays.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -4302,7 +4302,7 @@ export default [
 	{
 		"name": "TitleDeskUpdate",
 		"category": "Inputs",
-		"en": "Title Desk: the NEXT card is on air and was edited: its new text goes on air at once (no out / in).",
+		"en": "H Title Desk: the NEXT card is on air and was edited: its new text goes on air at once (no out / in).",
 		"scope": "all",
 		"safe": true,
 		"args": []
@@ -6567,7 +6567,8 @@ export default [
 					"videocall",
 					"multiview",
 					"ptz",
-					"statistics"
+					"statistics",
+					"demo"
 				]
 			}
 		]
@@ -8273,6 +8274,308 @@ export default [
 		]
 	},
 	{
+		"name": "DemoStart",
+		"category": "System",
+		"en": "Opens a demo project (Help › Try a Demo Project): refused while on air or recording; the current project is saved first. This Mac only.",
+		"scope": "this Mac only",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"interview",
+					"performance",
+					"basic"
+				]
+			}
+		]
+	},
+	{
+		"name": "DemoReturn",
+		"category": "System",
+		"en": "Closes the demo and reopens the project that was open before it, exactly as it was. This Mac only.",
+		"scope": "this Mac only",
+		"safe": true,
+		"args": []
+	},
+	{
+		"name": "SnapshotMultiView",
+		"category": "System",
+		"en": "on: renders Output 2 without an output; path: saves the first MultiView as PNG; off: stops.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"on",
+					"off",
+					"path"
+				]
+			}
+		]
+	},
+	{
+		"name": "MainWindowSize",
+		"category": "System",
+		"en": "Sets the content size of the switcher window, or of the tool window named by id or title (not limited to the screen).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "width,height[,window]"
+			}
+		]
+	},
+	{
+		"name": "SetLanguage",
+		"category": "System",
+		"en": "Switches the HongMix language like Settings › General.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"ko",
+					"en"
+				]
+			}
+		]
+	},
+	{
+		"name": "DataSourceSet",
+		"category": "System",
+		"en": "Changes a data source setting (format, path, header, transpose, poll, autonextseconds, url) and reloads it.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "Name,key,value"
+			}
+		]
+	},
+	{
+		"name": "DataSourceRemove",
+		"category": "System",
+		"en": "Removes a data source and its bindings.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "Name"
+			}
+		]
+	},
+	{
+		"name": "DataSourceDump",
+		"category": "System",
+		"en": "Writes a data source's headers, rows, selected row and status as JSON.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "Name,file"
+			}
+		]
+	},
+	{
+		"name": "DataSourceResolve",
+		"category": "System",
+		"en": "Writes the address HongMix reads for a data source address (Google Sheets → CSV export).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "file,address"
+			}
+		]
+	},
+	{
+		"name": "DataSourceTabs",
+		"category": "System",
+		"en": "Writes how many tabs a shared Google Sheet has.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "file,address"
+			}
+		]
+	},
+	{
+		"name": "DataSourcePathTree",
+		"category": "System",
+		"en": "Writes the Find Path tree of a data source (arrays, repeating elements, Excel sheets, with row counts) as JSON.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "Name,file"
+			}
+		]
+	},
+	{
+		"name": "UIAudit",
+		"category": "System",
+		"en": "QC: lists every button of the visible windows (press: presses the safe ones and records whether the UI changed) as JSON. With menubar: lists every menu-bar item and names items with no action.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "file[,press|menubar][,window]"
+			}
+		]
+	},
+	{
+		"name": "DataSourceFindPath",
+		"category": "System",
+		"en": "Opens Data Sources on that source with Find Path open.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"Name",
+					"close"
+				]
+			}
+		]
+	},
+	{
+		"name": "TitleDump",
+		"category": "System",
+		"en": "Writes every field of a title (text, color, visible, image) as JSON.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Input",
+				"type": "input",
+				"optional": false,
+				"format": "… Value=file"
+			}
+		]
+	},
+	{
+		"name": "TestDump",
+		"category": "System",
+		"en": "Writes inputs (with slide counts) and Video Cue / Audio Player counts as JSON.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "file"
+			}
+		]
+	},
+	{
+		"name": "TitleImportTest",
+		"category": "System",
+		"en": "Imports a design file as a new title (same path as a drop on the H Title Desk) and writes the result (layers, report notes, new input) as JSON.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "file"
+			},
+			{
+				"name": "SelectedName",
+				"type": "text",
+				"optional": false,
+				"format": "file"
+			}
+		]
+	},
+	{
+		"name": "ProjectSaveTo",
+		"category": "System",
+		"en": "Saves the project to a file, like File › Save.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "file"
+			}
+		]
+	},
+	{
+		"name": "ProjectOpenFrom",
+		"category": "System",
+		"en": "Opens a project file, like File › Open (no panel, no on-air question).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "file"
+			}
+		]
+	},
+	{
+		"name": "CaptionCorrect",
+		"category": "System",
+		"en": "Writes the text after a caption corrections CSV is applied.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"outfile",
+					"csv",
+					"text"
+				]
+			}
+		]
+	},
+	{
 		"name": "AVSyncOpen",
 		"category": "System",
 		"en": "Opens A/V Sync Measure on the input (face = Lip Sync Check, flash = Precise).",
@@ -9017,6 +9320,337 @@ export default [
 					"Cut",
 					"Glide"
 				]
+			}
+		]
+	},
+	{
+		"name": "FeaturesWindow",
+		"category": "System",
+		"en": "Opens the Turn On Features window (⌘N). Nothing is turned on or off.",
+		"scope": "all",
+		"safe": true,
+		"args": []
+	},
+	{
+		"name": "FeatureOn",
+		"category": "System",
+		"en": "Turns a feature on, the same way as its Settings toggle (no window). The project and outputs don't change. There is no off from the API.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"audiomixer",
+					"audioplayer",
+					"audiomatrix",
+					"avsync",
+					"ptz",
+					"virtualptz",
+					"ccu",
+					"colormatch",
+					"replay",
+					"titledesk",
+					"rundown",
+					"datasources",
+					"prompter",
+					"talentcue",
+					"videocue",
+					"scripts",
+					"stingers",
+					"multilayouts",
+					"me2",
+					"hyperdeck",
+					"videohub",
+					"remoteguests",
+					"remotestudio",
+					"auxmatrix",
+					"toolsmenu",
+					"toolviewer",
+					"scopes",
+					"multiview",
+					"statistics",
+					"backstage",
+					"modules",
+					"auplugins",
+					"dlscheduled",
+					"dlhotplug",
+					"ndiuyvy",
+					"framesync",
+					"singlegpuwait",
+					"ownclock",
+					"lipsynccapture",
+					"adaptivejitter",
+					"chromiumoop"
+				]
+			}
+		]
+	},
+	{
+		"name": "FeatureOpen",
+		"category": "System",
+		"en": "Turns a feature on if it is off and opens its window (or brings it to the front).",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"audiomixer",
+					"audioplayer",
+					"audiomatrix",
+					"avsync",
+					"ptz",
+					"virtualptz",
+					"ccu",
+					"colormatch",
+					"replay",
+					"titledesk",
+					"rundown",
+					"datasources",
+					"prompter",
+					"talentcue",
+					"videocue",
+					"scripts",
+					"stingers",
+					"multilayouts",
+					"me2",
+					"hyperdeck",
+					"videohub",
+					"remoteguests",
+					"remotestudio",
+					"auxmatrix",
+					"toolsmenu",
+					"toolviewer",
+					"scopes",
+					"multiview",
+					"statistics",
+					"backstage",
+					"modules",
+					"auplugins",
+					"dlscheduled",
+					"dlhotplug",
+					"ndiuyvy",
+					"framesync",
+					"singlegpuwait",
+					"ownclock",
+					"lipsynccapture",
+					"adaptivejitter",
+					"chromiumoop"
+				]
+			}
+		]
+	},
+	{
+		"name": "DismissModal",
+		"category": "System",
+		"en": "Answers an app-modal alert (button 1 or 2).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"1",
+					"2"
+				]
+			}
+		]
+	},
+	{
+		"name": "TestCloseButton",
+		"category": "System",
+		"en": "Clicks the switcher window's red close button.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": []
+	},
+	{
+		"name": "TestGuestCall",
+		"category": "System",
+		"en": "Puts that many dummy guests in the call model (0 = none); no network.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "number",
+				"optional": false,
+				"step": 1
+			}
+		]
+	},
+	{
+		"name": "TestMenu",
+		"category": "System",
+		"en": "Presses a menu-bar item.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "Menu/Item[/Sub]"
+			}
+		]
+	},
+	{
+		"name": "TestOpenProject",
+		"category": "System",
+		"en": "Opens a project file like File › Open (answers opened / not opened).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "/path/name.bmix"
+			}
+		]
+	},
+	{
+		"name": "TestReopen",
+		"category": "System",
+		"en": "Does what a Dock-icon click does (answers shown / nothing to show).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": []
+	},
+	{
+		"name": "TestSaveProject",
+		"category": "System",
+		"en": "Saves the project to that file the way Save does.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "/path/name.bmix"
+			}
+		]
+	},
+	{
+		"name": "TitleHoldPlay",
+		"category": "System",
+		"en": "1: a title plays IN→OUT while on air; 0: freezes on the IN frame.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Input",
+				"type": "input",
+				"optional": false,
+				"format": "title"
+			},
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"1",
+					"0"
+				]
+			}
+		]
+	},
+	{
+		"name": "TestFeatureOff",
+		"category": "System",
+		"en": "What Turn On Features' Turn Off does (answers off / locked: reason).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "feature id"
+			}
+		]
+	},
+	{
+		"name": "NonModalPress",
+		"category": "System",
+		"en": "Presses Return or a button on a floating alert.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "alert id,return|1|2|3"
+			}
+		]
+	},
+	{
+		"name": "TestRestoreBackup",
+		"category": "System",
+		"en": "The start window's Restore button for a kept session.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "number",
+				"optional": false,
+				"min": 1,
+				"max": 3
+			}
+		]
+	},
+	{
+		"name": "ScrollWindowToEnd",
+		"category": "System",
+		"en": "Scrolls the window's first scroll view to the end (UI check).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "window title"
+			}
+		]
+	},
+	{
+		"name": "TestBlockMain",
+		"category": "System",
+		"en": "Holds the main thread for that long (a stand-in for a stuck disk), to check the hang watchdog's record and that the outputs keep running.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "ms (1–20000)"
+			}
+		]
+	},
+	{
+		"name": "TestSlowDisk",
+		"category": "System",
+		"en": "Makes every bounded file check take that much longer (a stand-in for a disk that stopped answering), to check that the app and the API stay responsive. 0 = off.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "ms (0 = off, ≤ 60000)"
 			}
 		]
 	}

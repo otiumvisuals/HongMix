@@ -30,6 +30,11 @@ struct TitleDeskWindow: View {
     @ViewState private var arCamera: UUID?
     @ViewState private var linking: UUID?                // the section whose data link sheet is open
     @ViewState private var fromLibrary = false
+    @ViewState private var bulk = false                  // 3.0.1 Bulk from Script
+    @ViewState private var batchEdit = false
+    @ViewState private var dropTarget = false
+    @ViewState private var dropPending: TitleImportPending?
+    @ViewState private var dropError: String?
     /// Redraws on-air marks: the engine's overlays aren't observable, so on every key in / out / cut (switchEvents)
     /// and once a second for the slow things (countdown, data rows, text changed elsewhere).
     @ViewState private var tick = 0
@@ -43,7 +48,22 @@ struct TitleDeskWindow: View {
         VStack(spacing: 0) {
             header
             Divider()
-            if detail { deskView } else { gallery }
+            if detail { deskView } else {
+                gallery
+                    .overlay {
+                        if dropTarget {
+                            RoundedRectangle(cornerRadius: 8).stroke(BC.amber, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                                .background(BC.amber.opacity(0.08))
+                                .overlay(Text(L("놓으면 새 타이틀로 만들기 — vMix GT · PSD · AI · Lottie · MOV · .htitle"))
+                                    .font(.callout.bold()).foregroundColor(BC.amber))
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .onDrop(of: TitleImportFlow.dropTypes, isTargeted: $dropTarget) { providers in
+                        TitleImportFlow.urls(from: providers) { urls in if !urls.isEmpty { importDropped(urls) } }
+                        return true
+                    }
+            }
             Divider()
             takeBar
         }
@@ -67,6 +87,22 @@ struct TitleDeskWindow: View {
                 TitleDeskDataSheet(group: groupBinding(id), groupIndex: k) { linking = nil }
             }
         }
+        .sheet(isPresented: $batchEdit) { TitleDeskBatchEditSheet { batchEdit = false } }
+        .sheet(isPresented: $bulk) {
+            TitleDeskBulkSheet(undoable: { name, change in undoable(name, change) }) { bulk = false }
+        }
+        .sheet(item: $dropPending) { p in
+            TitleImportReportSheet(pending: p, confirm: { picked in
+                if var d = picked.document {
+                    if d.name.isEmpty { d.name = p.name }
+                    undoable(L("파일에서 새 타이틀")) { desk.addTitle(d, name: d.name.isEmpty ? L("타이틀") : d.name, engine) }
+                }
+                dropPending = nil
+            }, cancel: { dropPending = nil })
+        }
+        .alert(L("파일을 가져오지 못했습니다"), isPresented: Binding(get: { dropError != nil }, set: { if !$0 { dropError = nil } })) {
+            Button(L("확인"), role: .cancel) {}
+        } message: { Text(dropError ?? "") }
         .sheet(isPresented: $fromLibrary) {
             TitleDeskLibrarySheet { design, name in
                 desk.addTitle(design, name: name, engine)
@@ -79,7 +115,7 @@ struct TitleDeskWindow: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text("TITLE DESK").font(.system(size: 13, weight: .heavy))
+            Text("H TITLE DESK").font(.system(size: 13, weight: .heavy))
             Picker("", selection: $detail) {
                 Label(L("갤러리"), systemImage: "square.grid.2x2").tag(false)
                 Label(L("데스크"), systemImage: "rectangle.split.2x1").tag(true)
@@ -102,6 +138,9 @@ struct TitleDeskWindow: View {
             if clickTakeOption { lockKey }
             Menu {
                 Button(L("라이브러리에서 새 타이틀…")) { fromLibrary = true }
+                Button(L("원고로 한꺼번에 만들기…")) { bulk = true }
+                Button(L("파일에서 새 타이틀…")) { let u = TitleImportFlow.pick(multiple: false); if !u.isEmpty { importDropped(u) } }
+                Button(L("일괄 편집 (글꼴·색)…")) { batchEdit = true }.disabled(desk.doc.groups.isEmpty)
                 Divider()
                 Toggle(L("F1 TAKE · F2 OUT · F3 NEXT"), isOn: $fKeys)
                 Toggle(L("카드 클릭으로 바로 송출"), isOn: $clickTakeOption)
@@ -112,7 +151,7 @@ struct TitleDeskWindow: View {
                 Button(L("가져오기…")) { importDesk() }
             } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).fixedSize()
-            .help(L("Title Desk 메뉴: 새 타이틀 · 단축키 · 모두 내리기 · 내보내기/가져오기"))
+            .help(L("H 타이틀 데스크 메뉴: 새 타이틀 · 단축키 · 모두 내리기 · 내보내기/가져오기"))
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
     }
@@ -186,6 +225,16 @@ struct TitleDeskWindow: View {
 
     // MARK: GALLERY: a section per title input, its pages as thumbnails
 
+    /// 3.0.1: a design file dropped on the desk → import report → a new title input with its own section.
+    private func importDropped(_ urls: [URL]) {
+        TitleImportFlow.read(Array(urls.prefix(1)), ids: [], newTitle: true) { r in
+            switch r {
+            case .success(let p): dropPending = p
+            case .failure(let e): dropError = e.localizedDescription
+            }
+        }
+    }
+
     private var gallery: some View {
         let numbers = TitleDeskPlan.numbers(desk.doc)
         return VStack(spacing: 0) {
@@ -195,8 +244,14 @@ struct TitleDeskWindow: View {
                     Text(L("전체")).tag(0)
                     Text(L("송출 중")).tag(1)
                     Text(L("데이터 빈 칸")).tag(2)
+                    Text(L("다음")).tag(3)
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
+                Button { bulk = true } label: { Label(L("원고로 한꺼번에…"), systemImage: "text.badge.plus") }
+                    .help(L("명단을 붙여 넣으면 줄마다 카드가 한꺼번에 생깁니다 (예: 홍길동, 기자)"))
+                Button { batchEdit = true } label: { Label(L("일괄 편집…"), systemImage: "paintbrush") }
+                    .disabled(desk.doc.groups.isEmpty)
+                    .help(L("여러 타이틀의 글꼴·글자 색·띠 색을 한 번에 바꿉니다"))
                 Spacer()
                 Image(systemName: "photo").font(.system(size: 9)).foregroundColor(.secondary)
                 Slider(value: $thumbWidth, in: 120...320).frame(width: 130).help(L("썸네일 크기"))
@@ -211,15 +266,23 @@ struct TitleDeskWindow: View {
                         .font(.system(size: 12)).foregroundColor(.secondary)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: 520)
-                    Button(L("라이브러리에서 새 타이틀…")) { fromLibrary = true }
+                    HStack {
+                        Button(L("라이브러리에서 새 타이틀…")) { fromLibrary = true }
+                        Button(L("원고로 한꺼번에 만들기…")) { bulk = true }
+                    }
+                    Text(L("디자인 파일(vMix GT · PSD · AI · Lottie · MOV · .htitle)을 이 창에 끌어다 놓아도 됩니다."))
+                        .font(.caption).foregroundColor(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         ForEach(Array(desk.doc.groups.enumerated()), id: \.element.id) { gi, g in
-                            let cards = g.cards.filter { matches($0, group: gi, number: numbers[$0.id] ?? 0) }
-                            if !cards.isEmpty || (search.isEmpty && filter == 0) {
+                            // 3.0.1: opening another project shrinks groups while SwiftUI may still render an old
+                            // row with its old index (crash: index out of range) — draw only rows still in place.
+                            let live = gi < desk.doc.groups.count && desk.doc.groups[gi].id == g.id
+                            let cards = live ? g.cards.filter { matches($0, group: gi, number: numbers[$0.id] ?? 0) } : []
+                            if live && (!cards.isEmpty || (search.isEmpty && filter == 0)) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     sectionHeader(g, index: gi)
                                     LazyVGrid(columns: [GridItem(.adaptive(minimum: thumbWidth, maximum: thumbWidth), spacing: 10, alignment: .topLeading)],
@@ -240,6 +303,7 @@ struct TitleDeskWindow: View {
         switch filter {
         case 1: if !desk.isOnAir(c, group: g, engine) { return false }
         case 2: if desk.emptyFields(c, group: g, engine).isEmpty { return false }
+        case 3: if desk.next != c.id { return false }
         default: break
         }
         let q = search.trimmingCharacters(in: .whitespaces)
@@ -271,7 +335,7 @@ struct TitleDeskWindow: View {
     }
 
     private func overlayPicker(_ gi: Int) -> some View {
-        Picker("", selection: groupBinding(desk.doc.groups[gi].id).overlay) {
+        Picker("", selection: groupBinding(grp(gi).id).overlay) {
             ForEach(1...SwitcherEngine.overlayCount, id: \.self) { Text("OV \($0)").tag($0) }
         }
         .labelsHidden().fixedSize()
@@ -281,10 +345,11 @@ struct TitleDeskWindow: View {
     private func groupMenu(_ gi: Int) -> some View {
         Menu {
             Button(L("페이지 추가 (지금 글자로)")) { undoable(L("페이지 추가")) { desk.addCard(group: gi, engine) } }
-            Button(desk.doc.groups[gi].data == nil ? L("데이터 연결…") : L("데이터 연결 바꾸기…")) { linking = desk.doc.groups[gi].id }
-            Toggle(L("켜기/끄기 버튼 (점수판·로고)"), isOn: groupBinding(desk.doc.groups[gi].id).toggle)
+            Button(grp(gi).data == nil ? L("데이터 연결…") : L("데이터 연결 바꾸기…")) { linking = grp(gi).id }
+            Toggle(L("켜기/끄기 버튼 (점수판·로고)"), isOn: groupBinding(grp(gi).id).toggle)
             if TitleDeskEngine.ar != nil {
-                Toggle(L("AR 따라가기 (실험)"), isOn: Binding(get: { desk.doc.groups[gi].ar != nil }, set: { on in
+                Toggle(L("AR 따라가기 (실험)"), isOn: Binding(get: { grp(gi).ar != nil }, set: { on in
+                    guard desk.doc.groups.indices.contains(gi) else { return }
                     desk.doc.groups[gi].ar = on ? TitleDeskAR() : nil
                     for c in desk.doc.groups[gi].cards.indices { desk.doc.groups[gi].cards[c].outOnCut = on }
                 }))
@@ -325,7 +390,7 @@ struct TitleDeskWindow: View {
                 Text("\(number)").font(.system(size: 11, weight: .heavy, design: .monospaced)).foregroundColor(onAir || isNext ? .white : .orange)
                 Text(c.name.isEmpty ? L("(이름 없음)") : c.name).font(.system(size: 11)).lineLimit(1)
                 if c.row != nil { Text(String(format: L("행 %d"), (c.row ?? 0) + 1)).font(.system(size: 9)).foregroundColor(.secondary) }
-                if desk.doc.groups[gi].toggle { Spacer(minLength: 2); onOffKey(c, onAir: onAir) }
+                if grp(gi).toggle { Spacer(minLength: 2); onOffKey(c, onAir: onAir) }
             }
             .padding(.horizontal, 3)
             if let info = desk.dataInfo(c, group: gi, engine) {
@@ -357,7 +422,7 @@ struct TitleDeskWindow: View {
         if c.row != nil {
             Button(L("데이터 없이 (지금 글자로 고정)")) {
                 undoable(L("데이터 없이")) {
-                    if let i = desk.doc.groups[gi].cards.firstIndex(where: { $0.id == c.id }) {
+                    if desk.doc.groups.indices.contains(gi), let i = desk.doc.groups[gi].cards.firstIndex(where: { $0.id == c.id }) {
                         var f = desk.effective(c, group: gi, engine); f.row = nil; f.typed = []
                         desk.doc.groups[gi].cards[i] = f
                     }
@@ -391,10 +456,12 @@ struct TitleDeskWindow: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4, pinnedViews: .sectionHeaders) {
                     ForEach(Array(desk.doc.groups.enumerated()), id: \.element.id) { gi, g in
+                        if gi < desk.doc.groups.count && desk.doc.groups[gi].id == g.id {   // see gallery (3.0.1)
                         Section {
                             ForEach(g.cards) { c in cardRow(c, group: gi, number: numbers[c.id] ?? 0).id(c.id) }
                         } header: {
                             sectionHeader(g, index: gi).padding(.vertical, 4).background(Color(nsColor: .windowBackgroundColor))
+                        }
                         }
                     }
                 }
@@ -422,7 +489,7 @@ struct TitleDeskWindow: View {
                 }
             }
             Spacer(minLength: 0)
-            if onAir, let h = desk.holdUntil[desk.doc.groups[gi].overlay], h.card == c.id {
+            if onAir, let h = desk.holdUntil[grp(gi).overlay], h.card == c.id {
                 Text("\(max(0, Int(h.until.timeIntervalSinceNow.rounded(.up)))) s")
                     .font(.system(size: 9, weight: .heavy, design: .monospaced)).foregroundColor(Theme.program)
             }
@@ -431,7 +498,7 @@ struct TitleDeskWindow: View {
                     .help(L("방송 중인 글자와 다릅니다. UPDATE(⌘↩) 또는 TAKE로 새 글자가 나갑니다"))
             }
             if empty { Text("!").font(.system(size: 10, weight: .heavy)).foregroundColor(.orange).help(L("데이터에 빈 칸이 있습니다")) }
-            if desk.doc.groups[gi].toggle {
+            if grp(gi).toggle {
                 onOffKey(c, onAir: onAir)
             } else if onAir {
                 Text("ON AIR").font(.system(size: 9, weight: .heavy)).foregroundColor(.white).padding(.horizontal, 4).background(Theme.program)
@@ -499,7 +566,7 @@ struct TitleDeskWindow: View {
     /// in green with the title already where it will follow.
     private func arPreview(group gi: Int, _ cam: InputSource, _ host: TitleDeskARHost) -> some View {
         let target = TitleDeskPlan.arTarget(picked: desk.arPick, people: arPeople, other: arOther, again: host.again)
-        let ar = desk.doc.groups[gi].ar ?? TitleDeskAR()
+        let ar = grp(gi).ar ?? TitleDeskAR()
         var shift = CGVector.zero
         if let target, let c = previewContent, let t = nextTitle {
             let a = t.airAdjust
@@ -664,12 +731,12 @@ struct TitleDeskWindow: View {
     private func arOptions(_ gi: Int) -> some View {
         HStack(spacing: 10) {
             Text(L("AR 실험")).font(.system(size: 10, weight: .heavy)).foregroundColor(.yellow)
-            Picker("", selection: Binding(get: { desk.doc.groups[gi].ar?.camera }, set: { desk.doc.groups[gi].ar?.camera = $0 })) {
+            Picker("", selection: Binding(get: { grp(gi).ar?.camera }, set: { if desk.doc.groups.indices.contains(gi) { desk.doc.groups[gi].ar?.camera = $0 } })) {
                 Text(L("Program 카메라")).tag(UUID?.none)
                 ForEach(engine.inputs.filter { !($0 is TitleInput) }, id: \.id) { Text($0.name).tag(Optional($0.id)) }
             }
             .labelsHidden().frame(minWidth: 150, maxWidth: 200)
-            Picker("", selection: Binding(get: { desk.doc.groups[gi].ar?.anchor ?? "above" }, set: { desk.doc.groups[gi].ar?.anchor = $0 })) {
+            Picker("", selection: Binding(get: { grp(gi).ar?.anchor ?? "above" }, set: { if desk.doc.groups.indices.contains(gi) { desk.doc.groups[gi].ar?.anchor = $0 } })) {
                 Text(L("위")).tag("above")
                 Text(L("아래")).tag("below")
                 Text(L("왼쪽")).tag("left")
@@ -778,6 +845,12 @@ struct TitleDeskWindow: View {
     }
 
     /// Bindings by id, not by index: a section or card removed meanwhile (an input deleted, a sync) must not crash.
+    /// The group at a row's index, or a blank one when that row is stale (3.0.1: a project with fewer
+    /// titles was opened while SwiftUI still drew the old rows — reading groups[gi] crashed).
+    private func grp(_ gi: Int) -> TitleDeskGroup {
+        desk.doc.groups.indices.contains(gi) ? desk.doc.groups[gi] : TitleDeskGroup(title: UUID())
+    }
+
     private func groupBinding(_ id: UUID) -> Binding<TitleDeskGroup> {
         Binding(get: { desk.doc.groups.first { $0.id == id } ?? TitleDeskGroup(title: UUID()) },
                 set: { v in if let k = desk.doc.groups.firstIndex(where: { $0.id == id }) { desk.doc.groups[k] = v } })
@@ -814,7 +887,7 @@ struct TitleDeskWindow: View {
         p.allowedContentTypes = [.json, .data]
         guard p.runModal() == .OK, let url = p.url else { return }
         guard let data = try? Data(contentsOf: url), let d = try? JSONDecoder().decode(TitleDeskDoc.self, from: data) else {
-            engine.lastMessage = L("Title Desk: 파일을 읽지 못했습니다")
+            engine.lastMessage = L("H 타이틀 데스크: 파일을 읽지 못했습니다")
             return
         }
         undoable(L("가져오기")) {
@@ -929,7 +1002,7 @@ private struct TitleDeskKeys: NSViewRepresentable {
                 case 36, 76:   // Return: the typed number becomes NEXT
                     guard !d.typedNumber.isEmpty else { return ev }
                     if let id = Int(d.typedNumber).flatMap({ TitleDeskPlan.card(number: $0, in: d.doc) }) { d.next = id }
-                    else { e.lastMessage = Lf("Title Desk: %@번 카드가 없습니다", d.typedNumber) }
+                    else { e.lastMessage = Lf("H 타이틀 데스크: %@번 카드가 없습니다", d.typedNumber) }
                     d.typedNumber = ""
                 case 51: if d.typedNumber.isEmpty { return ev }; d.typedNumber.removeLast()
                 case 49: d.take(nil, e)

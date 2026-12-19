@@ -644,6 +644,20 @@ struct TitleEditorSheet: View {
     /// 3.0.0: the field whose data link popover is open, and whether a click on the preview opened it.
     @ViewState private var linkField: String? = nil
     @ViewState private var linkFromCanvas = false
+    // 3.0.1 editor: layers / multi-select, undo, local preview, timeline, file import
+    @ViewState private var multiSelection: Set<String> = []
+    @StateObject private var undo = TitleUndo()
+    @StateObject private var player = TitlePreviewPlayer()
+    @AppStorage("titleEditorTimeline") private var showTimeline = true
+    @AppStorage("titleEditorHintSeen") private var hintSeen = false
+    @AppStorage("titleEditorAlignSafe") private var alignSafe = true
+    /// 3.0.1 Quick Edit: only the fields an operator changes; the design is locked (default: full editor).
+    @AppStorage("titleEditorQuick") private var quickEdit = false
+    @ViewState private var pendingImport: TitleImportPending?
+    @ViewState private var importError: String?
+    @ViewState private var importing = false
+    private let canvasSize = CGSize(width: 560, height: 315)
+    private let timelineHeight: CGFloat = 92
     @Environment(\.toolSnapshot) private var snapshotTall    // screenshots: tall enough to show every field of a template
 
     init(title: TitleInput, select: String? = nil) {
@@ -653,21 +667,45 @@ struct TitleEditorSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
-                TitleCanvas(title: title, selected: $selectedField) { id in
-                    linkFromCanvas = true
-                    linkField = id
+            if quickEdit { quickEditBody } else {
+            editorToolbar
+                .padding(.horizontal).padding(.top, 10)
+            if !hintSeen {
+                HStack(spacing: 8) {
+                    Text(L("처음 쓰는 분께")).font(.caption.bold()).foregroundColor(BC.amber)
+                    Text(L("① 상자를 끌어 옮기고 노란 모서리로 크기 조절 → ② 아래 칸에서 글자 고치기 → ③ ▶ In 미리보기로 움직임 확인. 파일(PNG·PSD·AI·Lottie·MOV)은 미리보기에 끌어다 놓으면 들어갑니다."))
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button(L("닫기")) { hintSeen = true }.controlSize(.small)
                 }
-                .frame(width: 480, height: 270)
-                .popover(isPresented: Binding(get: { linkFromCanvas && linkField != nil },
-                                              set: { if !$0 { linkField = nil; linkFromCanvas = false } }),
-                         attachmentAnchor: .rect(.rect(canvasRect(of: linkField))), arrowEdge: .bottom) {
-                    if let id = linkField {
-                        DataLinkPopover(manager: engine.dataSources, title: title, fieldID: id) { linkField = nil; linkFromCanvas = false }
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 6).fill(BC.amber.opacity(0.12)))
+                .padding(.horizontal).padding(.top, 6)
+            }
+            HStack(alignment: .top, spacing: 12) {
+                TitleLayerList(title: title, selected: $selectedField, multi: $multiSelection)
+                    .frame(width: 190, height: canvasSize.height + (showTimeline ? timelineHeight + 6 : 0))
+                VStack(spacing: 6) {
+                    TitleCanvas(title: title, selected: $selectedField, onTap: { id in
+                        multiSelection = []
+                        linkFromCanvas = true
+                        linkField = id
+                    }, player: player, multi: multiSelection, onDrop: { urls in importFiles(urls) })
+                    .frame(width: canvasSize.width, height: canvasSize.height)
+                    .popover(isPresented: Binding(get: { linkFromCanvas && linkField != nil },
+                                                  set: { if !$0 { linkField = nil; linkFromCanvas = false } }),
+                             attachmentAnchor: .rect(.rect(canvasRect(of: linkField))), arrowEdge: .bottom) {
+                        if let id = linkField {
+                            DataLinkPopover(manager: engine.dataSources, title: title, fieldID: id) { linkField = nil; linkFromCanvas = false }
+                        }
+                    }
+                    if showTimeline {
+                        TitleTimelineStrip(title: title, player: player, selected: $selectedField)
+                            .frame(width: canvasSize.width, height: timelineHeight)
                     }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(Lf("%@. %@ — 타이틀 편집", "\(engine.number(of: title))", "\(title.name)")).font(.headline)
+                    Text(Lf("%@. %@ — H 타이틀 편집기", "\(engine.number(of: title))", "\(title.name)")).font(.headline)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     Text(Lf("템플릿: %@", "\(title.document.displayName)")).font(.caption).foregroundColor(.secondary)
                         .lineLimit(1).truncationMode(.middle)
@@ -680,24 +718,12 @@ struct TitleEditorSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                     Spacer()
-                    HStack {
-                        Button(L("내 템플릿으로 저장…")) { saveTemplate() }
-                        Button(L("파일로 내보내기…")) { exportTemplate() }
-                    }
-                    HStack {
-                        Menu(L("필드 추가")) {
-                            Button(L("텍스트")) { addField(.text) }
-                            Button(L("도형 (박스)")) { addField(.shape) }
-                            Button(L("이미지")) { addField(.image) }
-                            Button(L("표 (데이터)")) { addField(.table) }
-                        }
-                        .fixedSize()
-                        Button(L("선택 필드 삭제"), role: .destructive) {
-                            if let id = selectedField { title.document.fields.removeAll { $0.id == id }; selectedField = nil }
-                        }
-                        .disabled(selectedField == nil)
-                    }
+                    Button(L("내 템플릿으로 저장…")) { saveTemplate() }
+                    Button(L("파일로 내보내기…")) { exportTemplate() }
+                    Button(L("선택 필드 삭제"), role: .destructive) { deleteSelected() }
+                        .disabled(selectedField == nil && multiSelection.isEmpty)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding()
 
@@ -706,6 +732,11 @@ struct TitleEditorSheet: View {
                 .padding(.bottom, 6)
 
             Form {
+                if let id = selectedField, let i = title.document.fields.firstIndex(where: { $0.id == id }), !title.document.fields[i].isLottieText {
+                    Section(Lf("애니메이션 — %@ (이 필드만)", id)) {
+                        TitleFieldTiming(title: title, index: i, player: player)
+                    }
+                }
                 Section(L("필드")) {
                     ForEach(title.document.fields.indices, id: \.self) { i in
                         fieldRow(i)
@@ -799,17 +830,179 @@ struct TitleEditorSheet: View {
                     .keyboardShortcut(.defaultAction)
             }
             .padding()
+            }
         }
-        .frame(width: 900, height: snapshotTall ? 960 : 760)   // ≤ 780 main window / 13" screen; the Form below scrolls
+        .frame(width: 1120, height: snapshotTall ? 980 : 760)   // ≤ 780 main window / 13" screen; the Form below scrolls
         .onAppear {
             countdownText = TitleInput.formatCountdown(title.document.countdownSeconds)
         }
+        .onChange(of: title.document) { old, _ in undo.changed(from: old) }
+        .onDisappear { player.stop() }
+        .sheet(item: $pendingImport) { p in
+            TitleImportReportSheet(pending: p, confirm: { picked in insertImported(picked); pendingImport = nil }, cancel: { pendingImport = nil })
+        }
+        .alert(L("파일을 가져오지 못했습니다"), isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+            Button(L("확인"), role: .cancel) {}
+        } message: { Text(importError ?? "") }
+    }
+
+    // MARK: 3.0.1 editor toolbar / import
+
+    private var selectionIDs: Set<String> {
+        var s = multiSelection
+        if let id = selectedField { s.insert(id) }
+        return s
+    }
+
+    private var modePicker: some View {
+        Picker("", selection: $quickEdit) {
+            Text(L("빠른 수정")).tag(true)
+            Text(L("디자인")).tag(false)
+        }
+        .pickerStyle(.segmented).labelsHidden().fixedSize()
+        .help(L("빠른 수정: 바꿀 글자·그림만 보이고 디자인은 잠깁니다 · 디자인: 레이어·정렬·효과 전부"))
+    }
+
+    /// Quick Edit: the picture (locked) and one box per editable field. Nothing here moves or restyles anything.
+    private var quickEditBody: some View {
+        let editable = title.document.fields.indices.filter {
+            let f = title.document.fields[$0]
+            return (f.kind == .text && f.mode == .plain) || f.kind == .image
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                modePicker
+                Text(L("고칠 수 있는 칸만 보입니다. 디자인은 잠겨 있어 실수로 망가지지 않습니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Spacer()
+                Button { player.playIn(title.document) } label: { Label(L("In 미리보기"), systemImage: "play.fill") }
+                    .help(L("편집기 미리보기에서만 재생합니다 — 송출 화면은 그대로"))
+                Button { player.playOut(title.document) } label: { Label(L("Out 미리보기"), systemImage: "play") }
+            }
+            .controlSize(.small)
+            HStack(alignment: .top, spacing: 14) {
+                TitleCanvas(title: title, selected: .constant(nil), onTap: { _ in }, player: player, multi: [], onDrop: nil)
+                    .frame(width: canvasSize.width, height: canvasSize.height)
+                    .allowsHitTesting(false)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if editable.isEmpty {
+                            Text(L("이 타이틀에는 고칠 수 있는 글자·그림이 없습니다. '디자인'에서 텍스트 필드를 넣으세요."))
+                                .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        ForEach(editable, id: \.self) { i in
+                            let f = title.document.fields[i]
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(f.isLottieText ? "\(f.lottieLayer) (Lottie)" : f.id).font(.caption.bold()).foregroundColor(.secondary)
+                                if f.kind == .image {
+                                    HStack {
+                                        Text(f.imagePath.isEmpty ? L("없음") : (f.imagePath as NSString).lastPathComponent)
+                                            .lineLimit(1).truncationMode(.middle)
+                                        Spacer()
+                                        Button(L("찾기…")) {
+                                            let p = NSOpenPanel()
+                                            p.allowedContentTypes = [.image, .pdf]
+                                            if p.runModal() == .OK, let u = p.url { title.document.fields[i].imagePath = u.path }
+                                        }
+                                    }
+                                } else {
+                                    TextField("", text: $title.document.fields[i].text, axis: .vertical)
+                                        .textFieldStyle(.roundedBorder).font(.system(size: 15))
+                                        .lineLimit(1...3)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            DataLinkBar(manager: engine.dataSources, title: title)
+            Spacer(minLength: 0)
+        }
+        .padding()
+    }
+
+    private var editorToolbar: some View {
+        HStack(spacing: 8) {
+            modePicker
+            Divider().frame(height: 18)
+            Button { undo.undo(title) } label: { Label(L("실행 취소"), systemImage: "arrow.uturn.backward") }
+                .keyboardShortcut("z", modifiers: .command).disabled(!undo.canUndo)
+            Button { undo.redo(title) } label: { Label(L("다시 실행"), systemImage: "arrow.uturn.forward") }
+                .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!undo.canRedo)
+            Divider().frame(height: 18)
+            Menu(L("필드 추가")) {
+                Button(L("텍스트")) { addField(.text) }
+                Button(L("도형 (박스)")) { addField(.shape) }
+                Button(L("이미지")) { addField(.image) }
+                Button(L("표 (데이터)")) { addField(.table) }
+                Divider()
+                Button(L("영상 (MOV · MP4 · PNG 시퀀스)…")) { if let u = TitleMediaImport.chooseMedia(kind: .video) { importFiles([u]) } }
+                Button(L("애프터 이펙트 (Lottie JSON)…")) { if let u = TitleMediaImport.chooseMedia(kind: .lottie) { importFiles([u]) } }
+                Button(L("파일에서 가져오기 (vMix GT · PSD · AI · MOGRT · .htitle)…")) { let u = TitleImportFlow.pick(); if !u.isEmpty { importFiles(u) } }
+                Divider()
+                Button(L("After Effects 스크립트 받기…")) { TitleImportFlow.revealAEScript() }
+                Toggle(L("실험: PDF·AI 레이어를 따로 가져오기 (Acrobat 레이어)"), isOn: Binding(
+                    get: { UserDefaults.standard.bool(forKey: TitleMediaImport.pdfLayersKey) },
+                    set: { UserDefaults.standard.set($0, forKey: TitleMediaImport.pdfLayersKey) }))
+            }
+            .fixedSize()
+            .disabled(importing)
+            Divider().frame(height: 18)
+            TitleAlignBar(title: title, ids: selectionIDs, safe: $alignSafe)
+            Toggle(L("안전 영역 기준"), isOn: $alignSafe).toggleStyle(.checkbox)
+                .help(L("필드 하나를 맞출 때 화면 끝 대신 안전 영역(5 %) 안쪽에 맞춥니다"))
+            Spacer()
+            Toggle(L("타임라인"), isOn: $showTimeline).toggleStyle(.checkbox)
+            Button { player.playIn(title.document) } label: { Label(L("In 미리보기"), systemImage: "play.fill") }
+                .help(L("편집기 미리보기에서만 재생합니다 — 송출 화면은 그대로"))
+                .keyboardShortcut(.space, modifiers: [])
+            Button { player.playOut(title.document) } label: { Label(L("Out 미리보기"), systemImage: "play") }
+                .help(L("편집기 미리보기에서만 재생합니다 — 송출 화면은 그대로"))
+            Button { player.stop() } label: { Image(systemName: "stop.fill") }.disabled(!player.playing)
+        }
+        .controlSize(.small)
+        .labelStyle(.titleAndIcon)
+    }
+
+    private func importFiles(_ urls: [URL]) {
+        importing = true
+        TitleImportFlow.read(urls, ids: Set(title.document.fields.map(\.id)), newTitle: false) { r in
+            importing = false
+            switch r {
+            case .success(let p): pendingImport = p
+            case .failure(let e): importError = e.localizedDescription
+            }
+        }
+    }
+
+    /// Full-frame art / video goes to the back; everything else on top, in the file's own order.
+    private func insertImported(_ p: TitleImportPending) {
+        var back: [TitleField] = [], front: [TitleField] = []
+        for f in p.fields {
+            let full = f.x <= 0.001 && f.y <= 0.001 && f.w >= 0.999 && f.h >= 0.999
+            if full && (f.kind == .image || (f.kind == .video && p.fields.count == 1)) { back.append(f) } else { front.append(f) }
+        }
+        title.document.fields.insert(contentsOf: back, at: 0)
+        title.document.fields.append(contentsOf: front)
+        selectedField = (front.first ?? back.first)?.id
+        multiSelection = []
+    }
+
+    private func deleteSelected() {
+        let ids = selectionIDs
+        // a Lottie layer takes its text fields with it
+        let lottieIDs = Set(title.document.fields.filter { ids.contains($0.id) && $0.kind == .lottie }.map(\.id))
+        title.document.fields.removeAll { ids.contains($0.id) || lottieIDs.contains($0.lottieField) }
+        selectedField = nil
+        multiSelection = []
     }
 
     /// The box of a field on the 480×270 preview (the popover points at it).
     private func canvasRect(of id: String?) -> CGRect {
         guard let f = title.document.fields.first(where: { $0.id == id }) else { return .zero }
-        return CGRect(x: f.x * 480, y: f.y * 270, width: max(6, f.w * 480), height: max(6, f.h * 270))
+        return CGRect(x: f.x * canvasSize.width, y: f.y * canvasSize.height,
+                      width: max(6, f.w * canvasSize.width), height: max(6, f.h * canvasSize.height))
     }
 
     private func addField(_ kind: TitleFieldKind) {
@@ -818,6 +1011,8 @@ struct TitleEditorSheet: View {
         case .shape: ("Box", "Fill")
         case .image: ("Image", "Source")
         case .table: ("Table", "Data")
+        case .video: ("Video", "Source")
+        case .lottie: ("Anim", "Source")
         }
         var n = 1
         while title.document.fields.contains(where: { $0.id == "\(base)\(n).\(suffix)" }) { n += 1 }
@@ -879,6 +1074,11 @@ struct TitleEditorSheet: View {
                         Text(L("외곽선")).font(.caption)
                         TextField("", text: $title.document.fields[i].strokeColor, prompt: Text("#000000")).labelsHidden().frame(width: 80)
                         Slider(value: $title.document.fields[i].strokeWidth, in: 0...8).frame(width: 80)
+                        Text(L("글로우")).font(.caption)
+                        TextField("", text: $title.document.fields[i].glowColor, prompt: Text(L("없음"))).labelsHidden().frame(width: 80)
+                            .help(L("글자 둘레에 부드러운 빛 (#RRGGBB) — 비우면 없음"))
+                        Slider(value: $title.document.fields[i].glowSize, in: 0.05...0.8).frame(width: 70)
+                            .disabled(f.glowColor.isEmpty)
                     }
                     Text(String(format: "X %.3f Y %.3f W %.3f H %.3f", f.x, f.y, f.w, f.h))
                         .font(.caption.monospacedDigit()).foregroundColor(.secondary)
@@ -916,6 +1116,11 @@ struct TitleEditorSheet: View {
                 case .shape:
                     Text(L("도형 (SetColor)")).foregroundColor(.secondary)
                     Spacer()
+                case .video, .lottie:
+                    TextField("", text: $title.document.fields[i].imagePath, prompt: Text(L("파일 경로"))).labelsHidden()
+                    Button(L("찾기…")) {
+                        if let u = TitleMediaImport.chooseMedia(kind: f.kind) { title.document.fields[i].imagePath = u.path }
+                    }
                 case .table:
                     let m = TitleTableModel(text: f.text, header: f.tableHeader, columns: f.tableColumns)
                     Text(Lf("표 · %@행 × %@열 — 선택하면 편집", "\(m.rows.count)", "\(m.columns.count)"))

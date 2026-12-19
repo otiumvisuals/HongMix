@@ -162,6 +162,7 @@ let lowerThirdXML = """
   <Storyboard Type="TransitionOut"><Storyboard.Animations><Fade Object="Group A"/></Storyboard.Animations></Storyboard>
   <Storyboard Type="Page1"><Storyboard.Animations><Zoom Object="Live Dot"/></Storyboard.Animations></Storyboard>
   <Storyboard Type="Continuous"><Storyboard.Animations><Blink Object="Live Dot" Speed="0.5"/></Storyboard.Animations></Storyboard>
+  <Storyboard Type="DataChanged"><Storyboard.Animations><Fly Object="Name" Direction="Bottom" Duration="0.4"/></Storyboard.Animations></Storyboard>
 </Composition>
 """
 
@@ -210,7 +211,7 @@ do {
     check(gt.elements[0].fill?.stops.count == 3, "three gradient stops")
     check(gt.elements[5].unsupported == ["Mask"], "Mask noted: \(gt.elements[5].unsupported)")
     check(gt.elements[3].shadow, "shadow flag")
-    check(gt.animations.count == 5, "five animations, got \(gt.animations.count)")
+    check(gt.animations.count == 6, "six animations, got \(gt.animations.count)")
     check(gt.animations.contains { $0.storyboard == "TransitionIn" && $0.kind == "Expand" && near($0.delay, 0.2) }, "Expand in the default storyboard")
     check(gt.animations.contains { $0.storyboard == "Continuous" && $0.kind == "Blink" }, "Continuous Blink")
     // nested layers add up
@@ -283,8 +284,9 @@ do {
     let res2 = "<resources><resource filename=\"s\\a.png\"><source guid=\"\(guid)\">s\\a.png</source><source guid=\"\(guid)\">s\\b.png</source></resource></resources>"
     let xml2 = "<Composition Width=\"1920\" Height=\"1080\"><Image Name=\"Seq\" Dimensions=\"100,100,0\"><Image.Bitmap><Bitmap Source=\"s\\a.png\"/></Image.Bitmap></Image></Composition>"
     let r2 = try convert(xml2, images: [guid: pic], resources: res2)
-    check(r2.report.items(.missing).contains { $0.text.contains("Seq") }, "sequence reported")
-    check(!(field(r2.document, "Seq.Source")?.imagePath.isEmpty ?? true), "sequence keeps its first frame")
+    check(r2.report.items(.exact).contains { $0.text.contains("Seq") }, "sequence reported (3.0.1: as a video layer)")
+    check(field(r2.document, "Seq.Source")?.kind == .video && field(r2.document, "Seq.Source")?.mediaLoop == true, "sequence → looping video layer")
+    check(!(field(r2.document, "Seq.Source")?.imagePath.isEmpty ?? true), "sequence frames written")
     // garbage / oversized images are not written
     check(GTImporter.normalizedPNG(Data("junk".utf8)) == nil, "junk image refused")
     let big = png(width: 3000, height: 1500, r: 1, g: 2, b: 3)
@@ -319,12 +321,21 @@ do {
           "gradient stops incl. alpha: \(bar.gradient)")
     check(near(bar.gradX1, 1) && near(bar.gradY1, 0), "gradient direction")
     let dot = field(d, "Live Dot.Fill")!
+    check(dot.animLoop == "blink", "GT Continuous Blink → field loop 'blink'")
+    check(field(d, "Name.Text")?.animChange == TitleAnimation.slideUp.rawValue, "GT DataChanged Fly → 'when the data changes' slide up")
     check(dot.ellipse && near(dot.borderWidth, 6.0 / 1080) && dot.borderColor == "#FFFFFF", "ellipse with outline")
     let tilt = field(d, "Tilt.Fill")!
     check(near(tilt.opacity, 0.5) && near(tilt.rotation, 90, 0.01), "opacity, rotation in degrees: \(tilt.rotation)")
     let spot = field(d, "Spot.Fill")!
     check(spot.gradient.isEmpty && spot.color != "#00000000", "radial gradient becomes a flat colour: \(spot.color)")
     check(d.inOutEffect == .wipe && near(d.animateSeconds, 0.8), "Expand -> wipe, 0.2+0.6 s: \(d.inOutEffect) \(d.animateSeconds)")
+    // 3.0.1: the delayed element keeps its own In; the rest of Group A gets the group's Fade (as in GT)
+    let animated = d.fields.filter { $0.animIn != "none" && !$0.animIn.isEmpty }
+    let barIn = field(d, "Bar.Fill")!
+    check(barIn.animIn == "wipe" && near(barIn.inDelay, 0.2) && near(barIn.inDuration, 0.6)
+          && animated.filter { $0.id != "Bar.Fill" }.allSatisfy { $0.animIn == "fade" && near($0.inDuration, 0.5) }
+          && animated.count > 1,
+          "per-element In kept, group Fade on the rest: \(animated.map { "\($0.id) \($0.animIn) \($0.inDelay)" })")
     // report
     let rep = lower.report
     func has(_ l: GTReportItem.Level, _ s: String) -> Bool { rep.items(l).contains { $0.text.contains(s) } }
@@ -332,11 +343,12 @@ do {
     check(has(.approx, "Source Sans 3"), "approx: font")
     check(has(.approx, "Spot"), "approx: radial gradient")
     check(has(.approx, "Title"), "approx: shadow / line spacing")
-    check(has(.approx, "wipe") || has(.approx, "와이프"), "approx: transition")
+    check(has(.approx, "wipe") || has(.approx, "와이프") || has(.exact, "요소별") || has(.exact, "per element"), "transition (3.0.1: per element when delayed)")
     check(has(.approx, "1") , "approx: group flattened")
     check(has(.missing, "Mask"), "missing: Mask")
     check(has(.missing, "Wobble"), "missing: unknown element")
-    check(has(.missing, "Blink") && has(.missing, "Zoom"), "missing: page / continuous animations")
+    check(has(.missing, "Zoom") && !has(.missing, "Blink"), "missing: page animation only (Continuous is mapped now)")
+    check(has(.approx, "Continuous") && has(.exact, "DataChang"), "report: Continuous → loop, DataChanged → change animation")
     check(rep.fidelity > 40 && rep.fidelity < 100, "fidelity is a plausible number: \(rep.fidelity)")
     // the title round-trips through JSON (.bmtitle) with the new fields
     let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
@@ -424,7 +436,7 @@ do {
 
     // every built-in template still renders something (smoke test of the shared drawing code)
     var empty = 0
-    for t in TitleTemplate.allCases where t != .liveCaptions && t != .logo {   // (logo = an empty image slot)
+    for t in TitleTemplate.allCases where t != .liveCaptions && t != .logo && t != .blank {   // (logo = an empty image slot)
         let p = render(TitleDocument(template: t))
         if p.inkCount(x0: 0, x1: 1920, y0: 0, y1: 1080) == 0 { empty += 1; print("  template draws nothing: \(t)") }
     }
@@ -461,6 +473,29 @@ func sheetSnapshot(_ name: String, english: Bool) {
 }
 
 _ = NSApplication.shared
+// 3.0.1: In / Out put on a GT Layer (group) reach every field inside it; an element's own effect wins over its group's
+do {
+    var fs = ["LT1", "LT2", "Score", "Logo"].map { TitleField(id: $0 + ".Text", text: $0, x: 0.1, y: 0.1, w: 0.3, h: 0.1, fontSize: 0.06) }
+    let t = GTImporter.AnimTargets(element: ["lt1": 0, "lt2": 1, "score": 2, "logo": 3],
+                                   group: ["scorebug": (0, [2, 3]), "inner": (1, [3])])
+    let anims = [
+        GTAnimation(storyboard: "TransitionIn", kind: "Fly", object: "ScoreBug", delay: 0.2, duration: 0.5, direction: "Bottom"),
+        GTAnimation(storyboard: "TransitionIn", kind: "Fade", object: "Logo", delay: 0.4, duration: 0.3),
+        GTAnimation(storyboard: "TransitionOut", kind: "Fade", object: "LT1"),
+        GTAnimation(storyboard: "TransitionOut", kind: "Fade", object: "LT2", delay: 0.1),
+        GTAnimation(storyboard: "TransitionOut", kind: "Fly", object: "ScoreBug", direction: "Bottom"),
+        GTAnimation(storyboard: "Continuous", kind: "Blink", object: "Inner"),
+    ]
+    let n = GTImporter.applyElementAnimations(anims, to: &fs, targets: t)
+    let (loops, _) = GTImporter.applyStoryboardExtras(anims, to: &fs, targets: t)
+    check(n == 5, "group animations count as applied (\(n))")
+    check(fs[2].animIn == TitleAnimation.slideUp.rawValue && abs(fs[2].inDelay - 0.2) < 1e-9, "group In reaches its child: \(fs[2].animIn) \(fs[2].inDelay)")
+    check(fs[3].animIn == TitleAnimation.fade.rawValue && abs(fs[3].inDelay - 0.4) < 1e-9, "element's own In wins over its group: \(fs[3].animIn)")
+    check(fs[2].animOut == TitleAnimation.slideUp.rawValue && fs[3].animOut == TitleAnimation.slideUp.rawValue, "group Out reaches both children")
+    check(fs[0].animOut == TitleAnimation.fade.rawValue && fs[1].animOut == TitleAnimation.fade.rawValue, "LT1 / LT2 Out kept")
+    check(loops == 1 && fs[3].animLoop == "blink" && fs[2].animLoop != "blink", "Continuous on an inner group → only its fields loop")
+}
+
 NSApp.setActivationPolicy(.prohibited)
 if let data = try? Data(contentsOf: URL(fileURLWithPath: enJSON)), let t = try? JSONDecoder().decode([String: String].self, from: data) {
     AppLanguage.table = t

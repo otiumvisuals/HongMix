@@ -60,14 +60,11 @@ struct HongMixApp: App {
                     AppLog.info("HongMix \(AppInfo.version) (\(AppInfo.build)) started · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
                     mc_ndi_set_extra_ips(UserDefaults.standard.string(forKey: "ndiExtraIPs") ?? "")
                     engine.startEngine()
-                    FailoverChannel.hello()
                     ProjectIO.restoreLastSession(into: engine)
                     if NDIStagger.active {      // 2.9.5: Backstage saw two crashes within 30 s
                         AppLog.error("Crash loop: restarted with NDI inputs connecting one by one")
                         engine.blackbox.record(.crashLoop, L("30초 안에 두 번 종료되어 다시 시작했습니다. NDI 입력을 1초 간격으로 하나씩 연결합니다."))
                     }
-                    if FailoverChannel.previousRunCrashed { CrashResume.resume(engine) } else { CrashResume.clearRun() }
-                    CrashResume.runJoins(engine)
                     ProjectIO.startAutosave(engine)
                     StorageManager.shared.start(engine: engine)     // replay leftovers, automatic log cleanup
                     RecoveryWriter.shared.sync(engine: engine)      // heartbeat + live state (crash safety net)
@@ -76,39 +73,7 @@ struct HongMixApp: App {
                     HangWatchdog.start()                            // 2.9.6: a frozen main thread leaves stacks
                 }
         }
-        .commands {
-            CommandGroup(replacing: .newItem) {
-                Button(L("새 프로젝트")) { ProjectIO.newProject(engine) }
-                    .keyboardShortcut("n")
-                Button(L("프로젝트 열기…")) { ProjectIO.open(into: engine) }
-                    .keyboardShortcut("o")
-                RecentProjectsMenu(engine: engine)
-                // here, not in .saveItem: on macOS 26 the replaced .saveItem group isn't shown (only the system Close)
-                Button(L("프로젝트 저장…")) { ProjectIO.save(engine) }
-                    .keyboardShortcut("s")
-            }
-            CommandGroup(replacing: .saveItem) {
-                // ⌘W itself is handled in AppDelegate's key monitor (also reaches sheets with a focused text field).
-                Button(L("창 닫기")) { WindowCloser.closeFront() }
-                    .keyboardShortcut("w")
-            }
-            InterfaceZoomCommands()
-            ModuleCommands(engine: engine)
-            CommandGroup(after: .appInfo) {
-                Button(L("Audio Unit 플러그인") + "…") { AUPluginManagerWindow.show() }
-                Button(L("시작 전 점검…")) { StartupCheckWindow.show(engine: engine) }
-                Button(L("로그 보기")) {          // the file only exists after the first line: then show the folder
-                    try? FileManager.default.createDirectory(at: AppLog.folder, withIntermediateDirectories: true)
-                    if FileManager.default.fileExists(atPath: AppLog.url.path) { NSWorkspace.shared.activateFileViewerSelecting([AppLog.url]) }
-                    else { NSWorkspace.shared.open(AppLog.folder) }
-                }
-            }
-            ToolsCommands()
-            CommandGroup(replacing: .appTermination) {
-                Button(L("HongMix 종료")) { ProjectIO.requestQuit() }
-                    .keyboardShortcut("q")
-            }
-        }
+        .commands { AppMenuCommands(engine: engine) }   // 3.0.1: its own Commands, so it follows a language switch
 
         Window("Rundown", id: "rundown") {
             RundownView(rundown: engine.rundown)
@@ -270,7 +235,7 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1500, height: 920)
-        Window("Title Desk", id: "titledesk") {
+        Window(L("H 타이틀 데스크"), id: "titledesk") {
             TitleDeskWindow()
                 .id(language + skin + look)
                 .environment(engine)
@@ -284,6 +249,14 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1400, height: 820)
+        Window(L("기능 켜기"), id: "features") {      // 3.0.1 ⌘N (from PR #142, otiumvisuals)
+            FeaturesView()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 720, height: 680)
+        .commandsRemoved()
         Window("ToolViewer", id: "toolviewer") {
             ToolViewer()
                 .id(language + skin + look)
@@ -350,11 +323,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Window id → Korean title key, for the windows declared with `Window(L(…), id:)` (the rest are English names).
+    static let translatedWindowTitles: [String: String] = [
+        "avsync": "A/V 싱크 측정", "audiomatrix": "오디오 매트릭스", "auxmatrix": "AUX 영상 매트릭스",
+        "stingers": "Stinger 설정", "colormatch": "카메라 색 맞춤", DetailedEQ.windowID: "상세 EQ",
+        "statistics": "통계 및 모니터링", "titledesk": "H 타이틀 데스크", "features": "기능 켜기",
+    ]
+
+    @MainActor static func retitleWindows() {
+        for w in NSApp.windows {
+            guard let raw = w.identifier?.rawValue else { continue }
+            // SwiftUI names scene windows "<id>-AppWindow-<n>"
+            let id = raw.components(separatedBy: "-AppWindow").first ?? raw
+            if let key = translatedWindowTitles[id] { w.title = L(key) }
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         RecoveryModel.shared.loadPending()   // restarted by Backstage: what was live (before anything overwrites it)
         CrashNotice.checkOnLaunch()          // a crash last time: offer the report for a bug report
         BackstageLink.start()                // crash safety net, from the very start (not after the launch screen)
         AppLanguage.syncSystemLanguage()      // system menus / file panels in the HongMix language (GitHub #7)
+        // 3.0.1: tool windows whose title is translated keep the old language once open — retitle them live
+        NotificationCenter.default.addObserver(forName: .hongMixLanguageChanged, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Self.retitleWindows() }
+        }
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleQuitEvent(_:withReplyEvent:)),
                                                      forEventClass: AEEventClass(kCoreEventClass),
                                                      andEventID: AEEventID(kAEQuitApplication))
@@ -388,7 +381,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var quitKeyMonitor: Any?
     private var firstClickMonitor: Any?
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// 3.0.1: not while the switcher is only hidden (its red close button) — closing the last tool window must not quit.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !(SwitcherCloseButton.switcher.map { !$0.isVisible && !$0.isMiniaturized } ?? false)
+    }
+    /// #139: a Dock click brings back the switcher hidden with its red close button (helper windows count as
+    /// "visible windows", so AppKit alone would do nothing).
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        SwitcherCloseButton.showSwitcher() ? false : true
+    }
 
     /// Quit Apple Event (Dock › Quit, scripts, logout): close open sheets first, then quit normally
     /// (still asks when outputs are running).
@@ -417,7 +418,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // a quit of any kind (menu, Dock, logout, SIGTERM from a script) means "stop": nothing is resumed
         RecoveryWriter.shared.markClean()
         if !ProjectIO.terminatingFromSignal { BackstageLink.stop() }
-        ProjectIO.markCleanQuit()
+        AppLog.info("HongMix quits")
         PTZManager.shared.stopAll()
         guard let engine = engine else { return }
         ProjectIO.autosave(engine)
@@ -435,9 +436,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// then the pre-show check.
 enum AfterLaunch {
     static func run(_ engine: SwitcherEngine) {
-        // the Display output was open when HongMix crashed: open it again (before DisplayMap, so Backstage's
-        // underlay for it never drops in between)
-        if UserDefaults.standard.bool(forKey: FullscreenOutput.showingKey) { FullscreenOutput.shared.show(engine: engine) }
         DisplayMap.shared.start(engine: engine)
         OutputWindows.shared.start(engine: engine)
         SwitcherCloseButton.shared.install()
@@ -448,21 +446,11 @@ enum AfterLaunch {
         UpdateCheck.shared.start { UpdateNotice.onAir }   // 10 s after launch, once per 24 h, never while live
         FocusGuard.shared.launch {
             if SystemCheck.showAtLaunch { StartupCheckWindow.show(engine: engine) }
-            NewProjectWindow.showAtFirstLaunch(engine: engine)     // in front of the pre-show check
         }
     }
 }
 
 enum ProjectIO {
-    /// A quit on purpose: the helper hears goodbye (no takeover), the Display output doesn't reopen and nothing is
-    /// resumed at the next launch. Both quit paths call this; one step missing would make the next start look like a crash.
-    static func markCleanQuit() {
-        AppLog.info("HongMix quits")
-        FailoverChannel.goodbye()
-        UserDefaults.standard.set(false, forKey: FullscreenOutput.showingKey)
-        CrashResume.clearRun()
-    }
-
     static let fileType = UTType(filenameExtension: "bmix") ?? .json
 
     static func encode(_ engine: SwitcherEngine) -> Data? {
@@ -576,7 +564,6 @@ enum ProjectIO {
         }
         HangWatchdog.stop()                  // 2.9.6: finishing recordings / saving on quit isn't a UI hang
         autosave(engine)
-        ProjectIO.markCleanQuit()
         RecoveryWriter.shared.quitting()
         RecoveryWriter.shared.markClean()
         if !terminatingFromSignal { BackstageLink.stop() }
@@ -618,6 +605,25 @@ enum ProjectIO {
         }
     }
 
+    static func backupURL(_ i: Int) -> URL {
+        ProjectFile.autosaveURL.deletingLastPathComponent().appendingPathComponent("last-session.\(i).bmix")
+    }
+
+    /// 3.0.1 start window › "이전 세션 되살리기": opens a kept session (not added to the recent list).
+    /// false = the file can't be read. Otherwise it is restored now, or after the (non-modal) outputs question: `then`.
+    @discardableResult static func restoreBackup(_ url: URL, into engine: SwitcherEngine, then done: (() -> Void)? = nil) -> Bool {
+        guard let data = try? Data(contentsOf: url), let project = try? JSONDecoder().decode(ProjectFile.self, from: data) else {
+            AppLog.error("Backup not readable: \(url.lastPathComponent)"); return false
+        }
+        confirmReplace(engine) {      // also keeps the current session (autosave + backup) first: restoring can be undone
+            MainActor.assumeIsolated { DemoSession.shared.projectReplaced() }
+            engine.load(project: project)
+            AppLog.info("Session restored from \(url.lastPathComponent)")
+            done?()
+        }
+        return true
+    }
+
     /// Keeps the previous three sessions (last-session.1–3.bmix) before something replaces the current one.
     static func backupSession() {
         let fm = FileManager.default
@@ -633,59 +639,107 @@ enum ProjectIO {
         try? fm.copyItem(at: cur, to: n(1))
     }
 
-    /// ⌘N / Open stop every output: ask first while something is on air, then keep a backup of the session.
-    /// The New Project window's Start: the same question and session backup as ⌘N.
-    static func confirmReplaceForNew(_ engine: SwitcherEngine) -> Bool { confirmReplace(engine) }
-
-    private static func confirmReplace(_ engine: SwitcherEngine) -> Bool {
-        if ReplaceGuard.asks, engine.outputs.contains(where: { $0.running }) {
-            let alert = NSAlert()
-            alert.messageText = L("송출/녹화가 진행 중입니다")
-            alert.informativeText = L("다른 프로젝트를 열면 모든 출력이 중지됩니다.")
-            alert.addButton(withTitle: L("계속"))
-            alert.addButton(withTitle: L("취소"))
-            if alert.runModal() != .alertFirstButtonReturn { return false }
+    /// Open / Restore stop every output: ask first while something is on air, then keep a backup of the session.
+    /// 3.0.1: a floating, non-modal question (was runModal: while it waited the main queue — API, Companion,
+    /// tally — was held). `go` runs after [Continue]; Return = Cancel.
+    static func confirmReplace(_ engine: SwitcherEngine, _ go: @escaping () -> Void) {
+        let proceed = { autosave(engine); backupSession(); go() }
+        guard ReplaceGuard.asks, engine.outputs.contains(where: { $0.running }) else { proceed(); return }
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = L("송출/녹화가 진행 중입니다")
+        alert.informativeText = L("다른 프로젝트를 열면 모든 출력이 중지됩니다.")
+        alert.addButton(withTitle: L("계속"))
+        alert.addButton(withTitle: L("취소"))
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"          // Return = Cancel
+        alert.buttons[0].contentTintColor = .systemRed
+        let gen = engine.projectGeneration
+        NonModalAlert.show(alert, id: "replaceGuard", replace: true, focus: true) { r in
+            // answered late: another project was opened meanwhile — don't replace that one
+            if r == .alertFirstButtonReturn, engine.projectGeneration == gen { proceed() }
         }
+    }
+
+    /// [새로 만들기] at the top left of the switcher / File › New Project… (3.0.1: no shortcut; ⌘N is Turn On Features): an empty project. With any input it always asks first —
+    /// [Save and New] / [Don't Save] / [Cancel], Cancel is the default (Return never empties the project) — with a
+    /// red warning while outputs run. Non-modal: the API, Companion and tally keep answering while it waits.
+    static func newProject(_ engine: SwitcherEngine, then done: (() -> Void)? = nil) {
+        let running = engine.outputs.contains { $0.running }
+        guard !engine.inputs.isEmpty || running else { makeEmptyProject(engine); done?(); return }
+        let a = NSAlert()
+        a.messageText = L("새로 만들까요?")
+        var info = Lf("지금 세팅(입력 %@개)이 모두 지워집니다. 지우기 전 세션은 시작 창의 ‘이전 세션 되살리기’로 되돌릴 수 있습니다.", "\(engine.inputs.count)")
+        if running {
+            a.alertStyle = .critical
+            info = L("⚠️ 송출/녹화가 진행 중입니다. 새 프로젝트를 만들면 모든 출력이 중지됩니다.") + "\n\n" + info
+        }
+        a.informativeText = info
+        a.addButton(withTitle: L("저장하고 새로"))
+        a.addButton(withTitle: L("저장 안 하고 새로"))
+        a.addButton(withTitle: L("취소"))
+        a.buttons[0].keyEquivalent = ""
+        a.buttons[2].keyEquivalent = "\r"            // Return = Cancel
+        a.buttons[1].keyEquivalent = ""
+        if running { a.buttons[1].contentTintColor = .systemRed; a.buttons[0].contentTintColor = .systemRed }
+        let gen = engine.projectGeneration
+        // answered late: another project opened meanwhile = do nothing; outputs started meanwhile = ask again (with the warning)
+        func stillValid() -> Bool {
+            guard engine.projectGeneration == gen else { return false }
+            if !running, engine.outputs.contains(where: { $0.running }) { newProject(engine, then: done); return false }
+            return true
+        }
+        NonModalAlert.show(a, id: "newProject", replace: true, focus: true) { r in
+            switch r {
+            case .alertFirstButtonReturn:
+                guard stillValid() else { return }
+                save(engine) { ok in if ok, stillValid() { makeEmptyProject(engine); done?() } }
+            case .alertSecondButtonReturn:
+                guard stillValid() else { return }
+                makeEmptyProject(engine); done?()
+            default: break
+            }
+        }
+    }
+
+    /// The empty project (same format and scan, saved default layout); the session is backed up first.
+    static func makeEmptyProject(_ engine: SwitcherEngine) {
         autosave(engine)
         backupSession()
-        return true
-    }
-
-    /// ⌘N: the New Project window (name, format, tools, settings) — or, with it turned off, an empty project at once.
-    static func newProject(_ engine: SwitcherEngine) {
-        if NewProjectWindow.enabled { NewProjectWindow.show(engine: engine); return }
-        guard confirmReplace(engine) else { return }
-        newProject(engine, choices: nil)
-    }
-
-    /// The empty project; `choices` from the New Project window (nil = same format, saved default layout).
-    static func newProject(_ engine: SwitcherEngine, choices: NewProjectChoices?) {
-        let formatID = choices?.formatID ?? engine.format.id
+        MainActor.assumeIsolated { DemoSession.shared.projectReplaced() }      // 3.0.1: a demo ends here (its saved project is kept)
         // 2.8.10: a new project keeps the scan too (was: 1080i50 silently became 1080p50)
-        let interlaced = engine.scanInterlaced && formatID == engine.format.id
-        var empty = ProjectFile(formatID: formatID, interlaced: interlaced ? true : nil, inputs: [], outputs: [], programIndex: nil,
-                                previewIndex: nil, transitions: nil, masterVolume: 1)
-        empty.name = choices.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
-        // "make this my default layout", with the tools ticked in the window
-        empty.bottomLayout = choices.map { $0.layout(from: BottomLayout.savedDefault()) } ?? BottomLayout.savedDefault()
+        var empty = ProjectFile(formatID: engine.format.id, interlaced: engine.scanInterlaced ? true : nil, inputs: [], outputs: [],
+                                programIndex: nil, previewIndex: nil, transitions: nil, masterVolume: 1)
+        empty.bottomLayout = BottomLayout.savedDefault()      // "make this my default layout"
         engine.load(project: empty)
-        if choices?.me2 == true { engine.setME2Enabled(true) }     // empty project: nothing on it, nothing on air
-        AppLog.info("New project \(empty.name ?? "") \(formatID)")
+        engine.projectName = ""
+        AppLog.info("New project \(engine.format.id)")
     }
 
-    static func save(_ engine: SwitcherEngine) {
+    /// 3.0.1: the save panel no longer runs a modal loop (`begin`): the API, Companion and tally keep answering.
+    static func save(_ engine: SwitcherEngine, then done: ((Bool) -> Void)? = nil) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [fileType]
         panel.nameFieldStringValue = engine.projectName.isEmpty ? L("HongMix 프로젝트.bmix") : engine.projectName + ".bmix"
-        guard panel.runModal() == .OK, let url = panel.url, let data = encode(engine) else { return }
+        panel.begin { r in
+            guard r == .OK, let url = panel.url else { done?(false); return }
+            done?(write(engine, to: url))
+        }
+    }
+
+    private static func write(_ engine: SwitcherEngine, to url: URL) -> Bool {
+        guard let data = encode(engine) else { return false }
         do {
             try data.write(to: url, options: .atomic)
-            RecentProjects.add(url)
             engine.projectName = url.deletingPathExtension().lastPathComponent
+            RecentProjects.add(url)
+            RecentProjects.saveThumbnail(engine, for: url)      // 3.0.1: the start window's list shows the program
             AppLog.info("Project saved: \(url.path)")
+            return true
         } catch {
             AppLog.error("Project not saved (\(url.path)): \(error.localizedDescription)")
-            NSAlert(error: error).runModal()
+            NonModalAlert.show(NSAlert(error: error), id: "projectError", replace: true, focus: true)
+            return false
         }
     }
 
@@ -693,22 +747,30 @@ enum ProjectIO {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [fileType, .json]
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        open(url, into: engine)
+        panel.begin { r in      // 3.0.1: no modal loop
+            guard r == .OK, let url = panel.url else { return }
+            open(url, into: engine)
+        }
     }
 
-    static func open(_ url: URL, into engine: SwitcherEngine) {
+    /// false = unreadable or missing. Otherwise it opens now, or after the non-modal outputs question (then `done`).
+    @discardableResult static func open(_ url: URL, into engine: SwitcherEngine, then done: (() -> Void)? = nil) -> Bool {
         do {
             let data = try Data(contentsOf: url)
             let project = try JSONDecoder().decode(ProjectFile.self, from: data)
-            guard confirmReplace(engine) else { return }
-            engine.load(project: project)
-            RecentProjects.add(url)
-            if engine.projectName.isEmpty { engine.projectName = url.deletingPathExtension().lastPathComponent }
-            AppLog.info("Project opened: \(url.path)")
+            confirmReplace(engine) {
+                MainActor.assumeIsolated { DemoSession.shared.projectReplaced() }  // 3.0.1
+                engine.load(project: project)
+                if engine.projectName.isEmpty { engine.projectName = url.deletingPathExtension().lastPathComponent }
+                RecentProjects.add(url)
+                AppLog.info("Project opened: \(url.path)")
+                done?()
+            }
+            return true
         } catch {
             AppLog.error("Project not opened (\(url.path)): \(error)")
-            NSAlert(error: error).runModal()
+            NonModalAlert.show(NSAlert(error: error), id: "projectError", replace: true, focus: true)
+            return false
         }
     }
 }
@@ -777,10 +839,48 @@ enum WindowCloser {
     }
 }
 
-/// The red close button on the switcher window quits HongMix (same as ⌘Q, so it still asks while outputs run).
-/// Without this the window only hid: HongMix's hidden helper windows kept the app running with no way back.
+/// File › Open Recent: the last 10 projects opened or saved (files that no longer exist are left out).
+enum RecentProjects {
+    static let key = "recentProjects"     // paths, newest first, one per line
+    static let limit = 10
+
+    static func add(_ url: URL) {
+        let d = UserDefaults.standard
+        let old = (d.string(forKey: key) ?? "").split(separator: "\n").map(String.init).filter { $0 != url.path }
+        d.set(([url.path] + old).prefix(limit).joined(separator: "\n"), forKey: key)
+        touch(url)      // 3.0.1: last opened / saved time for the start window
+    }
+}
+
+struct RecentProjectsMenu: View {
+    let engine: SwitcherEngine
+    @AppStorage(RecentProjects.key) private var raw = ""
+    @AppStorage(RecentProjects.pinnedKey) private var pinned = ""
+    /// 3.0.1: file checks run off the main thread (a dead network / external volume must not stall the menu bar)
+    @StateObject private var model = RecentProjectsModel()
+
+    var body: some View {
+        let urls = RecentProjects.entries(recent: raw, pinned: pinned)
+            .filter { model.info[$0.path]?.exists == true }.map { URL(fileURLWithPath: $0.path) }
+        Menu(L("최근 프로젝트 열기")) {
+            ForEach(urls, id: \.self) { u in
+                Button(u.deletingPathExtension().lastPathComponent) { ProjectIO.open(u, into: engine) }
+            }
+            if !urls.isEmpty { Divider() }
+            Button(L("목록 지우기")) { raw = "" }.disabled(urls.isEmpty)
+        }
+        .onAppear { model.load(RecentProjects.paths(raw) + RecentProjects.paths(pinned)) }
+        .onChange(of: raw + "\n" + pinned) { _, _ in model.load(RecentProjects.paths(raw) + RecentProjects.paths(pinned)) }
+    }
+}
+
+/// The red close button on the switcher window (#139, otiumvisuals).
+/// Off (default, as before): it only hides the switcher — outputs, recording and streaming go on — and a Dock click or
+/// Window › HongMix brings it back (before, hidden helper windows kept the app running with no way back).
+/// On (Settings › General): it quits HongMix like ⌘Q (asks while outputs run, saves the session).
 final class SwitcherCloseButton: NSObject {
     static let shared = SwitcherCloseButton()
+    static let quitsKey = "closeButtonQuits"
     private var token: Any?
 
     func install() {
@@ -789,55 +889,84 @@ final class SwitcherCloseButton: NSObject {
         token = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main) { [weak self] _ in self?.hook() }
     }
 
+    static var switcher: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") ?? false } }
+
     private func hook() {
-        guard let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") ?? false }),
-              let b = w.standardWindowButton(.closeButton), b.target !== self else { return }
+        guard let w = Self.switcher, let b = w.standardWindowButton(.closeButton), b.target !== self else { return }
         b.target = self
-        b.action = #selector(quit)
+        b.action = #selector(close)
     }
 
-    @objc private func quit() { ProjectIO.requestQuit() }
-}
-
-/// File › Open Recent: the last 10 projects opened or saved (files that no longer exist are left out).
-enum RecentProjects {
-    static let key = "recentProjects"     // paths, newest first, one per line
-    static let limit = 10
-
-    static func list(_ raw: String) -> [URL] {
-        raw.split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    @objc private func close() {
+        if UserDefaults.standard.bool(forKey: Self.quitsKey) { ProjectIO.requestQuit() }
+        else { Self.switcher?.orderOut(nil) }
     }
 
-    static func add(_ url: URL) {
-        let d = UserDefaults.standard
-        let old = (d.string(forKey: key) ?? "").split(separator: "\n").map(String.init).filter { $0 != url.path }
-        d.set(([url.path] + old).prefix(limit).joined(separator: "\n"), forKey: key)
-    }
-}
-
-struct RecentProjectsMenu: View {
-    let engine: SwitcherEngine
-    @AppStorage(RecentProjects.key) private var raw = ""
-
-    var body: some View {
-        let urls = RecentProjects.list(raw)
-        Menu(L("최근 프로젝트 열기")) {
-            ForEach(urls, id: \.self) { u in
-                Button(u.deletingPathExtension().lastPathComponent) { ProjectIO.open(u, into: engine) }
-            }
-            if !urls.isEmpty { Divider() }
-            Button(L("목록 지우기")) { raw = "" }.disabled(urls.isEmpty)
-        }
+    /// Dock click / Window menu: the hidden switcher comes back. false = nothing to bring back (let AppKit decide).
+    @discardableResult static func showSwitcher() -> Bool {
+        guard let w = switcher, !w.isVisible || w.isMiniaturized else { return false }
+        if w.isMiniaturized { w.deminiaturize(nil) }
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        return true
     }
 }
 
 /// View › Modules, only with the modules layout on (Settings › General).
+/// The menu-bar groups of the app itself. A Commands struct redraws only when state it reads changes, so each one
+/// reads the language: switching Korean ↔ English renames the menu bar at once (3.0.1).
+struct AppMenuCommands: Commands {
+    let engine: SwitcherEngine
+    @AppStorage(AppLanguage.defaultsKey) private var language = AppLanguage.current.rawValue
+
+    var body: some Commands {
+        let _ = language
+        CommandGroup(replacing: .newItem) {
+            // 3.0.1: ⌘N opens Turn On Features (nothing is erased); a new, empty project is ⌘⇧N and always asks first
+            Button(L("기능 켜기…")) { FeaturesWindowOpener.show() }
+                .keyboardShortcut("n")
+            Button(L("새 프로젝트…")) { ProjectIO.newProject(engine) }      // 3.0.1: no shortcut (also the [새로 만들기] button)
+            Button(L("프로젝트 열기…")) { ProjectIO.open(into: engine) }
+                .keyboardShortcut("o")
+            RecentProjectsMenu(engine: engine)      // #140 (otiumvisuals)
+            // here, not in .saveItem: on macOS 26 the replaced .saveItem group isn't shown (only the system Close)
+            Button(L("프로젝트 저장…")) { ProjectIO.save(engine) }
+                .keyboardShortcut("s")
+        }
+        CommandGroup(replacing: .saveItem) {
+            // ⌘W itself is handled in AppDelegate's key monitor (also reaches sheets with a focused text field).
+            Button(L("창 닫기")) { WindowCloser.closeFront() }
+                .keyboardShortcut("w")
+        }
+        InterfaceZoomCommands()
+        ModuleCommands(engine: engine)
+        CommandGroup(after: .appInfo) {
+            Button(L("Audio Unit 플러그인") + "…") { AUPluginManagerWindow.show() }
+            Button(L("시작 전 점검…")) { StartupCheckWindow.show(engine: engine) }
+            Button(L("로그 보기")) {          // the file only exists after the first line: then show the folder
+                try? FileManager.default.createDirectory(at: AppLog.folder, withIntermediateDirectories: true)
+                if FileManager.default.fileExists(atPath: AppLog.url.path) { NSWorkspace.shared.activateFileViewerSelecting([AppLog.url]) }
+                else { NSWorkspace.shared.open(AppLog.folder) }
+            }
+        }
+        ToolsCommands()
+        CommandGroup(after: .help) {      // 3.0.1: one-click demo project (DemoProject.swift)
+            Button(L("체험 프로젝트…")) { DemoWindow.show(engine: engine) }
+        }
+        CommandGroup(replacing: .appTermination) {
+            Button(L("HongMix 종료")) { ProjectIO.requestQuit() }
+                .keyboardShortcut("q")
+        }
+    }
+}
+
 struct ModuleCommands: Commands {
     let engine: SwitcherEngine
     @AppStorage(ModulesLayout.key) private var on = false
+    @AppStorage(AppLanguage.defaultsKey) private var language = AppLanguage.current.rawValue
 
     var body: some Commands {
+        let _ = language
         CommandGroup(after: .sidebar) {
             if on { Menu(L("모듈")) { ModuleMenuItems(engine: engine) } }
         }
@@ -950,7 +1079,10 @@ private struct ZoomDropRouter: NSViewRepresentable {
 struct InterfaceZoomCommands: Commands {
     @AppStorage(InterfaceZoom.key) private var zoom = 1.0
 
+    @AppStorage(AppLanguage.defaultsKey) private var language = AppLanguage.current.rawValue
+
     var body: some Commands {
+        let _ = language
         CommandGroup(after: .windowSize) {
             Divider()
             Button(L("인터페이스 확대")) { zoom = InterfaceZoom.step(zoom, by: 1) }
@@ -975,7 +1107,10 @@ enum ToolsMenu {
 struct ToolsCommands: Commands {
     @AppStorage(ToolsMenu.key) private var on = false
 
+    @AppStorage(AppLanguage.defaultsKey) private var language = AppLanguage.current.rawValue
+
     var body: some Commands {
+        let _ = language
         // its own menu next to Window (only with the option on)
         if on {
             CommandMenu("Tools") { ToolsMenuItems() }
@@ -990,6 +1125,8 @@ private struct ToolsMenuItems: View {
     @AppStorage(VideohubEngine.enabledKey) private var videohub = false
     @AppStorage(HyperDeckEngine.enabledKey) private var hyperdeck = false
     var body: some View {
+        Button(L("기능 켜기…")) { openWindow(id: "features") }
+        Divider()
         Button("ToolViewer") { openWindow(id: "toolviewer") }
             .keyboardShortcut("t", modifiers: [.command, .shift])
         Divider()
@@ -1014,7 +1151,7 @@ private struct ToolsMenuItems: View {
         Button("Video Cue") { openWindow(id: "videocue") }
         Button("Audio Player") { openWindow(id: "audioplayer") }
         Button("Camera Control") { openWindow(id: "ccu") }
-        Button("Title Desk") { openWindow(id: "titledesk") }
+        Button(L("H 타이틀 데스크")) { openWindow(id: "titledesk") }
         Button("MultiLayouts") { openWindow(id: "multilayouts") }
         Divider()
         Button(L("통계 및 모니터링")) { openWindow(id: "statistics") }
@@ -1024,3 +1161,18 @@ private struct ToolsMenuItems: View {
     }
 }
 
+/// Opens the Turn On Features window from anywhere (menus, start window, API, Companion).
+enum FeaturesWindowOpener {
+    /// `keepFocus` (API, Companion): shown, but the operator's key window keeps the keyboard.
+    @MainActor static func show(keepFocus: Bool = false) {
+        let key = keepFocus ? NSApp.keyWindow : nil
+        if let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("features") == true && $0.isVisible }) {
+            if keepFocus { w.orderFront(nil) } else { w.makeKeyAndOrderFront(nil) }
+        } else {
+            FeatureCenter.shared.openWindow?(id: "features")
+        }
+        if let key {
+            for t in [0.05, 0.3] { DispatchQueue.main.asyncAfter(deadline: .now() + t) { if NSApp.keyWindow !== key, key.isVisible { key.makeKey() } } }
+        }
+    }
+}

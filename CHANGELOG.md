@@ -2,6 +2,40 @@
 
 Newest first. Download builds from [Releases](https://github.com/HongMix/HongMix/releases). Back to the [README](README.md) · [한국어](CHANGELOG.ko.md)
 
+## 3.0.1 — Demo project, Find Path, stability
+
+_Released 2026-12-17_
+
+**New**
+- **H Titles**: drop a PSD, AI, Lottie or AE file and get a broadcast title, with an import report. Also: caption corrections, **Virtual PTZ joystick**, **recent projects** and **Restore a previous session** (3 automatic backups) on the start window, an optional **update badge** in the top bar.
+- **Turn On Features (⌘N)**: turn on only the features you use and open them right away (41 features, search, on-air badge). Locked while on air.
+- **[New] button** at the top left (File › New Project… does the same). **New Project has no shortcut** (⌘N is Turn On Features). It always asks first: Return = Cancel, so nothing is erased by accident.
+- **Non-modal confirmations**: the New question and every "outputs are running" question (open a project, restore a session, back from a demo, stop recording or stream, apply data to an on-air title) no longer stop anything while they wait. The API, Companion, tally and rendering keep running. Space and Return both answer Cancel, and a late answer does nothing if another project was opened meanwhile.
+- **Demo project** (Help › Try a Demo Project…): pick Interview, Performance or Basic (offline) and the switcher fills up with no cameras. It won't start while on air or recording, and it opens with every output off. **Back to My Project** brings your project back as it was.
+- **Data Sources › Find Path**: pick a table from a tree (JSON, XML, RSS, Atom) or a sheet list (Excel) and see its rows × columns and a preview.
+- **Choose File… and drag and drop** take CSV, TSV, Excel, JSON, XML, RSS and Atom, and set the format for you.
+- **Google Sheets**: fixed HTTP 400 on sheets other than the first tab. A Tab menu was added, and when a sheet can't be read the error says why.
+- **Default input names follow the language** (names you typed stay as they are).
+
+**Changed**
+- **HongMix's own words everywhere**: screens, the manual and the Companion module now describe HongMix's own API and the **HongMix Companion module** (hongmix-switcher 0.6.1) instead of vMix. Function names, ports 8088/8099 and existing Companion and Stream Deck buttons work as before.
+- **H Titles**: the title tools are named **H Title Desk** and **H Title Editor**. API and Companion action ids are unchanged.
+- Window shortcuts (Video Cue Space/Esc, MultiLayouts, H Title Desk keys) now find their window by id, so they keep working in any language.
+
+**Fixed**
+- A disk that stops answering (a sleeping NAS or USB disk, a macOS folder-access question) could freeze the whole app for minutes (seen in a 3.0.0 soak: Video Cue stills read on the main thread). File checks and reads now run beside the main thread with a short bounded wait; a file input stuck at "opening" for 10 s says so; the hang watchdog records whether the outputs kept running.
+- The app quit when another project was opened with H Title Desk open (3.0.0).
+- A 1–2 s freeze going from slow motion back to 1×; 0.25× logged as a frozen clip.
+- Changing a data source's path, header or rows ↔ columns while it was loading was ignored.
+- A JSON or XML file nested thousands deep could crash the app.
+- After the demo, a new project kept recording Replay into the demo folder.
+- The menu bar and open window titles kept the old language after a switch. The English Title Desk filter now says On Air.
+- VoiceOver names the ± arrows of number fields.
+
+**Development**
+- Regression scripts: `scripts/regress/dummy.py` (261 format and feature checks), `t301.py`, `uiaudit.py` (dead buttons and menus), `shoot301.py` (full-size shots). The Browser test page lives in `scripts/regress/web`.
+- New test functions (this Mac only): `SnapshotMultiView`, `MainWindowSize`, `DemoStart` / `DemoReturn`, `SetLanguage`, `DataSource*`, `TitleDump`, `TestDump`, `ProjectSaveTo` / `ProjectOpenFrom`, `CaptionCorrect`, `UIAudit`.
+
 ## 3.0.0 — ME 2, CCU, Virtual PTZ, data titles, GT import
 
 _Released 2026-12-15 · includes everything from the unreleased 2.9.6_

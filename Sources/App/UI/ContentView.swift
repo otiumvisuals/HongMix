@@ -534,6 +534,21 @@ struct TopBar: View {
             Text("HongMix")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundColor(Theme.buttonText)
+            // 3.0.1: New Project as a small button (no shortcut); it always asks first while there is anything to lose
+            Button { ProjectIO.newProject(engine) } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "doc.badge.plus")
+                    Text(L("새로 만들기")).lineLimit(1).fixedSize()
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(Theme.buttonText)
+                .padding(.horizontal, 8).frame(height: 20)
+                .background(Theme.button)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                .hmBevel(cornerRadius: Theme.radius)
+            }
+            .buttonStyle(.plain)
+            .help(L("새 프로젝트: 지금 세팅을 지우기 전에 묻습니다"))
             Text("v" + AppInfo.version)
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundColor(.secondary)
@@ -542,6 +557,7 @@ struct TopBar: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(.secondary)
                 .lineLimit(1)
+                .background(OpenWindowCapture())      // 3.0.1: lets Turn On Features / API open tool windows
             TopBarUpdateBadge()
             if let t = engine.undoTitle {
                 Button { engine.undoClose() } label: {
@@ -559,6 +575,7 @@ struct TopBar: View {
                 .buttonStyle(.plain)
                 .help(Lf("방금 닫은 입력 되살리기: %@", "\(t)"))
             }
+            DemoChip()      // 3.0.1: only while a demo project is open
             Spacer()
             if !engine.lostInputs.isEmpty {
                 Text(Lf("⚠︎ 신호 끊김 %@", "\(engine.lostInputs.count)"))
@@ -967,7 +984,7 @@ struct BrowserBadge: View {
             .padding(.vertical, 1)
             .background(browser.keyboardFocused ? Color.orange : Color.black.opacity(0.35))
             .clipShape(Capsule())
-            .help(L("vMix처럼 모니터에서 웹 페이지를 마우스/키보드로 조작합니다. Esc 또는 다른 곳을 클릭하면 스위처 단축키로 돌아갑니다."))
+            .help(L("모니터에서 웹 페이지를 바로 마우스/키보드로 조작합니다. Esc 또는 다른 곳을 클릭하면 스위처 단축키로 돌아갑니다."))
         }
     }
 }
@@ -1057,7 +1074,7 @@ struct BottomBar: View {
                 Button("Camera Control (CCU)") { openWindow(id: "ccu") }
                 Button("Talent Cue") { openWindow(id: "talentcue") }
                 Button("Video Cue") { openWindow(id: "videocue") }
-                Button("Title Desk") { openWindow(id: "titledesk") }
+                Button(L("H 타이틀 데스크")) { openWindow(id: "titledesk") }
                 Button("MultiLayouts") { openWindow(id: "multilayouts") }
                 if remoteGuests { Button("Remote Guests") { openWindow(id: "videocall") } }
                 Divider()
@@ -1114,7 +1131,8 @@ struct BottomBar: View {
 /// "Record ⚙" style toggle: main part starts/stops, gear opens settings.
 struct OutputBarButton: View {
     /// "The recording is running — stop it?" Cancel is the default (Return / Esc).
-    static func confirmStopRecording() -> Bool {
+    /// 3.0.1: floating and non-modal (runModal held the main queue: API, Companion, tally); `stop` runs after [Stop].
+    static func confirmStopRecording(_ go: @escaping () -> Void) {
         let a = NSAlert()
         a.alertStyle = .warning
         a.messageText = L("녹화가 진행 중입니다. 정말 멈출까요?")
@@ -1124,11 +1142,11 @@ struct OutputBarButton: View {
         stop.keyEquivalent = ""
         cancel.keyEquivalent = "\r"
         stop.hasDestructiveAction = true
-        return a.runModal() == .alertFirstButtonReturn
+        NonModalAlert.show(a, id: "stopRecording", focus: true) { r in if r == .alertFirstButtonReturn { go() } }
     }
 
     /// "The stream is live — stop it?" Cancel is the default (Return / Esc).
-    static func confirmStopStream() -> Bool {
+    static func confirmStopStream(_ go: @escaping () -> Void) {
         let a = NSAlert()
         a.alertStyle = .warning
         a.messageText = L("스트림이 방송 중입니다. 정말 멈출까요?")
@@ -1138,7 +1156,7 @@ struct OutputBarButton: View {
         stop.keyEquivalent = ""
         cancel.keyEquivalent = "\r"
         stop.hasDestructiveAction = true
-        return a.runModal() == .alertFirstButtonReturn
+        NonModalAlert.show(a, id: "stopStream", focus: true) { r in if r == .alertFirstButtonReturn { go() } }
     }
 
     @Environment(SwitcherEngine.self) var engine
@@ -1210,10 +1228,10 @@ struct OutputBarButton: View {
                     preflight = true          // something needs a look before going live
                 } else if on && kind == .record {
                     // a click on the running REC must not end the recording by accident
-                    if Self.confirmStopRecording() { for k in kinds { engine.setOutputs(kind: k, running: false) } }
+                    Self.confirmStopRecording { for k in kinds { engine.setOutputs(kind: k, running: false) } }
                 } else if on && kind == .stream {
                     // the same for a live stream: the audience would lose the broadcast
-                    if Self.confirmStopStream() { for k in kinds { engine.setOutputs(kind: k, running: false) } }
+                    Self.confirmStopStream { for k in kinds { engine.setOutputs(kind: k, running: false) } }
                 } else {
                     for k in kinds { engine.setOutputs(kind: k, running: !on) }
                 }

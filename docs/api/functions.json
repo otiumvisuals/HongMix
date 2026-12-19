@@ -5928,8 +5928,8 @@
   "name": "TitleDeskTake",
   "section": "Titles & Data",
   "params": "Value (optional)",
-  "en": "Title Desk: puts the NEXT card on its title input's overlay (Value = a page number or card name: that card). Something else on that overlay goes out first.",
-  "ko": "Title Desk: 다음 카드를 그 타이틀 입력의 오버레이에 냅니다 (Value = 번호나 카드 이름: 그 카드). 그 오버레이에 다른 것이 있으면 먼저 내립니다.",
+  "en": "H Title Desk: puts the NEXT card on its title input's overlay (Value = a page number or card name: that card). Something else on that overlay goes out first.",
+  "ko": "H 타이틀 데스크: 다음 카드를 그 타이틀 입력의 오버레이에 냅니다 (Value = 번호나 카드 이름: 그 카드). 그 오버레이에 다른 것이 있으면 먼저 내립니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -5950,8 +5950,8 @@
   "name": "TitleDeskOut",
   "section": "Titles & Data",
   "params": "Value (optional)",
-  "en": "Title Desk: takes the NEXT card's overlay out (Value = 1–8: that overlay).",
-  "ko": "Title Desk: 다음 카드의 오버레이를 내립니다 (Value = 1~8: 그 오버레이).",
+  "en": "H Title Desk: takes the NEXT card's overlay out (Value = 1–8: that overlay).",
+  "ko": "H 타이틀 데스크: 다음 카드의 오버레이를 내립니다 (Value = 1~8: 그 오버레이).",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -5972,8 +5972,8 @@
   "name": "TitleDeskAllOut",
   "section": "Titles & Data",
   "params": "",
-  "en": "Title Desk: takes every overlay the desk uses out.",
-  "ko": "Title Desk: 데스크가 쓰는 모든 오버레이를 내립니다.",
+  "en": "H Title Desk: takes every overlay the desk uses out.",
+  "ko": "H 타이틀 데스크: 데스크가 쓰는 모든 오버레이를 내립니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -5987,8 +5987,8 @@
   "name": "TitleDeskNext",
   "section": "Titles & Data",
   "params": "",
-  "en": "Title Desk: the next card becomes NEXT (on into the next title input).",
-  "ko": "Title Desk: 다음 카드를 NEXT로 고릅니다 (끝이면 다음 타이틀 입력으로).",
+  "en": "H Title Desk: the next card becomes NEXT (on into the next title input).",
+  "ko": "H 타이틀 데스크: 다음 카드를 NEXT로 고릅니다 (끝이면 다음 타이틀 입력으로).",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -6002,8 +6002,8 @@
   "name": "TitleDeskPrevious",
   "section": "Titles & Data",
   "params": "",
-  "en": "Title Desk: the previous card becomes NEXT.",
-  "ko": "Title Desk: 이전 카드를 NEXT로 고릅니다.",
+  "en": "H Title Desk: the previous card becomes NEXT.",
+  "ko": "H 타이틀 데스크: 이전 카드를 NEXT로 고릅니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -6017,8 +6017,8 @@
   "name": "TitleDeskSelect",
   "section": "Titles & Data",
   "params": "Value",
-  "en": "Title Desk: the card with this page number or name becomes NEXT.",
-  "ko": "Title Desk: 이 번호나 이름의 카드를 NEXT로 고릅니다.",
+  "en": "H Title Desk: the card with this page number or name becomes NEXT.",
+  "ko": "H 타이틀 데스크: 이 번호나 이름의 카드를 NEXT로 고릅니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -6038,8 +6038,8 @@
   "name": "TitleDeskNextRow",
   "section": "Titles & Data",
   "params": "",
-  "en": "Title Desk: the NEXT card, if it comes from data, shows the next row (the next rider).",
-  "ko": "Title Desk: 다음 카드가 데이터 카드이면 다음 행(다음 선수)을 보여 줍니다.",
+  "en": "H Title Desk: the NEXT card, if it comes from data, shows the next row (the next rider).",
+  "ko": "H 타이틀 데스크: 다음 카드가 데이터 카드이면 다음 행(다음 선수)을 보여 줍니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -6053,8 +6053,8 @@
   "name": "TitleDeskPreviousRow",
   "section": "Titles & Data",
   "params": "",
-  "en": "Title Desk: the NEXT data card shows the previous row.",
-  "ko": "Title Desk: 다음 데이터 카드가 이전 행을 보여 줍니다.",
+  "en": "H Title Desk: the NEXT data card shows the previous row.",
+  "ko": "H 타이틀 데스크: 다음 데이터 카드가 이전 행을 보여 줍니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -6068,8 +6068,8 @@
   "name": "TitleDeskToggle",
   "section": "Titles & Data",
   "params": "Value",
-  "en": "Title Desk: the card with this page number or name goes on air if it isn't, out if it is (scoreboard / logo buttons). NEXT stays.",
-  "ko": "Title Desk: 이 번호나 이름의 카드가 방송 중이 아니면 내보내고, 방송 중이면 내립니다 (점수판·로고 버튼). NEXT는 그대로입니다.",
+  "en": "H Title Desk: the card with this page number or name goes on air if it isn't, out if it is (scoreboard / logo buttons). NEXT stays.",
+  "ko": "H 타이틀 데스크: 이 번호나 이름의 카드가 방송 중이 아니면 내보내고, 방송 중이면 내립니다 (점수판·로고 버튼). NEXT는 그대로입니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -6089,8 +6089,8 @@
   "name": "TitleDeskUpdate",
   "section": "Titles & Data",
   "params": "",
-  "en": "Title Desk: the NEXT card is on air and was edited: its new text goes on air at once (no out / in).",
-  "ko": "Title Desk: 방송 중인 NEXT 카드의 바꾼 글자를 바로 내보냅니다 (내리고 올리지 않음).",
+  "en": "H Title Desk: the NEXT card is on air and was edited: its new text goes on air at once (no out / in).",
+  "ko": "H 타이틀 데스크: 방송 중인 NEXT 카드의 바꾼 글자를 바로 내보냅니다 (내리고 올리지 않음).",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -9333,7 +9333,7 @@
  {
   "name": "OpenWindow",
   "section": "Windows & UI",
-  "params": "Value=rundown|replay|scopes|remotestudio|avsync|videohub|hyperdeck|datasources|scripts|audiomixer|prompter|talentcue|videocue|multilayouts|toolviewer|videocall|multiview|ptz|statistics",
+  "params": "Value=rundown|replay|scopes|remotestudio|avsync|videohub|hyperdeck|datasources|scripts|audiomixer|prompter|talentcue|videocue|multilayouts|toolviewer|videocall|multiview|ptz|statistics|demo",
   "en": "Opens a tool window.",
   "ko": "도구 창을 엽니다.",
   "aliases": [],
@@ -9363,7 +9363,8 @@
      "videocall",
      "multiview",
      "ptz",
-     "statistics"
+     "statistics",
+     "demo"
     ]
    }
   ],
@@ -11717,6 +11718,441 @@
   "safe": false
  },
  {
+  "name": "DemoStart",
+  "section": "Windows & UI",
+  "params": "Value=interview|performance|basic",
+  "en": "Opens a demo project (Help › Try a Demo Project): refused while on air or recording; the current project is saved first. This Mac only.",
+  "ko": "체험 프로젝트를 엽니다 (도움말 › 체험 프로젝트). ON AIR·녹화 중에는 거절하고, 지금 프로젝트는 먼저 저장합니다. 이 맥에서만 됩니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "interview",
+     "performance",
+     "basic"
+    ]
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": true
+ },
+ {
+  "name": "DemoReturn",
+  "section": "Windows & UI",
+  "params": "",
+  "en": "Closes the demo and reopens the project that was open before it, exactly as it was. This Mac only.",
+  "ko": "체험을 끝내고 체험 전 프로젝트를 그대로 다시 엽니다. 이 맥에서만 됩니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": true
+ },
+ {
+  "name": "SnapshotMultiView",
+  "section": "Test hooks",
+  "params": "Value=on|off|path",
+  "en": "on: renders Output 2 without an output; path: saves the first MultiView as PNG; off: stops.",
+  "ko": "on: 출력 없이 Output 2를 그립니다. 경로: 첫 MultiView를 PNG로 저장. off: 멈춤.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "on",
+     "off",
+     "path"
+    ]
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "MainWindowSize",
+  "section": "Test hooks",
+  "params": "Value=width,height[,window]",
+  "en": "Sets the content size of the switcher window, or of the tool window named by id or title (not limited to the screen).",
+  "ko": "스위처 창(또는 ID·제목으로 고른 도구 창)의 내용 크기를 정합니다 (화면 크기 제한 없음).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "width,height[,window]"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "SetLanguage",
+  "section": "Test hooks",
+  "params": "Value=ko|en",
+  "en": "Switches the HongMix language like Settings › General.",
+  "ko": "설정 › 일반처럼 HongMix 언어를 바꿉니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "ko",
+     "en"
+    ]
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "DataSourceSet",
+  "section": "Test hooks",
+  "params": "Value=Name,key,value",
+  "en": "Changes a data source setting (format, path, header, transpose, poll, autonextseconds, url) and reloads it.",
+  "ko": "데이터 소스 설정(format, path, header, transpose, poll, autonextseconds, url)을 바꾸고 다시 읽습니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "Name,key,value"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "DataSourceRemove",
+  "section": "Test hooks",
+  "params": "Value=Name",
+  "en": "Removes a data source and its bindings.",
+  "ko": "데이터 소스와 그 연결을 지웁니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "Name"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "DataSourceDump",
+  "section": "Test hooks",
+  "params": "Value=Name,file",
+  "en": "Writes a data source's headers, rows, selected row and status as JSON.",
+  "ko": "데이터 소스의 제목·행·선택 행·상태를 JSON으로 씁니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "Name,file"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "DataSourceResolve",
+  "section": "Test hooks",
+  "params": "Value=file,address",
+  "en": "Writes the address HongMix reads for a data source address (Google Sheets → CSV export).",
+  "ko": "데이터 소스 주소를 HongMix가 실제로 읽는 주소로 바꿔 씁니다 (Google Sheets → CSV).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "file,address"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "DataSourceTabs",
+  "section": "Test hooks",
+  "params": "Value=file,address",
+  "en": "Writes how many tabs a shared Google Sheet has.",
+  "ko": "공개 Google Sheet의 탭 수를 씁니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "file,address"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "DataSourcePathTree",
+  "section": "Test hooks",
+  "params": "Value=Name,file",
+  "en": "Writes the Find Path tree of a data source (arrays, repeating elements, Excel sheets, with row counts) as JSON.",
+  "ko": "데이터 소스의 경로 찾기 트리(배열·반복 요소·Excel 시트와 행 수)를 JSON으로 씁니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "Name,file"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "UIAudit",
+  "section": "Test hooks",
+  "params": "Value=file[,press|menubar][,window]",
+  "en": "QC: lists every button of the visible windows (press: presses the safe ones and records whether the UI changed) as JSON. With menubar: lists every menu-bar item and names items with no action.",
+  "ko": "QC: 보이는 창의 모든 버튼을 JSON으로 씁니다 (press: 안전한 버튼을 눌러 화면이 바뀌는지 기록). menubar: 메뉴 막대의 모든 항목을 적고, 동작이 없는 항목을 알려 줍니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "file[,press|menubar][,window]"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "DataSourceFindPath",
+  "section": "Test hooks",
+  "params": "Value=Name|close",
+  "en": "Opens Data Sources on that source with Find Path open.",
+  "ko": "데이터 소스 창을 열고 그 소스의 경로 찾기를 엽니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "Name",
+     "close"
+    ]
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TitleDump",
+  "section": "Test hooks",
+  "params": "Input=… Value=file",
+  "en": "Writes every field of a title (text, color, visible, image) as JSON.",
+  "ko": "타이틀의 모든 필드(텍스트, 색, 보이기, 이미지)를 JSON으로 씁니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Input",
+    "type": "input",
+    "optional": false,
+    "format": "… Value=file"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestDump",
+  "section": "Test hooks",
+  "params": "Value=file",
+  "en": "Writes inputs (with slide counts) and Video Cue / Audio Player counts as JSON.",
+  "ko": "입력(슬라이드 수 포함)과 Video Cue·Audio Player 개수를 JSON으로 씁니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "file"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TitleImportTest",
+  "section": "Test hooks",
+  "params": "Value=file, SelectedName=file",
+  "en": "Imports a design file as a new title (same path as a drop on the H Title Desk) and writes the result (layers, report notes, new input) as JSON.",
+  "ko": "디자인 파일을 새 타이틀로 가져오고(H 타이틀 데스크에 끌어놓기와 같은 경로) 결과(레이어, 보고서 항목, 새 입력)를 JSON으로 씁니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "file"
+   },
+   {
+    "name": "SelectedName",
+    "type": "text",
+    "optional": false,
+    "format": "file"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "ProjectSaveTo",
+  "section": "Test hooks",
+  "params": "Value=file",
+  "en": "Saves the project to a file, like File › Save.",
+  "ko": "파일 › 저장처럼 프로젝트를 파일로 저장합니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "file"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "ProjectOpenFrom",
+  "section": "Test hooks",
+  "params": "Value=file",
+  "en": "Opens a project file, like File › Open (no panel, no on-air question).",
+  "ko": "파일 › 열기처럼 프로젝트 파일을 엽니다 (창·확인 없이).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "file"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "CaptionCorrect",
+  "section": "Test hooks",
+  "params": "Value=outfile|csv|text",
+  "en": "Writes the text after a caption corrections CSV is applied.",
+  "ko": "자막 교정 CSV를 적용한 결과 문장을 씁니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "outfile",
+     "csv",
+     "text"
+    ]
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
   "name": "AVSyncOpen",
   "section": "Test hooks",
   "params": "Input, Value=face|flash",
@@ -12761,5 +13197,455 @@
   "category": "PTZ",
   "state": [],
   "safe": true
+ },
+ {
+  "name": "FeaturesWindow",
+  "section": "Windows & UI",
+  "params": "",
+  "en": "Opens the Turn On Features window (⌘N). Nothing is turned on or off.",
+  "ko": "기능 켜기 창(⌘N)을 엽니다. 아무것도 켜거나 끄지 않습니다.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "args": [],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": true
+ },
+ {
+  "name": "FeatureOn",
+  "section": "Windows & UI",
+  "params": "Value=audiomixer|audioplayer|audiomatrix|avsync|ptz|virtualptz|ccu|colormatch|replay|titledesk|rundown|datasources|prompter|talentcue|videocue|scripts|stingers|multilayouts|me2|hyperdeck|videohub|remoteguests|remotestudio|auxmatrix|toolsmenu|toolviewer|scopes|multiview|statistics|backstage|modules|auplugins|dlscheduled|dlhotplug|ndiuyvy|framesync|singlegpuwait|ownclock|lipsynccapture|adaptivejitter|chromiumoop",
+  "en": "Turns a feature on, the same way as its Settings toggle (no window). The project and outputs don't change. There is no off from the API.",
+  "ko": "기능을 켭니다. 설정의 토글과 같은 방법입니다(창은 띄우지 않음). 프로젝트와 출력은 바뀌지 않습니다. API로는 끌 수 없습니다.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "audiomixer",
+     "audioplayer",
+     "audiomatrix",
+     "avsync",
+     "ptz",
+     "virtualptz",
+     "ccu",
+     "colormatch",
+     "replay",
+     "titledesk",
+     "rundown",
+     "datasources",
+     "prompter",
+     "talentcue",
+     "videocue",
+     "scripts",
+     "stingers",
+     "multilayouts",
+     "me2",
+     "hyperdeck",
+     "videohub",
+     "remoteguests",
+     "remotestudio",
+     "auxmatrix",
+     "toolsmenu",
+     "toolviewer",
+     "scopes",
+     "multiview",
+     "statistics",
+     "backstage",
+     "modules",
+     "auplugins",
+     "dlscheduled",
+     "dlhotplug",
+     "ndiuyvy",
+     "framesync",
+     "singlegpuwait",
+     "ownclock",
+     "lipsynccapture",
+     "adaptivejitter",
+     "chromiumoop"
+    ]
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": true
+ },
+ {
+  "name": "FeatureOpen",
+  "section": "Windows & UI",
+  "params": "Value=audiomixer|audioplayer|audiomatrix|avsync|ptz|virtualptz|ccu|colormatch|replay|titledesk|rundown|datasources|prompter|talentcue|videocue|scripts|stingers|multilayouts|me2|hyperdeck|videohub|remoteguests|remotestudio|auxmatrix|toolsmenu|toolviewer|scopes|multiview|statistics|backstage|modules|auplugins|dlscheduled|dlhotplug|ndiuyvy|framesync|singlegpuwait|ownclock|lipsynccapture|adaptivejitter|chromiumoop",
+  "en": "Turns a feature on if it is off and opens its window (or brings it to the front).",
+  "ko": "기능이 꺼져 있으면 켜고, 그 창을 엽니다(이미 열려 있으면 앞으로).",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "audiomixer",
+     "audioplayer",
+     "audiomatrix",
+     "avsync",
+     "ptz",
+     "virtualptz",
+     "ccu",
+     "colormatch",
+     "replay",
+     "titledesk",
+     "rundown",
+     "datasources",
+     "prompter",
+     "talentcue",
+     "videocue",
+     "scripts",
+     "stingers",
+     "multilayouts",
+     "me2",
+     "hyperdeck",
+     "videohub",
+     "remoteguests",
+     "remotestudio",
+     "auxmatrix",
+     "toolsmenu",
+     "toolviewer",
+     "scopes",
+     "multiview",
+     "statistics",
+     "backstage",
+     "modules",
+     "auplugins",
+     "dlscheduled",
+     "dlhotplug",
+     "ndiuyvy",
+     "framesync",
+     "singlegpuwait",
+     "ownclock",
+     "lipsynccapture",
+     "adaptivejitter",
+     "chromiumoop"
+    ]
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": true
+ },
+ {
+  "name": "DismissModal",
+  "section": "Test hooks",
+  "params": "Value=1|2",
+  "en": "Answers an app-modal alert (button 1 or 2).",
+  "ko": "앱 모달 경고창에 답합니다 (버튼 1 또는 2).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "1",
+     "2"
+    ]
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestCloseButton",
+  "section": "Test hooks",
+  "params": "",
+  "en": "Clicks the switcher window's red close button.",
+  "ko": "스위처 창의 빨간 닫기 버튼을 누릅니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestGuestCall",
+  "section": "Test hooks",
+  "params": "Value=number",
+  "en": "Puts that many dummy guests in the call model (0 = none); no network.",
+  "ko": "통화 모델에 더미 게스트를 그 수만큼 넣습니다 (0 = 없음). 네트워크는 쓰지 않습니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "number",
+    "optional": false,
+    "step": 1
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestMenu",
+  "section": "Test hooks",
+  "params": "Value=Menu/Item[/Sub]",
+  "en": "Presses a menu-bar item.",
+  "ko": "메뉴 막대 항목을 누릅니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "Menu/Item[/Sub]"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestOpenProject",
+  "section": "Test hooks",
+  "params": "Value=/path/name.bmix",
+  "en": "Opens a project file like File › Open (answers opened / not opened).",
+  "ko": "파일 › 열기처럼 프로젝트 파일을 엽니다 (opened / not opened).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "/path/name.bmix"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestReopen",
+  "section": "Test hooks",
+  "params": "",
+  "en": "Does what a Dock-icon click does (answers shown / nothing to show).",
+  "ko": "Dock 아이콘 클릭과 같은 동작을 합니다 (shown / nothing to show).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestSaveProject",
+  "section": "Test hooks",
+  "params": "Value=/path/name.bmix",
+  "en": "Saves the project to that file the way Save does.",
+  "ko": "저장과 같은 방법으로 프로젝트를 그 파일에 저장합니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "/path/name.bmix"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TitleHoldPlay",
+  "section": "Test hooks",
+  "params": "Input=title, Value=1|0",
+  "en": "1: a title plays IN→OUT while on air; 0: freezes on the IN frame.",
+  "ko": "1: 송출 중 IN→OUT 사이를 재생, 0: IN 프레임에서 멈춤.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Input",
+    "type": "input",
+    "optional": false,
+    "format": "title"
+   },
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "1",
+     "0"
+    ]
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestFeatureOff",
+  "section": "Test hooks",
+  "params": "Value=feature id",
+  "en": "What Turn On Features' Turn Off does (answers off / locked: reason).",
+  "ko": "기능 켜기 창의 끄기와 같은 동작을 합니다 (off / locked: 이유).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "feature id"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "NonModalPress",
+  "section": "Test hooks",
+  "params": "Value=alert id,return|1|2|3",
+  "en": "Presses Return or a button on a floating alert.",
+  "ko": "떠 있는 경고창에서 Return이나 버튼을 누릅니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "alert id,return|1|2|3"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestRestoreBackup",
+  "section": "Test hooks",
+  "params": "Value=1–3",
+  "en": "The start window's Restore button for a kept session.",
+  "ko": "시작 창의 되살리기 버튼 (보관된 세션 1–3).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "number",
+    "optional": false,
+    "min": 1,
+    "max": 3
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "ScrollWindowToEnd",
+  "section": "Test hooks",
+  "params": "Value=window title",
+  "en": "Scrolls the window's first scroll view to the end (UI check).",
+  "ko": "그 창의 첫 스크롤 영역을 끝까지 내립니다 (화면 점검).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "window title"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestBlockMain",
+  "section": "Test hooks",
+  "params": "Value=ms (1–20000)",
+  "en": "Holds the main thread for that long (a stand-in for a stuck disk), to check the hang watchdog's record and that the outputs keep running.",
+  "ko": "메인 스레드를 그 시간만큼 멈춥니다 (응답 없는 디스크 흉내). 멈춤 감시 기록과 출력이 계속 도는지 점검합니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "ms (1–20000)"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestSlowDisk",
+  "section": "Test hooks",
+  "params": "Value=ms (0 = off, ≤ 60000)",
+  "en": "Makes every bounded file check take that much longer (a stand-in for a disk that stopped answering), to check that the app and the API stay responsive. 0 = off.",
+  "ko": "파일 확인(디스크 접근)마다 그 시간만큼 더 걸리게 합니다 (응답 없는 디스크 흉내). 앱과 API가 계속 답하는지 점검합니다. 0 = 끄기.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "ms (0 = off, ≤ 60000)"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.1",
+  "safe": false
  }
 ]

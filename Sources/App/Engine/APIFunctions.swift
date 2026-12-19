@@ -25,7 +25,12 @@ enum APIProcessor {
         guard let v = value?.trimmingCharacters(in: .whitespaces), !v.isEmpty else { return nil }
         if let n = Int(v), n >= 1, n <= e.inputs.count { return e.inputs[n - 1] }
         if let id = UUID(uuidString: v) { return e.input(withID: id) }
-        return e.inputs.first { $0.name.caseInsensitiveCompare(v) == .orderedSame }
+        if let i = e.inputs.first(where: { $0.name.caseInsensitiveCompare(v) == .orderedSame }) { return i }
+        // 3.0.1: a default name follows the HongMix language; a saved shortcut may still use the other language's
+        return e.inputs.first { i in
+            AppLanguage.localizedDefaultName(v, kind: i.kind, template: (i as? TitleInput)?.document.template)
+                .map { $0.caseInsensitiveCompare(i.name) == .orderedSame } ?? false
+        }
     }
 
     /// Parses "Input=1&Value=50" (URL-escaped) into lowercase keys.
@@ -97,11 +102,14 @@ enum APIProcessor {
 
     /// Returns nil on success, or an error message.
     /// Test hooks and diagnostics: they click, read or write anywhere, so only from this Mac.
-    static let localOnly: Set<String> = ["browserevaljs", "testreplacefile", "dismisssheet", "snapshotallwindows",
+    static let localOnly: Set<String> = ["testslowdisk", "testblockmain", "scrollwindowtoend", "testfeatureoff", "nonmodalpress", "testrestorebackup", "testguestcall", "titleholdplay", "testsaveproject", "testopenproject", "dismissmodal", "testclosebutton", "testreopen", "testmenu", "browserevaljs", "testreplacefile", "dismisssheet", "snapshotallwindows",
                                          "snapshotview", "clickwindow", "dragwindow", "snapshotwindow",
                                          "testscreenschanged", "showfocusapproval", "avsyncopen", "avsyncclose",
                                          "testreframeoutput", "keywindow", "typewindow", "doubleclickwindow",
-                                         "colormatchtest", "stingersettingstab"]
+                                         "colormatchtest", "stingersettingstab", "snapshotmultiview", "mainwindowsize", "demostart", "demoreturn", "setlanguage",
+                                         "datasourceset", "datasourceremove", "datasourcedump", "datasourceresolve",
+                                         "datasourcetabs", "uiaudit", "datasourcepathtree", "datasourcefindpath", "titledump", "testdump", "projectsaveto",
+                                         "projectopenfrom", "captioncorrect", "titleimporttest"]
     /// Set while a call from another device runs (main thread): no local files, no test hooks.
     private static var remoteCaller = false
 
@@ -1193,6 +1201,11 @@ enum APIProcessor {
             } else if q["format"] == nil && field.kind != .table { return "Value=Source,Column (or Format=template)" }
             e.dataSources.setLink(input: t.id, field: f, kind: field.kind, source: src, column: col,
                                   template: q["format"] ?? "", numberFormat: ["1", "true", "on", "yes"].contains((q["numberformat"] ?? "").lowercased()))
+        case "titleholdplay":     // 3.0.1 QC hook: Input=title Value=1|0 — every video field: play IN→OUT on air (1) or freeze on IN (0)
+            guard let t = title, ["0", "1"].contains(value) else { return "Input=title, Value=1|0" }
+            var d = t.document
+            for i in d.fields.indices where d.fields[i].kind == .video { d.fields[i].mediaHoldPlay = value == "1" }
+            t.document = d
         case "titleunbindfield":  // 3.0.0: Input=title SelectedName=field — back to direct input (the text stays)
             guard let t = title, let f = q["selectedname"] else { return "Input, SelectedName=field" }
             e.dataSources.unlink(input: t.id, field: f)
@@ -1337,6 +1350,101 @@ enum APIProcessor {
         case "donotdisturbonoff": FocusGuard.shared.toggle()
         case "showfocusapproval": FocusGuard.shared.askApproval()   // HongMix test hook (screenshots): the approval sheet
         case "startupcheck", "showstartupcheck": StartupCheckWindow.show(engine: e)
+        // HongMix test hooks (3.0.1 start-window QC): save / open a project at Value=path without the file panels,
+        // through the same steps as File › Save / Open (recent list, last-opened time, program thumbnail)
+        case "testsaveproject":
+            guard value.hasPrefix("/"), let data = ProjectIO.encode(e) else { return "Value=/path/name.bmix" }
+            let u = URL(fileURLWithPath: value)
+            do { try data.write(to: u, options: .atomic) } catch { return "not saved: \(error.localizedDescription)" }
+            RecentProjects.add(u); RecentProjects.saveThumbnail(e, for: u)
+        case "testclosebutton":  // HongMix test hook (#139 QC): clicks the switcher's red close button
+            guard let b = SwitcherCloseButton.switcher?.standardWindowButton(.closeButton) else { return "no switcher window" }
+            b.performClick(nil)
+        case "testreopen":       // HongMix test hook (#139 QC): what a Dock-icon click does → "shown" / "nothing to show"
+            return SwitcherCloseButton.showSwitcher() ? "shown" : "nothing to show"
+        case "testmenu":         // HongMix test hook: Value=Menu/Item[/Sub] — runs that menu-bar item (as the operator would)
+            let parts = value.split(separator: "/").map(String.init)
+            var menu = NSApp.mainMenu, item: NSMenuItem?
+            for (i, t) in parts.enumerated() {
+                item = menu?.items.first { $0.title == t }
+                if i < parts.count - 1 { menu = item?.submenu; menu?.update() }
+            }
+            guard let it = item, let m = it.menu, let idx = Optional(m.index(of: it)), idx >= 0 else { return "no menu item \(value)" }
+            m.performActionForItem(at: idx)
+        // 3.0.1 Turn On Features (⌘N): open the window, turn a feature on (same as Settings), on + open its window.
+        // Never off from the API (the window asks first and locks while in use).
+        case "featureswindow":
+            MainActor.assumeIsolated { FeaturesWindowOpener.show(keepFocus: true) }
+        case "featureon", "featureopen":
+            guard let f = FeatureCenter.feature(value) else {
+                return "Value=" + FeatureCenter.all.map(\.id).joined(separator: "|")
+            }
+            // 3.0.1 review: an experimental feature is turned on from the API only after the window's one-time question
+            if MainActor.assumeIsolated({ f.experimental && !FeatureCenter.shared.isOn(f) && !FeatureCenter.shared.experimentalConfirmed(f) }) {
+                return "experimental: turn it on once in Turn On Features (⌘N) first"
+            }
+            MainActor.assumeIsolated {
+                let c = FeatureCenter.shared
+                if !c.isOn(f) { c.turnOn(f) }
+                if fn == "featureopen" { c.open(f, keepFocus: true) }
+            }
+        case "testslowdisk":   // HongMix test hook (3.0.1 QC): Value=ms (0 = off, ≤ 60000) — every bounded file check
+            // (SlowDisk) takes that much longer, to check that main and the API stay responsive on a stuck disk
+            guard let ms = UInt32(value), ms <= 60000 else { return "Value=0…60000 (ms)" }
+            SlowDisk.testDelayMs = ms
+        case "testblockmain":   // HongMix test hook (3.0.1 QC): Value=ms (≤ 20000) — main sleeps that long (a stand-in for
+            // a stuck disk), to check the hang watchdog's record and that the outputs keep running while main is stuck
+            guard let ms = Int(value), ms > 0, ms <= 20000 else { return "Value=1…20000 (ms)" }
+            DispatchQueue.main.async { usleep(useconds_t(ms) * 1000) }
+        case "scrollwindowtoend":   // HongMix test hook (3.0.1 QC): Value=window title — scrolls its first scroll view to the end
+            return MainActor.assumeIsolated { () -> String in
+                let parts = value.components(separatedBy: "|")      // "title|min": first shrink it to its minimum size
+                guard let w = NSApp.windows.first(where: { $0.isVisible && $0.title.localizedCaseInsensitiveContains(parts[0]) }),
+                      let root = w.contentView else { return "no window" }
+                if parts.count > 1 {
+                    var f = w.frame; let h = max(w.minSize.height, w.frameRect(forContentRect: NSRect(origin: .zero, size: w.contentMinSize)).height)
+                    f.origin.y += f.height - h; f.size.height = h; w.setFrame(f, display: true); root.layoutSubtreeIfNeeded()
+                }
+                func find(_ v: NSView) -> NSScrollView? {
+                    if let s = v as? NSScrollView, (s.documentView?.frame.height ?? 0) > s.contentView.bounds.height { return s }
+                    for c in v.subviews { if let s = find(c) { return s } }
+                    return nil
+                }
+                guard let sv = find(root), let doc = sv.documentView else { return "no scroll view" }
+                let y = doc.isFlipped ? max(0, doc.frame.height - sv.contentView.bounds.height) : 0
+                sv.contentView.scroll(to: NSPoint(x: 0, y: y)); sv.reflectScrolledClipView(sv.contentView)
+                return "scrolled"
+            }
+        case "testfeatureoff":   // HongMix test hook (3.0.1 QC): what the window's Turn Off does → "off" / "locked: …"
+            return MainActor.assumeIsolated { () -> String in
+                guard let f = FeatureCenter.feature(value) else { return "unknown feature" }
+                let c = FeatureCenter.shared
+                if !f.kind.canTurnOff { return "no off (tool window)" }
+                if let r = c.offLock(f) { return "locked: " + r }
+                return c.turnOff(f) ? "off" : "not off"
+            }
+        case "nonmodalpress":    // HongMix test hook (3.0.1 QC): Value=alertID,return|1|2|3 — a key/button on a floating alert
+            let p = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard p.count == 2, let a = NonModalAlert.showing(p[0]) else { return "no alert" }
+            let b = p[1] == "return" ? a.buttons.first { $0.keyEquivalent == "\r" } : Int(p[1]).flatMap { $0 >= 1 && $0 <= a.buttons.count ? a.buttons[$0 - 1] : nil }
+            guard let b else { return "no such button" }
+            b.performClick(nil)
+            return "pressed " + b.title
+        case "testrestorebackup": // HongMix test hook (3.0.1 QC): Value=1–3 — the start window's Restore button
+            var did = false
+            guard ProjectIO.restoreBackup(ProjectIO.backupURL(Int(value) ?? 1), into: e, then: { did = true }) else { return "not restored" }
+            return did ? "restored" : "asking"
+        case "testguestcall":    // HongMix test hook (3.0.1 QC): Value=n dummy guests in the call model, 0 = none
+            GuestCallEngine.shared.testSetDummyGuests(Int(value) ?? 0)
+            return "guests \(GuestCallEngine.shared.call.guests.count)"
+        case "dismissmodal":     // HongMix test hook: Value=1|2 — answers an app-modal alert (button 1 / 2)
+            guard NSApp.modalWindow != nil else { return "no modal alert" }
+            NSApp.stopModal(withCode: value == "2" ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+        case "testopenproject":
+            guard value.hasPrefix("/") else { return "Value=/path/name.bmix" }
+            var did = false
+            guard ProjectIO.open(URL(fileURLWithPath: value), into: e, then: { did = true }) else { return "not opened" }
+            return did ? "opened" : "asking"
         case "dismisssheet":         // HongMix test hook: Value=1|2 — answers the sheet on the main window (button 1 / 2)
             guard let w = FullscreenOutput.switcherWindow?.attachedSheet != nil ? FullscreenOutput.switcherWindow
                     : NSApp.windows.first(where: { $0.attachedSheet != nil }), let sh = w.attachedSheet else { return "No sheet" }
@@ -1344,6 +1452,10 @@ enum APIProcessor {
         case "openwindow":   // HongMix extension: Value=replay|scopes|audiomixer|talentcue|multiview|rundown|ptz
             guard let open = ContentView.apiOpenWindow, !value.isEmpty else { return "Value=window id" }
             if value.lowercased() == "videocall" && !GuestCallEngine.enabled { return "Remote Guests is off (Settings)" }
+            if value.lowercased() == "demo" {   // 3.0.1: Help › Try a Demo Project… (an AppKit window, not a scene)
+                MainActor.assumeIsolated { DemoWindow.show(engine: e) }
+                return nil
+            }
             open(value.lowercased())
         case "colormatchtest":   // 2.9.4 test hook (this Mac): Input=reference, Value=targets[;chart|scene|face[;parade|vector|wave]]
             guard let ref = input else { return needInput() }
@@ -1378,6 +1490,185 @@ enum APIProcessor {
             w.performClose(nil)
         case "snapshotallwindows":   // HongMix test hook: Value=folder — PNG of every visible HongMix window
             return snapshotAllWindows(value) ? nil : "Snapshot failed"
+        case "demostart":            // HongMix: Value=interview|performance|basic — Help › Try a Demo Project (this Mac only)
+            guard let sc = DemoScene(rawValue: value.lowercased()) else { return "Value=interview|performance|basic" }
+            return MainActor.assumeIsolated { () -> String? in     // API calls run on the main thread
+                if let r = DemoSession.shared.blockReason(e) { return r }
+                DemoSession.shared.start(sc, engine: e)
+                return DemoSession.shared.errorText
+            }
+        case "demoreturn":           // HongMix: back to the project that was open before the demo
+            let open = MainActor.assumeIsolated { DemoSession.shared.active != nil }
+            guard open else { return "No demo open" }
+            if let why = MainActor.assumeIsolated({ DemoSession.shared.returnToProject(engine: e, fromAPI: true) }) { return why }
+        // ===== 3.0.1 test hooks for the dummy-file suite (scripts/regress/dummy.py), this Mac only
+        case "datasourceset":        // Value=Name,key,value — key: format|path|header|transpose|poll|autonextseconds|url
+            let p = value.split(separator: ",", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard p.count == 3, let src = e.dataSources.source(named: p[0]) else { return "Value=Name,key,value" }
+            let v = p[2]
+            switch p[1].lowercased() {
+            case "format": guard let f = DataFormat(rawValue: v.lowercased()) else { return "format: auto|csv|excel|json|xml|text" }
+                src.config.format = f
+            case "path": src.config.path = v
+            case "header": src.config.hasHeader = v.lowercased() == "on" || v == "1" || v.lowercased() == "true"
+            case "transpose": src.config.transpose = v.lowercased() == "on" || v == "1" || v.lowercased() == "true"
+            case "poll": guard let d = Double(v), d >= 1 else { return "poll: seconds ≥ 1" }; src.config.pollSeconds = d
+            case "autonextseconds": guard let d = Double(v), d >= 1 else { return "seconds ≥ 1" }; src.config.autoNextSeconds = d
+            case "url": src.config.url = v
+            default: return "key: format|path|header|transpose|poll|autonextseconds|url"
+            }
+            src.fetch { e.dataSources.apply() }
+        case "datasourceremove":     // Value=Name
+            guard let src = e.dataSources.source(named: value) else { return "Data source not found" }
+            e.dataSources.remove(src)
+        case "datasourcedump":       // Value=Name,file — JSON: headers, rows, row, status, failed, lastFetch
+            let p = value.split(separator: ",", maxSplits: 1).map(String.init)
+            guard p.count == 2, let src = e.dataSources.source(named: p[0]) else { return "Value=Name,file" }
+            let o: [String: Any] = ["headers": src.headers, "rows": src.rows, "row": src.config.row + 1, "status": src.status,
+                                    "failed": src.failed, "loaded": src.loaded,
+                                    "lastSuccess": src.lastSuccess?.timeIntervalSince1970 ?? 0]
+            guard let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]),
+                  (try? d.write(to: URL(fileURLWithPath: (p[1] as NSString).expandingTildeInPath))) != nil else { return "Write failed" }
+        case "datasourceresolve":    // Value=file,address — writes the address HongMix will read (Google Sheets → CSV export)
+            let p = value.split(separator: ",", maxSplits: 1).map(String.init)
+            guard p.count == 2 else { return "Value=file,address" }
+            let r = DataSource.resolvedURL(p[1])?.absoluteString ?? "(none)"
+            try? r.write(toFile: (p[0] as NSString).expandingTildeInPath, atomically: true, encoding: .utf8)
+        case "datasourcetabs":       // Value=file,address — writes the number of Google Sheets tabs found (async, ~1 s)
+            let p = value.split(separator: ",", maxSplits: 1).map(String.init)
+            guard p.count == 2 else { return "Value=file,address" }
+            let file = (p[0] as NSString).expandingTildeInPath
+            DataSource.googleTabs(p[1]) { tabs in try? "\(tabs.count)".write(toFile: file, atomically: true, encoding: .utf8) }
+        case "datasourcepathtree":   // 3.0.1 test hook: Value=Name,file — JSON of the "Find path…" tree (async)
+            let p = value.split(separator: ",", maxSplits: 1).map(String.init)
+            guard p.count == 2, let src = e.dataSources.source(named: p[0]) else { return "Value=Name,file" }
+            let file = (p[1] as NSString).expandingTildeInPath, cfg = src.config
+            DataPathFinder.load(cfg.url) { d, err in
+                guard let d else { try? ("error: " + (err ?? "")).write(toFile: file, atomically: true, encoding: .utf8); return }
+                DispatchQueue.global(qos: .utility).async {
+                    let f = cfg.format == .auto ? DataFormats.detect(d, name: cfg.url) : cfg.format
+                    var out: [[String: Any]] = []
+                    func walk(_ n: DataPathNode, _ depth: Int) {
+                        var o: [String: Any] = ["name": n.name, "pick": n.pick, "depth": depth]
+                        switch n.kind {
+                        case .object: o["kind"] = "object"
+                        case .array(let c): o["kind"] = "array"; o["count"] = c
+                        case .repeating(let c): o["kind"] = "repeating"; o["count"] = c
+                        case .value(let v): o["kind"] = "value"; o["value"] = v
+                        }
+                        if n.isTable {
+                            o["rows"] = DataPathFinder.preview(d, format: f, name: cfg.url, path: n.pick, hasHeader: cfg.hasHeader).count
+                        }
+                        out.append(o)
+                        for c in n.children ?? [] { walk(c, depth + 1) }
+                    }
+                    switch f {
+                    case .json: DataPathFinder.jsonTree(d).map { walk($0, 0) }
+                    case .xml: DataPathFinder.xmlTree(d).map { walk($0, 0) }
+                    case .excel:
+                        for n in DataPathFinder.excelSheets(d) {
+                            out.append(["name": n, "kind": "sheet", "pick": n,
+                                        "rows": DataPathFinder.preview(d, format: .excel, name: cfg.url, path: n, hasHeader: cfg.hasHeader).count])
+                        }
+                    default: break
+                    }
+                    if let j = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) {
+                        try? j.write(to: URL(fileURLWithPath: file))
+                    }
+                }
+            }
+        case "uiaudit":              // 3.0.1 QC hook: Value=file[,press][,window] — "no dummy buttons" check (async)
+            let p = value.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
+            guard let f = p.first, !f.isEmpty else { return "Value=file[,press][,window]" }
+            let file = (f as NSString).expandingTildeInPath
+            if p.count > 1 && p[1].lowercased() == "menubar" {   // every menu-bar item: a title, and an action or submenu
+                return MainActor.assumeIsolated { UIAudit.menuBar(file: file) }
+            }
+            let press = p.count > 1 && p[1].lowercased() == "press"
+            let only = p.count > 2 && !p[2].isEmpty ? p[2] : nil
+            // QC only: never while anything is on air / recording; pressing the switcher window needs its name
+            if press, let why = MainActor.assumeIsolated({ DemoSession.shared.blockReason(e) }) { return "Refused: " + why }
+            if press, only == nil { return "Refused: name the window to press (Value=file,press,window)" }
+            guard MainActor.assumeIsolated({ UIAudit.begin() }) else { return "Already running" }
+            Task { @MainActor in await UIAudit.run(file: file, press: press, only: only); UIAudit.end() }
+        case "datasourcefindpath":   // 3.0.1: Value=Name — opens Data Sources on that source with "Find path…" open; close
+            if value.lowercased() == "close" { e.dataSources.pathFinderFor = nil; return nil }
+            guard let src = e.dataSources.source(named: value) else { return "Data source not found" }
+            e.dataSources.pathFinderFor = src.id
+            ContentView.apiOpenWindow?("datasources")
+        case "titledump":            // Input=title Value=file — JSON of every field: id, kind, text, color, visible, image
+            guard let t = title else { return "Title input required" }
+            let fields: [[String: Any]] = t.document.fields.map {
+                ["id": $0.id, "kind": "\($0.kind)", "text": t.displayText($0), "color": $0.color, "visible": $0.visible, "image": $0.imagePath]
+            }
+            guard let d = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]),
+                  (try? d.write(to: URL(fileURLWithPath: (value as NSString).expandingTildeInPath))) != nil else { return "Write failed" }
+        case "titleimporttest":      // 3.0.1 test hook: Value=design file, SelectedName=result JSON — what a drop on the
+                                     // H Title Desk does (read off the main thread, all layers ticked, new title input)
+            let src = URL(fileURLWithPath: (value as NSString).expandingTildeInPath)
+            let outPath = q["selectedname"] ?? ""
+            guard FileManager.default.fileExists(atPath: src.path), !outPath.isEmpty else { return "File and SelectedName required" }
+            let out = URL(fileURLWithPath: (outPath as NSString).expandingTildeInPath)
+            TitleImportFlow.read([src], ids: [], newTitle: true) { r in
+                var j: [String: Any] = ["file": src.lastPathComponent]
+                switch r {
+                case .success(let p):
+                    j["ok"] = p.document != nil
+                    j["fields"] = p.fields.count
+                    j["kinds"] = (p.document?.fields ?? p.fields).map { "\($0.kind)" }
+                    j["notes"] = p.notes.map { ["level": "\($0.level)", "text": $0.text] }
+                    if var d = p.document {
+                        if d.name.isEmpty { d.name = p.name }
+                        let before = Set(e.inputs.map(\.id))
+                        TitleDeskEngine.shared.addTitle(d, name: d.name.isEmpty ? "Title" : d.name, e)
+                        if let n = e.inputs.first(where: { !before.contains($0.id) }) { j["input"] = e.number(of: n); j["name"] = n.name }
+                    }
+                case .failure(let err): j["ok"] = false; j["error"] = err.localizedDescription
+                }
+                if let d = try? JSONSerialization.data(withJSONObject: j, options: [.sortedKeys]) { try? d.write(to: out) }
+            }
+        case "testdump":             // Value=file — JSON: inputs (name, kind, slides), Video Cue / Audio Player counts
+            let ins: [[String: Any]] = e.inputs.map { i in
+                var d: [String: Any] = ["name": i.name, "kind": i.kind.rawValue]
+                if let s = i as? SlideDeckInput { d["slides"] = s.source?.count ?? 0 }
+                return d
+            }
+            let o: [String: Any] = ["inputs": ins, "videoCue": VideoCueEngine.shared.list.cues.count,
+                                    "videoCueLists": VideoCueEngine.shared.lists.count,
+                                    "audioPlayer": AudioPlayerEngine.shared.doc.allTracks.count]
+            guard let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]),
+                  (try? d.write(to: URL(fileURLWithPath: (value as NSString).expandingTildeInPath))) != nil else { return "Write failed" }
+        case "projectsaveto":        // Value=file — the project as File › Save would write it
+            guard !value.isEmpty, let data = ProjectIO.encode(e) else { return "Value=file" }
+            do { try data.write(to: URL(fileURLWithPath: (value as NSString).expandingTildeInPath), options: .atomic) }
+            catch { return error.localizedDescription }
+        case "projectopenfrom":      // Value=file — like File › Open, without the panel or the on-air question
+            do {
+                // 3.0.1: read beside main, bounded (an API call must not freeze the app on a stuck disk)
+                let url = URL(fileURLWithPath: (value as NSString).expandingTildeInPath)
+                guard let read = SlowDisk.run(key: "project:" + url.path, timeout: 1, { Result { try Data(contentsOf: url) } })
+                else { return VideoCueEngine.diskSlow }
+                let data = try read.get()
+                let project = try JSONDecoder().decode(ProjectFile.self, from: data)
+                MainActor.assumeIsolated { DemoSession.shared.projectReplaced() }
+                e.load(project: project)
+            } catch { return "Project not opened: \(error.localizedDescription)" }
+        case "captioncorrect":       // Value=outfile|corrections.csv|text — the text after the CSV's corrections
+            let p = value.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard p.count == 3 else { return "Value=outfile|csv|text" }
+            let out = CaptionGlossary.apply(p[2], CaptionGlossary.corrections(path: p[1]))
+            try? out.write(toFile: (p[0] as NSString).expandingTildeInPath, atomically: true, encoding: .utf8)
+        case "setlanguage":          // HongMix test hook: Value=ko|en — the HongMix language, like Settings › General
+            guard let l = AppLanguage(rawValue: value.lowercased()) else { return "Value=ko|en" }
+            AppLanguage.set(l)
+        case "snapshotmultiview":    // HongMix test hook: Value=on|off (render Output 2 without an output) or a PNG path
+            switch value.lowercased() {
+            case "on": e.snapshotForceBus2 = true
+            case "off": e.snapshotForceBus2 = false
+            default:
+                guard let path = snapshotPath(value) else { return "Value=on|off|file name" }
+                return e.snapshotMultiView(path: path) == nil ? "No MultiView frame (SetOutput2 MultiView, SnapshotMultiView on)" : nil
+            }
         case "snapshotview":         // HongMix test hook: Value=name,path — offscreen render (works on a locked screen)
             let p = value.split(separator: ",", maxSplits: 1).map { String($0) }
             guard p.count == 2 else { return "Value=startup|display|general|topbar|banner|focusapproval|focusinfo,path" }
@@ -1468,10 +1759,28 @@ enum APIProcessor {
             }
         case "snapshotwindow":   // HongMix extension: PNG of the main window (UI layout check)
             return snapshotWindow(value) ? nil : "Snapshot failed"
-        case "resizewindow":     // HongMix extension: Value=width,height
-            let p = value.split(separator: ",").compactMap { dbl($0) }
-            guard p.count == 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.styleMask.contains(.titled) }) else { return "Value=width,height" }
+        case "resizewindow":     // HongMix extension: Value=width,height[,window title] (3.0.1: title picks the window)
+            let parts = value.split(separator: ",", maxSplits: 2).map { String($0).trimmingCharacters(in: .whitespaces) }
+            let p = parts.prefix(2).compactMap { dbl(Substring($0)) }
+            let title = parts.count > 2 ? parts[2] : nil
+            guard p.count == 2, let w = NSApp.windows.first(where: { win in win.isVisible && win.contentView != nil && win.styleMask.contains(.titled)
+                    && (title.map { win.title.localizedCaseInsensitiveContains($0) } ?? true) }) else { return "Value=width,height[,title]" }
             w.setContentSize(NSSize(width: p[0], height: p[1]))
+            return nil
+        case "mainwindowsize":   // HongMix test hook: Value=width,height — the switcher window itself (large README shots),
+                                 // not limited to the screen; frame origin is kept
+            // 3.0.1: Value=width,height[,window id or title] sizes a tool window too (full-size QC shots)
+            let parts = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            let p = parts.prefix(2).compactMap { dbl(Substring($0)) }
+            guard p.count == 2, p[0] >= 400, p[1] >= 300, p[0] <= 8192, p[1] <= 8192 else { return "Value=width,height[,window]" }
+            let target: NSWindow?
+            if parts.count > 2, !parts[2].isEmpty {
+                let q = parts[2]
+                target = NSApp.windows.first { $0.isVisible && (($0.identifier?.rawValue ?? "").localizedCaseInsensitiveContains(q) || $0.title.localizedCaseInsensitiveContains(q)) }
+            } else { target = FullscreenOutput.switcherWindow }
+            guard let w = target else { return "Window not found" }
+            let r = w.frameRect(forContentRect: NSRect(origin: .zero, size: NSSize(width: p[0], height: p[1])))
+            w.setFrame(NSRect(origin: w.frame.origin, size: r.size), display: true)
             return nil
         case "snapshotinput":
             guard let i = input else { return needInput() }
@@ -1491,7 +1800,11 @@ enum APIProcessor {
             case "listadd":
                 guard remotePathOK(value) else { return pathRefused }
                 let path = (value as NSString).expandingTildeInPath
-                guard FileManager.default.fileExists(atPath: path) else { return "File not found: \(value)" }
+                switch SlowDisk.exists(path) {      // 3.0.1: bounded (a disk that stopped answering froze the app)
+                case false?: return "File not found: \(value)"
+                case nil: return VideoCueEngine.diskSlow
+                default: break
+                }
                 list.addItems([path])
             case "listremove":
                 guard let n = Int(value), list.playlist.indices.contains(n - 1) else { return "Value=1…\(list.playlist.count)" }
@@ -2098,6 +2411,8 @@ enum APIProcessor {
                         break
                     case .table:        // HongMix: the table's CSV text
                         x += "<table name=\"\(esc(f.id))\">\(esc(f.text))</table>"
+                    case .video, .lottie:   // HongMix 3.0.1: media layer (file path)
+                        x += "<media name=\"\(esc(f.id))\">\(esc(f.imagePath))</media>"
                     }
                 }
             }
@@ -2298,6 +2613,7 @@ enum APIProcessor {
         x += "</schedule>"
         x += HyperDeckEngine.shared.xml { esc($0) }   // HongMix: decks for Companion feedback (option on)
         x += VideohubEngine.shared.xml { esc($0) }
+        x += MainActor.assumeIsolated { FeatureCenter.shared.xml() }      // 3.0.1: Turn On Features (Companion feedback)
         x += "</vmix>"
         return x
     }

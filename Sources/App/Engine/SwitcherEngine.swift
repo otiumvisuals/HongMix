@@ -734,7 +734,18 @@ final class SwitcherEngine {
         applyRemoteControl()
         if let old = languageObserver { NotificationCenter.default.removeObserver(old) }
         languageObserver = NotificationCenter.default.addObserver(forName: .hongMixLanguageChanged, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.composeRemoteStatus() }   // text only: never starts or stops a server
+            MainActor.assumeIsolated {
+                self?.composeRemoteStatus()   // text only: never starts or stops a server
+                self?.localizeDefaultInputNames()
+            }
+        }
+    }
+
+    /// Inputs still carrying a HongMix default name ("기본 하단 자막") switch to the new language's name;
+    /// names the operator typed are never touched.
+    func localizeDefaultInputNames() {
+        for i in inputs {
+            if let n = AppLanguage.localizedDefaultName(i.name, kind: i.kind, template: (i as? TitleInput)?.document.template) { i.name = n }
         }
     }
 
@@ -765,6 +776,7 @@ final class SwitcherEngine {
 
     private func startRenderThread() {
         VideoSlot.programFPS = format.fps
+        mc_hang_set_render_fps(format.fps)          // 3.0.1: for the hang watchdog's thread (no main-thread state there)
         SlideOutput.size = CGSize(width: format.width, height: format.height)   // [Slides/Virtual Set] render size
         // program rate changed → re-evaluate each file's 60 ↔ 59.94 conform
         NotificationCenter.default.post(name: .hongMixRateConformChanged, object: nil)
@@ -1247,17 +1259,27 @@ final class SwitcherEngine {
             // (2) playing but not moving
             guard i.playing, i.duration > 0 else { lastMove[i.id] = nil; continue }
             let atEnd = !i.looping && i.position >= i.duration - 0.2
+            // Slow motion (SetRate < 1) moves the playhead less per second, and the position is only
+            // published in 0.05 s steps: scale the window by the rate so 0.25× isn't called frozen (3.0.1).
+            let stuckLimit = Self.freezeWindow(rate: i.rate)
             if let m = lastMove[i.id], abs(m.pos - i.position) < 0.001 {
-                if !atEnd, now - m.time > 1.5, (freezeFixes[i.id].map { now - $0 > 5 } ?? true) {
+                if !atEnd, now - m.time > stuckLimit, (freezeFixes[i.id].map { now - $0 > 5 } ?? true) {
                     freezeFixes[i.id] = now
                     lastMove[i.id] = (i.position, now)
                     i.seek(seconds: i.position)
-                    reportFreeze(i, Lf("재생 위치가 %@초 동안 멈춰서 다시 재생", "1.5"))
+                    reportFreeze(i, Lf("재생 위치가 %@초 동안 멈춰서 다시 재생", String(format: "%.1f", stuckLimit)))
                 }
             } else {
                 lastMove[i.id] = (i.position, now)
             }
         }
+    }
+
+    /// Seconds without playhead movement before a playing clip counts as frozen: 1.5 s at normal speed,
+    /// longer in slow motion (1.5 s ÷ rate: 6 s at 0.25×, 30 s at the 0.05× floor).
+    nonisolated static func freezeWindow(rate: Double) -> Double {
+        let r = max(0.05, min(4, rate.isFinite && rate > 0 ? rate : 1))
+        return r >= 1 ? 1.5 : 1.5 / r
     }
 
     private func reportFreeze(_ i: InputSource, _ what: String) {
@@ -2243,6 +2265,38 @@ final class SwitcherEngine {
     @discardableResult
     func snapshot(input: InputSource? = nil, path: String? = nil) -> String? {
         guard let pb = input?.currentFrame() ?? programSlot.latest() else { return nil }
+        return snapshot(pixelBuffer: pb, path: path)
+    }
+
+    /// Test hook (SnapshotMultiView): while on, Output 2 is rendered even with no live output on it, so the
+    /// first MultiView can be saved as a PNG without a display or a running NDI / DeckLink output.
+    /// SnapshotMultiView test hook state, shared by the API (main) and the render thread — behind a lock (3.0.1).
+    final class MVSnapshotBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _force = false
+        private var _frame: CVPixelBuffer?
+        var force: Bool {
+            get { lock.lock(); defer { lock.unlock() }; return _force }
+            set { lock.lock(); _force = newValue; if !newValue { _frame = nil }; lock.unlock() }
+        }
+        var frame: CVPixelBuffer? {
+            get { lock.lock(); defer { lock.unlock() }; return _frame }
+            set { lock.lock(); _frame = newValue; lock.unlock() }
+        }
+    }
+    @ObservationIgnored let mvSnapshot = MVSnapshotBox()
+    var snapshotForceBus2: Bool {
+        get { mvSnapshot.force }
+        set { mvSnapshot.force = newValue }
+    }
+
+    /// PNG of the last rendered first MultiView (needs Output 2 = MultiView and `snapshotForceBus2` on).
+    func snapshotMultiView(path: String? = nil) -> String? {
+        guard let pb = mvSnapshot.frame else { return nil }   // copied by the render thread (mvLastFrames is render-only)
+        return snapshot(pixelBuffer: pb, path: path)
+    }
+
+    func snapshot(pixelBuffer pb: CVPixelBuffer, path: String? = nil) -> String? {
         let folder = (("~/Pictures/HongMix") as NSString).expandingTildeInPath
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         let df = DateFormatter()
@@ -2467,6 +2521,7 @@ final class SwitcherEngine {
             renderMsMax = max(renderMsMax, ms)
             let droppedNow = droppedCount
             stateLock.unlock()
+            mc_hang_note_render(UInt64(max(0, droppedNow)))   // 3.0.1: output heartbeat for the hang watchdog / ping-bg
             mvThrottle.add(ms: ms)
             mvTicks += 1
             if mvTicks >= max(1, Int(renderFormat.fps.rounded())) {      // once a second
@@ -2926,7 +2981,8 @@ final class SwitcherEngine {
         let code = st.mes[0].transitionActive && avs?.testToPGM != true ? st.mes[0].transition.shaderCode : 0
         let liveOuts = outs.filter { $0.hasHandle }
         // outputs with a directly chosen source don't need their bus rendered (3.0.0: built once per frame)
-        let neededBuses = Set(liveOuts.filter { $0.routing.source == nil }.map { $0.routing.bus })
+        var neededBuses = Set(liveOuts.filter { $0.routing.source == nil }.map { $0.routing.bus })
+        if snapshotForceBus2 { neededBuses.insert(2) }   // SnapshotMultiView test hook
         var me2Job: MetalMixer.MixJob?
         if st.mes.count > 1 {
             let me2 = BusSource.me(2)
@@ -3046,6 +3102,7 @@ final class SwitcherEngine {
                     finishGPU()      // MultiView scopes / meters may read Program on the CPU
                     f = renderMultiView(mv, ins: ins, st: st, onAir: unifiedTally ? onAir : nil, onME2: onME2, me2Yellow: me2Tally == .yellow, program: program, me2: me2Frame, pvw: pvw, fmt: fmt)
                     mvLastFrames[src] = f
+                    if src == .multiview, mvSnapshot.force { mvSnapshot.frame = f }   // SnapshotMultiView hook only
                 }
             }
             if let f = f { sourceCache[src] = f }
@@ -3591,12 +3648,17 @@ final class SwitcherEngine {
         return p
     }
 
+    /// 3.0.1: counts project loads — a non-modal question answered later acts only if the project is still the same.
+    private(set) var projectGeneration = 0
+
     func load(project: ProjectFile) {
+        projectGeneration &+= 1
         // outputs stop and the render loop may pause: tell the Output Helper first, so it raises no alarm
         FailoverChannel.outputs(false)
         FailoverChannel.pause(seconds: 15)
         defer { FailoverChannel.endPause() }
         AVSyncTap.shared.abortMeasure(L("프로젝트를 열어 측정을 멈췄습니다."))   // B1: never carry a test signal over
+        snapshotForceBus2 = false          // SnapshotMultiView test hook never carries over
         // Load Chromium before ANYTHING of the project starts a decoder: dlopen runs CEF's static initialisers,
         // which hook malloc, and a decoder thread freeing memory at that moment crashed in them (EXC_BREAKPOINT in
         // CEF, ~1 launch in 12 with a browser input). The Video Cue lists below start their background / deck
@@ -3680,7 +3742,8 @@ final class SwitcherEngine {
             if project.version < 4 && source.kind == .media { source.autoPause = true }
             return source
         }
-        for c in loadedInputs {
+        for var c in loadedInputs {
+            if let n = AppLanguage.localizedDefaultName(c.name, kind: c.kind, template: c.title?.template) { c.name = n }   // 3.0.1: default names follow the language
             let input = InputSource.make(c)
             inputs.append(input)
             watch(input.id, input.objectWillChange)

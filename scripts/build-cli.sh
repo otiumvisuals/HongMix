@@ -27,7 +27,7 @@ if [ "$FF" = "$PWD/build/ffmpeg-lgpl" ]; then
     id="$(otool -D "$d" | tail -1)"
     changed=0
     case "$id" in "$FF/lib/"*) ;; *) install_name_tool -id "$FF/lib/$(basename "$id")" "$d" 2>/dev/null; changed=1 ;; esac
-    for dep in $(otool -L "$d" | awk 'NR>1 && /\/build\/ffmpeg-lgpl\/lib\//{print $1}'); do
+    for dep in $(otool -L "$d" | awk 'NR>1 && (/\/build\/ffmpeg-lgpl\/lib\// || /\/HongMix-ffmpeg-[^\/]*\/lib\//){print $1}'); do
       case "$dep" in "$FF/lib/"*) ;; *) install_name_tool -change "$dep" "$FF/lib/$(basename "$dep")" "$d" 2>/dev/null; changed=1 ;; esac
     done
     [ "$changed" = 1 ] && codesign --force --sign "$SIGN_ID" "$d" 2>/dev/null && echo "  FFmpeg 경로 갱신: $(basename "$d")"
@@ -172,6 +172,7 @@ for L in en ko; do
 done
 cp Resources/caption-terms-ko.txt Resources/caption-corrections-ko.csv "$APP/Contents/Resources/" 2>/dev/null
 cp "Resources/HongMix Focus.shortcut" "$APP/Contents/Resources/" 2>/dev/null
+cp "Resources/H Title Exporter.jsx" "$APP/Contents/Resources/"
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 if [ "$HAVE_CEF" = 1 ]; then
   mkdir -p "$APP/Contents/Frameworks"

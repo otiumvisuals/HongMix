@@ -37,15 +37,15 @@ Turn on **Settings › Appearance › Show the clock above the transition column
 | ⌥1 – ⌥4 | Transitions 1–4 |
 | ⇧⌘B | FTB |
 | ⌘I | Add input |
-| ⌘N / ⌘O / ⌘S | New / Open / Save project |
+| ⌘O / ⌘S | Open / Save project (New Project has no shortcut: use the **[New]** button at the top left) |
 | ⌘W | Close the front tool window or sheet (does not close the main switcher or display output) |
 | ⌘+ / ⌘− / ⌘0 | Interface zoom in / out / actual size |
 
-In **Settings › Shortcuts** you can assign any function to any key (a vMix default set is provided).
+In **Settings › Shortcuts** you can assign any function to any key (a default set is provided).
 
 > [!WARNING]
 > **New project while outputs are running**
-> ⌘N or Open stops all outputs. Don't turn off **Settings › General › Safety › Ask before New / Open while streaming or recording** (on by default).
+> **[New]** (New Project) or Open stops all outputs. Don't turn off **Settings › General › Safety › Ask before New / Open while streaming or recording** (on by default).
 
 ## Direct live / On take
 

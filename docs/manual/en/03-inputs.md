@@ -193,7 +193,7 @@ sudo rm /usr/local/lib/libomt.dylib /usr/local/lib/libvmx.dylib
 ```
 
 > [!NOTE]
-> The install steps have been verified on an Apple Silicon Mac, but have not yet been tested with a real OMT sender. If you need a verified setup, use the existing vMix module.
+> The install steps have been verified on an Apple Silicon Mac, but have not yet been tested with a real OMT sender. If you need a verified setup, use an NDI or SRT input.
 
 ## Stream / SRT (SRT, RTMP, RTSP, HLS)
 
@@ -269,7 +269,7 @@ This appears only when **Settings › General › Extra features › Remote Gues
 **What it is**: a graphic with editable text: lower thirds, name straps, full-screen text, countdowns, a scoreboard.
 
 1. Choose **Add Input** › **Title** and pick a template from the gallery.
-2. After adding, use the input's ⚙ menu › **Edit Title…** to change text, colors, position (drag), animation and presets.
+2. After adding, use the input's ⚙ menu › **H Title Editor…** to change text, colors, position (drag), animation and presets.
 
 - Text can come from the API (`SetText` …) or from a spreadsheet or feed with [Data Sources](08-titles-multiview.md#data-sources). See [Chapter 8](08-titles-multiview.md).
 
@@ -456,6 +456,16 @@ One camera, several shots. A Virtual PTZ input shows a moving part of another in
 
 > [!WARNING]
 > **Experimental (auto-follow) — tested on recorded show footage, not yet in a live show. Please tell us how it works with a GitHub issue.**
+
+### Moving a virtual PTZ from PTZ Control (3.0.1)
+
+Virtual PTZ inputs appear under **Virtual PTZ** in the camera list of **Tools › PTZ Control**. Pick one and drive it with the joystick like a real PTZ.
+- **Joystick**: drag to move in that direction, let go to stop. **Zoom − / +** keep going while held.
+- **All**: back to the whole source picture.
+- **Presets 1–8**: click to recall, or to save the current shot into an empty one. Right-click to overwrite or delete.
+- The small monitor's border is red when on air and green when in Preview. Move slowly while on air.
+- For detailed box editing, use **Open Virtual PTZ window…**.
+
 
 ## Signal loss and backup
 

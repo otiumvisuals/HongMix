@@ -4,6 +4,7 @@ Paths come from the environment so the suite runs from any clone:
   HONGMIX_REGRESS_OUT    results, state dumps, winlist binary (default $TMPDIR/hongmix-regress)
   HONGMIX_REGRESS_DIR    test folder for recordings / replay / stream files (deleted by the operator afterwards)
   HONGMIX_REGRESS_MEDIA  test media (default <repo>/build/stress/media, made by scripts/make-test-media.sh)
+  HONGMIX_FAKE_HOME      throwaway home folder: the app runs with CFFIXED_USER_HOME there (operator settings untouched)
   HONGMIX_CRASH_BASELINE file listing the DiagnosticReports names present before the run (optional)
 """
 import json, os, subprocess, sys, time, urllib.parse, urllib.request, re, tempfile
@@ -19,7 +20,7 @@ MEDIA = os.environ.get("HONGMIX_REGRESS_MEDIA", REPO + "/build/stress/media")
 SHOTS = os.environ.get("HONGMIX_REGRESS_SHOTS", T + "/shots")
 CRASH_BASELINE = os.environ.get("HONGMIX_CRASH_BASELINE", T + "/crash-baseline.txt")
 os.makedirs(T, exist_ok=True); os.makedirs(REG, exist_ok=True)
-BUNDLE = hs.BUNDLE
+BUNDLE = os.environ.get("HONGMIX_BUNDLE", hs.BUNDLE)   # the QC copy has its own id (own settings domain)
 RESULTS = T + "/results.jsonl"
 
 def api(fn=None, timeout=10, **p):
@@ -53,7 +54,7 @@ def ours_only():
     """Every running HongMix must be our test build."""
     for p in pid():
         path = subprocess.run(["ps", "-o", "comm=", "-p", str(p)], capture_output=True, text=True).stdout.strip()
-        if not path.startswith(APP):
+        if not (path.startswith(APP) or path.startswith(APP.replace("/private/tmp/", "/tmp/", 1))):  # /tmp → /private/tmp symlink
             raise SystemExit(f"OTHER HongMix running: pid {p} {path}")
     return pid()
 
@@ -71,7 +72,11 @@ def state():
 
 def launch(wait=60):
     if ours_only(): raise SystemExit("already running")
-    subprocess.run(["open", "-g", "-n", APP])
+    # HONGMIX_FAKE_HOME: run with a throwaway home (settings, Application Support) so the operator's are never touched
+    fake = os.environ.get("HONGMIX_FAKE_HOME")
+    env = ["--env", "CFFIXED_USER_HOME=" + fake] if fake else []
+    if fake: os.makedirs(fake + "/Library/Preferences", exist_ok=True)
+    subprocess.run(["open", "-g", "-n"] + env + [APP])
     t0 = time.time()
     while time.time() - t0 < wait:
         if api(timeout=3)[0] == 200:
@@ -86,7 +91,11 @@ def quit_app():
     for fn in ("StopRecording", "StopExternal", "StopStreaming", "StopMultiCorder", "ReplayStopRecording", "AudioPlayerStop"):
         api(fn)
     time.sleep(2)
-    for p in ours_only():
+    # 3.0.1: p7 checks the relaunch against the number of inputs open right before this quit (was a fixed 18)
+    try:
+        n = len(re.findall(r'<input key', state()))
+        if n: open(os.path.join(T, "inputs-before-relaunch.txt"), "w").write(str(n))
+    except Exception:
         pass
     subprocess.run(["osascript", "-e", "with timeout of 30 seconds", "-e", f'tell application id "{BUNDLE}" to quit', "-e", "end timeout"], capture_output=True)
     for _ in range(40):

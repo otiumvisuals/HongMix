@@ -2,14 +2,14 @@
 
 > English: [FUNCTIONS.en.md](FUNCTIONS.en.md) · 이 파일은 `scripts/gen-functions.py`가 `docs/api/functions.json`에서 만듭니다. 직접 고치지 말고 JSON을 고친 뒤 스크립트를 실행하세요.
 
-HongMix는 HTTP(`http://<IP>:8088/api/?Function=이름&Input=…&Value=…`)와 TCP 8099(`FUNCTION 이름 Input=…&Value=…`)로 제어합니다. 함수 이름과 파라미터 이름(Input, Value, Duration, SelectedName, SelectedIndex)은 vMix 공개 Web/TCP API와 같게 맞췄기 때문에, 기존 Companion·Stream Deck 버튼과 스크립트를 IP만 바꿔서 쓸 수 있습니다. 같은 맥에서는 `localhost`를 씁니다. 웹 페이지(웹 리모트, 탤리 등)는 [설명서 13장](manual/ko/13-external-control.md)을 보세요.
+HongMix는 HTTP(`http://<IP>:8088/api/?Function=이름&Input=…&Value=…`)와 TCP 8099(`FUNCTION 이름 Input=…&Value=…`)로 제어합니다. 함수 이름과 파라미터 이름(Input, Value, Duration, SelectedName, SelectedIndex)은 널리 쓰이는 스위처 Web/TCP API 형식을 따르므로, 그 형식에 맞춘 Companion·Stream Deck 버튼과 스크립트를 IP만 바꿔서 쓸 수 있습니다. 같은 맥에서는 `localhost`를 씁니다. 웹 페이지(웹 리모트, 탤리 등)는 [설명서 13장](manual/ko/13-external-control.md)을 보세요.
 
 **공통 규칙**
 
 - 함수 이름은 대소문자를 가리지 않습니다 (`cut` = `Cut`).
 - `Input`에는 입력 번호(1부터), 입력 이름, 또는 key(UUID)를 넣을 수 있습니다.
 - 표의 `[ ]`는 생략할 수 있는 파라미터입니다. 함수 이름의 `1–8`은 번호 하나, `[A–G]`는 글자 하나를 뜻합니다 (예: `OverlayInput3In`, `BusCAudio`). `A/B`는 그중 하나입니다.
-- <sup>HM</sup> 표시는 vMix에 없는 HongMix 전용 함수입니다.
+- <sup>HM</sup> 표시는 HongMix가 더한 함수입니다 (공통 형식에는 없음).
 - 다른 기기에서 부를 때: 파일을 읽는 주소(BrowserNavigate, DataSourceAdd)는 http(s)만, Snapshot 파일은 `~/Pictures/HongMix` 안의 이름만 받습니다. 시험용 함수 중 일부는 이 맥에서만 부를 수 있습니다 (맨 아래 부록).
 
 **응답**
@@ -59,10 +59,10 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | [Talent Cue · 프롬프터 (Talent/Prompter)](#talent-cue--프롬프터-talentprompter) | 20 | 20 | 20 |
 | [스코어보드 (Scoreboard)](#스코어보드-scoreboard) | 4 | 4 | 4 |
 | [런다운 · 예약 · 스크립트 (Rundown & Schedule)](#런다운--예약--스크립트-rundown--schedule) | 9 | 9 | 6 |
-| [창 · 화면 (Windows & UI)](#창--화면-windows--ui) | 17 | 18 | 18 |
+| [창 · 화면 (Windows & UI)](#창--화면-windows--ui) | 22 | 23 | 23 |
 | [원격 게스트 · Remote Studio · 장비 (PTZ, HyperDeck, Videohub, MIDI)](#원격-게스트--remote-studio--장비-ptz-hyperdeck-videohub-midi) | 87 | 96 | 74 |
-| [시험용 함수 (Test hooks)](#부록-시험용-함수-test-hooks) | 23 | 23 | 23 |
-| **합계** | **549** | **743** | **338** |
+| [시험용 함수 (Test hooks)](#부록-시험용-함수-test-hooks) | 54 | 54 | 54 |
+| **합계** | **585** | **779** | **374** |
 
 ## 전환 (Transition)
 
@@ -359,16 +359,16 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `SetCaptionLetterSpacing` <sup>HM</sup> | Value=-4–16 | 자간을 정합니다. |
 | `SetCaptionLineSpacing` <sup>HM</sup> | Value=90–200 (%) | 줄 간격을 정합니다. |
 | `SetCaptionChars` <sup>HM</sup> | Value=6–40 | 줄당 글자 수를 정합니다. |
-| `TitleDeskTake` <sup>HM</sup> | Value (optional) | Title Desk: 다음 카드를 그 타이틀 입력의 오버레이에 냅니다 (Value = 번호나 카드 이름: 그 카드). 그 오버레이에 다른 것이 있으면 먼저 내립니다. |
-| `TitleDeskOut` <sup>HM</sup> | Value (optional) | Title Desk: 다음 카드의 오버레이를 내립니다 (Value = 1~8: 그 오버레이). |
-| `TitleDeskAllOut` <sup>HM</sup> |  | Title Desk: 데스크가 쓰는 모든 오버레이를 내립니다. |
-| `TitleDeskNext` <sup>HM</sup> |  | Title Desk: 다음 카드를 NEXT로 고릅니다 (끝이면 다음 타이틀 입력으로). |
-| `TitleDeskPrevious` <sup>HM</sup> |  | Title Desk: 이전 카드를 NEXT로 고릅니다. |
-| `TitleDeskSelect` <sup>HM</sup> | Value | Title Desk: 이 번호나 이름의 카드를 NEXT로 고릅니다. |
-| `TitleDeskNextRow` <sup>HM</sup> |  | Title Desk: 다음 카드가 데이터 카드이면 다음 행(다음 선수)을 보여 줍니다. |
-| `TitleDeskPreviousRow` <sup>HM</sup> |  | Title Desk: 다음 데이터 카드가 이전 행을 보여 줍니다. |
-| `TitleDeskToggle` <sup>HM</sup> | Value | Title Desk: 이 번호나 이름의 카드가 방송 중이 아니면 내보내고, 방송 중이면 내립니다 (점수판·로고 버튼). NEXT는 그대로입니다. |
-| `TitleDeskUpdate` <sup>HM</sup> |  | Title Desk: 방송 중인 NEXT 카드의 바꾼 글자를 바로 내보냅니다 (내리고 올리지 않음). |
+| `TitleDeskTake` <sup>HM</sup> | Value (optional) | H 타이틀 데스크: 다음 카드를 그 타이틀 입력의 오버레이에 냅니다 (Value = 번호나 카드 이름: 그 카드). 그 오버레이에 다른 것이 있으면 먼저 내립니다. |
+| `TitleDeskOut` <sup>HM</sup> | Value (optional) | H 타이틀 데스크: 다음 카드의 오버레이를 내립니다 (Value = 1~8: 그 오버레이). |
+| `TitleDeskAllOut` <sup>HM</sup> |  | H 타이틀 데스크: 데스크가 쓰는 모든 오버레이를 내립니다. |
+| `TitleDeskNext` <sup>HM</sup> |  | H 타이틀 데스크: 다음 카드를 NEXT로 고릅니다 (끝이면 다음 타이틀 입력으로). |
+| `TitleDeskPrevious` <sup>HM</sup> |  | H 타이틀 데스크: 이전 카드를 NEXT로 고릅니다. |
+| `TitleDeskSelect` <sup>HM</sup> | Value | H 타이틀 데스크: 이 번호나 이름의 카드를 NEXT로 고릅니다. |
+| `TitleDeskNextRow` <sup>HM</sup> |  | H 타이틀 데스크: 다음 카드가 데이터 카드이면 다음 행(다음 선수)을 보여 줍니다. |
+| `TitleDeskPreviousRow` <sup>HM</sup> |  | H 타이틀 데스크: 다음 데이터 카드가 이전 행을 보여 줍니다. |
+| `TitleDeskToggle` <sup>HM</sup> | Value | H 타이틀 데스크: 이 번호나 이름의 카드가 방송 중이 아니면 내보내고, 방송 중이면 내립니다 (점수판·로고 버튼). NEXT는 그대로입니다. |
+| `TitleDeskUpdate` <sup>HM</sup> |  | H 타이틀 데스크: 방송 중인 NEXT 카드의 바꾼 글자를 바로 내보냅니다 (내리고 올리지 않음). |
 | `ARFollow` <sup>HM</sup> | Input=graphic, Value=camera,x,y,w,h | AR 따라가기: 그래픽(예: 오버레이의 이름 타이틀)이 그 상자(왼쪽 위부터 0…1) 안의 대상 옆에 붙어 따라갑니다. 카메라가 Program에 있을 때만 보입니다. |
 | `ARFollowAuto` <sup>HM</sup> | Input=graphic, Value=camera | ARFollow와 같지만, 카메라에서 찾은 가장 큰 사람(없으면 가장 큰 다른 대상)을 따라갑니다. |
 | `ARFollowStop` <sup>HM</sup> | [Input=graphic] | AR 따라가기를 멈춥니다. Input이 없으면 모두. |
@@ -580,7 +580,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 
 | 함수 | 파라미터 | 동작 |
 |---|---|---|
-| `OpenWindow` <sup>HM</sup> | Value=rundown\|replay\|scopes\|remotestudio\|avsync\|videohub\|hyperdeck\|datasources\|scripts\|audiomixer\|prompter\|talentcue\|videocue\|multilayouts\|toolviewer\|videocall\|multiview\|ptz\|statistics | 도구 창을 엽니다. |
+| `OpenWindow` <sup>HM</sup> | Value=rundown\|replay\|scopes\|remotestudio\|avsync\|videohub\|hyperdeck\|datasources\|scripts\|audiomixer\|prompter\|talentcue\|videocue\|multilayouts\|toolviewer\|videocall\|multiview\|ptz\|statistics\|demo | 도구 창을 엽니다. |
 | `CloseWindow` <sup>HM</sup> | Value=window title or OpenWindow id | 제목이나 id가 맞는 창을 ⌘W처럼 닫습니다. |
 | `ModuleAdd` <sup>HM</sup> | Value=audioMixer\|videoCue\|talentCue\|scoreboard\|replay\|ptz\|prompter | 메인 창에 모듈 열을 추가합니다. |
 | `ModuleClose` <sup>HM</sup> | Value=module | 모듈 열을 닫습니다. |
@@ -597,6 +597,11 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `DoNotDisturbOnOff` <sup>HM</sup> |  | 방해금지를 토글합니다. |
 | `StartupCheck` <sup>HM</sup><br>같은 함수: `ShowStartupCheck` |  | 송출 전 점검 창(신호·오디오·저장 공간·네트워크·출력)을 엽니다. |
 | `ResizeWindow` <sup>HM</sup> | Value=width,height | 첫 번째 창의 내용 크기를 바꿉니다. |
+| `DemoStart` <sup>HM</sup> | Value=interview\|performance\|basic | 체험 프로젝트를 엽니다 (도움말 › 체험 프로젝트). ON AIR·녹화 중에는 거절하고, 지금 프로젝트는 먼저 저장합니다. 이 맥에서만 됩니다. |
+| `DemoReturn` <sup>HM</sup> |  | 체험을 끝내고 체험 전 프로젝트를 그대로 다시 엽니다. 이 맥에서만 됩니다. |
+| `FeaturesWindow` <sup>HM</sup> |  | 기능 켜기 창(⌘N)을 엽니다. 아무것도 켜거나 끄지 않습니다. |
+| `FeatureOn` <sup>HM</sup> | Value=audiomixer\|audioplayer\|audiomatrix\|avsync\|ptz\|virtualptz\|ccu\|colormatch\|replay\|titledesk\|rundown\|datasources\|prompter\|talentcue\|videocue\|scripts\|stingers\|multilayouts\|me2\|hyperdeck\|videohub\|remoteguests\|remotestudio\|auxmatrix\|toolsmenu\|toolviewer\|scopes\|multiview\|statistics\|backstage\|modules\|auplugins\|dlscheduled\|dlhotplug\|ndiuyvy\|framesync\|singlegpuwait\|ownclock\|lipsynccapture\|adaptivejitter\|chromiumoop | 기능을 켭니다. 설정의 토글과 같은 방법입니다(창은 띄우지 않음). 프로젝트와 출력은 바뀌지 않습니다. API로는 끌 수 없습니다. |
+| `FeatureOpen` <sup>HM</sup> | Value=audiomixer\|audioplayer\|audiomatrix\|avsync\|ptz\|virtualptz\|ccu\|colormatch\|replay\|titledesk\|rundown\|datasources\|prompter\|talentcue\|videocue\|scripts\|stingers\|multilayouts\|me2\|hyperdeck\|videohub\|remoteguests\|remotestudio\|auxmatrix\|toolsmenu\|toolviewer\|scopes\|multiview\|statistics\|backstage\|modules\|auplugins\|dlscheduled\|dlhotplug\|ndiuyvy\|framesync\|singlegpuwait\|ownclock\|lipsynccapture\|adaptivejitter\|chromiumoop | 기능이 꺼져 있으면 켜고, 그 창을 엽니다(이미 열려 있으면 앞으로). |
 
 ## 원격 게스트 · Remote Studio · 장비 (PTZ, HyperDeck, Videohub, MIDI)
 
@@ -692,7 +697,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 
 ## 지원하지 않는 함수
 
-아래 vMix 함수(이름이 이렇게 시작하는 것)는 일부러 구현하지 않았고 `Not supported in HongMix: 이름`으로 답합니다. 리플레이 함수 중 위 표에 없는 것도 같은 답을 합니다.
+아래 함수(이름이 이렇게 시작하는 것)는 공통 형식에는 있지만 HongMix가 일부러 구현하지 않았고 `Not supported in HongMix: 이름`으로 답합니다. 리플레이 함수 중 위 표에 없는 것도 같은 답을 합니다.
 
 - `PlayList…`
 - `NextPlayList`
@@ -747,6 +752,23 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `DismissSheet` <sup>HM</sup> | Value=1\|2 | 열린 시트를 버튼 1·2로 답합니다. | 이 맥만 |
 | `SnapshotAllWindows` <sup>HM</sup> | Value=folder | 보이는 HongMix 창마다 PNG로 저장합니다. | 이 맥만 |
 | `SnapshotView` <sup>HM</sup> | Value=name,path | 화면 밖에서 뷰를 그려 저장합니다 (잠긴 화면에서도). | 이 맥만 |
+| `SnapshotMultiView` <sup>HM</sup> | Value=on\|off\|path | on: 출력 없이 Output 2를 그립니다. 경로: 첫 MultiView를 PNG로 저장. off: 멈춤. | 이 맥만 |
+| `MainWindowSize` <sup>HM</sup> | Value=width,height[,window] | 스위처 창(또는 ID·제목으로 고른 도구 창)의 내용 크기를 정합니다 (화면 크기 제한 없음). | 이 맥만 |
+| `SetLanguage` <sup>HM</sup> | Value=ko\|en | 설정 › 일반처럼 HongMix 언어를 바꿉니다. | 이 맥만 |
+| `DataSourceSet` <sup>HM</sup> | Value=Name,key,value | 데이터 소스 설정(format, path, header, transpose, poll, autonextseconds, url)을 바꾸고 다시 읽습니다. | 이 맥만 |
+| `DataSourceRemove` <sup>HM</sup> | Value=Name | 데이터 소스와 그 연결을 지웁니다. | 이 맥만 |
+| `DataSourceDump` <sup>HM</sup> | Value=Name,file | 데이터 소스의 제목·행·선택 행·상태를 JSON으로 씁니다. | 이 맥만 |
+| `DataSourceResolve` <sup>HM</sup> | Value=file,address | 데이터 소스 주소를 HongMix가 실제로 읽는 주소로 바꿔 씁니다 (Google Sheets → CSV). | 이 맥만 |
+| `DataSourceTabs` <sup>HM</sup> | Value=file,address | 공개 Google Sheet의 탭 수를 씁니다. | 이 맥만 |
+| `DataSourcePathTree` <sup>HM</sup> | Value=Name,file | 데이터 소스의 경로 찾기 트리(배열·반복 요소·Excel 시트와 행 수)를 JSON으로 씁니다. | 이 맥만 |
+| `UIAudit` <sup>HM</sup> | Value=file[,press\|menubar][,window] | QC: 보이는 창의 모든 버튼을 JSON으로 씁니다 (press: 안전한 버튼을 눌러 화면이 바뀌는지 기록). menubar: 메뉴 막대의 모든 항목을 적고, 동작이 없는 항목을 알려 줍니다. | 이 맥만 |
+| `DataSourceFindPath` <sup>HM</sup> | Value=Name\|close | 데이터 소스 창을 열고 그 소스의 경로 찾기를 엽니다. | 이 맥만 |
+| `TitleDump` <sup>HM</sup> | Input=… Value=file | 타이틀의 모든 필드(텍스트, 색, 보이기, 이미지)를 JSON으로 씁니다. | 이 맥만 |
+| `TestDump` <sup>HM</sup> | Value=file | 입력(슬라이드 수 포함)과 Video Cue·Audio Player 개수를 JSON으로 씁니다. | 이 맥만 |
+| `TitleImportTest` <sup>HM</sup> | Value=file, SelectedName=file | 디자인 파일을 새 타이틀로 가져오고(H 타이틀 데스크에 끌어놓기와 같은 경로) 결과(레이어, 보고서 항목, 새 입력)를 JSON으로 씁니다. | 이 맥만 |
+| `ProjectSaveTo` <sup>HM</sup> | Value=file | 파일 › 저장처럼 프로젝트를 파일로 저장합니다. | 이 맥만 |
+| `ProjectOpenFrom` <sup>HM</sup> | Value=file | 파일 › 열기처럼 프로젝트 파일을 엽니다 (창·확인 없이). | 이 맥만 |
+| `CaptionCorrect` <sup>HM</sup> | Value=outfile\|csv\|text | 자막 교정 CSV를 적용한 결과 문장을 씁니다. | 이 맥만 |
 | `AVSyncOpen` <sup>HM</sup> | Input, Value=face\|flash | 그 입력으로 A/V 싱크 측정 창을 엽니다 (face = 얼굴 싱크 검사, flash = 정밀). | 이 맥만 |
 | `AVSyncClose` <sup>HM</sup> |  | A/V 싱크 측정 창을 ⌘W처럼 닫습니다 (측정·검사가 멈춥니다). | 이 맥만 |
 | `SnapshotWindow` <sup>HM</sup> | [Value=path] | 모니터를 포함한 메인 창을 PNG로 저장합니다. | 이 맥만 |
@@ -765,3 +787,17 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `OutputWindowExit` <sup>HM</sup> |  | 출력 창에 Esc를 실행합니다. | 모든 기기 |
 | `ColorMatchTest` <sup>HM</sup> | Input=reference, Value=targets[;chart\|scene\|face[;parade\|vector\|wave]] | 그 기준·대상으로 카메라 색 맞춤 창을 엽니다 (시험용). | 이 맥만 |
 | `StingerSettingsTab` <sup>HM</sup> | Value=1–4 | Stinger 설정을 그 탭으로 엽니다 (시험용). | 이 맥만 |
+| `DismissModal` <sup>HM</sup> | Value=1\|2 | 앱 모달 경고창에 답합니다 (버튼 1 또는 2). | 이 맥만 |
+| `TestCloseButton` <sup>HM</sup> |  | 스위처 창의 빨간 닫기 버튼을 누릅니다. | 이 맥만 |
+| `TestGuestCall` <sup>HM</sup> | Value=number | 통화 모델에 더미 게스트를 그 수만큼 넣습니다 (0 = 없음). 네트워크는 쓰지 않습니다. | 이 맥만 |
+| `TestMenu` <sup>HM</sup> | Value=Menu/Item[/Sub] | 메뉴 막대 항목을 누릅니다. | 이 맥만 |
+| `TestOpenProject` <sup>HM</sup> | Value=/path/name.bmix | 파일 › 열기처럼 프로젝트 파일을 엽니다 (opened / not opened). | 이 맥만 |
+| `TestReopen` <sup>HM</sup> |  | Dock 아이콘 클릭과 같은 동작을 합니다 (shown / nothing to show). | 이 맥만 |
+| `TestSaveProject` <sup>HM</sup> | Value=/path/name.bmix | 저장과 같은 방법으로 프로젝트를 그 파일에 저장합니다. | 이 맥만 |
+| `TitleHoldPlay` <sup>HM</sup> | Input=title, Value=1\|0 | 1: 송출 중 IN→OUT 사이를 재생, 0: IN 프레임에서 멈춤. | 이 맥만 |
+| `TestFeatureOff` <sup>HM</sup> | Value=feature id | 기능 켜기 창의 끄기와 같은 동작을 합니다 (off / locked: 이유). | 이 맥만 |
+| `NonModalPress` <sup>HM</sup> | Value=alert id,return\|1\|2\|3 | 떠 있는 경고창에서 Return이나 버튼을 누릅니다. | 이 맥만 |
+| `TestRestoreBackup` <sup>HM</sup> | Value=1–3 | 시작 창의 되살리기 버튼 (보관된 세션 1–3). | 이 맥만 |
+| `ScrollWindowToEnd` <sup>HM</sup> | Value=window title | 그 창의 첫 스크롤 영역을 끝까지 내립니다 (화면 점검). | 이 맥만 |
+| `TestBlockMain` <sup>HM</sup> | Value=ms (1–20000) | 메인 스레드를 그 시간만큼 멈춥니다 (응답 없는 디스크 흉내). 멈춤 감시 기록과 출력이 계속 도는지 점검합니다. | 이 맥만 |
+| `TestSlowDisk` <sup>HM</sup> | Value=ms (0 = off, ≤ 60000) | 파일 확인(디스크 접근)마다 그 시간만큼 더 걸리게 합니다 (응답 없는 디스크 흉내). 앱과 API가 계속 답하는지 점검합니다. 0 = 끄기. | 이 맥만 |

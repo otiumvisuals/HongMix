@@ -691,6 +691,8 @@ final class ImageInput: InputSource {
     /// Reading a file can block for long (a NAS that hangs, macOS asking for folder access): never on the
     /// main thread, or the whole app hangs at launch while a session restores.
     private static let loadQueue = DispatchQueue(label: "HongMix.imageLoad", qos: .userInitiated)
+    private static let syncLock = NSLock()
+    nonisolated(unsafe) private static var syncLoading: Set<String> = []   // under syncLock
     private var loadGen = 0                  // under genLock: only the newest start() may show its picture
     private let genLock = NSLock()
     /// Video Cue decks: the still must be there when the cue's play / fade starts in the same pass (else a cut-in
@@ -700,7 +702,26 @@ final class ImageInput: InputSource {
     override func start() {
         let path = (config.imagePath as NSString).expandingTildeInPath
         genLock.lock(); loadGen += 1; let gen = loadGen; genLock.unlock()
-        if loadsSynchronously { load(path, gen: gen); return }
+        if loadsSynchronously {
+            // 3.0.1: never read the file on the main thread (a NAS that hangs or a macOS folder-access prompt
+            // froze the whole app — API, tally, Companion — for minutes in a soak). Load beside it and wait at most
+            // 0.25 s: a local still is ready in the same pass as before; a slow one appears when it has loaded.
+            // One such read per file at a time: while one is stuck, more starts queue on the serial load queue
+            // instead of parking another thread each (a dead disk must not use up the thread pool).
+            Self.syncLock.lock()
+            let busy = Self.syncLoading.contains(path)
+            if !busy { Self.syncLoading.insert(path) }
+            Self.syncLock.unlock()
+            if busy { Self.loadQueue.async { [weak self] in self?.load(path, gen: gen) }; return }
+            let done = DispatchSemaphore(value: 0)
+            DispatchQueue.global(qos: .userInteractive).async { [self] in
+                load(path, gen: gen)
+                Self.syncLock.lock(); Self.syncLoading.remove(path); Self.syncLock.unlock()
+                done.signal()
+            }
+            _ = done.wait(timeout: .now() + 0.25)
+            return
+        }
         postStatus(Int32(MC_STATE_CONNECTING), L("불러오는 중…"))
         Self.loadQueue.async { [weak self] in self?.load(path, gen: gen) }
     }
