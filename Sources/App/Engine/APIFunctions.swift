@@ -199,6 +199,7 @@ enum APIProcessor {
         }
         if fn.hasPrefix("replay") { return ReplayEngine.shared.api(fn, value, q) }
         if fn.hasPrefix("audioplayer") { return AudioPlayerEngine.shared.api(fn, value) }
+        if fn == "clipmarker" { return MainActor.assumeIsolated { ClipStudio.shared.liveMarker(e, value: value) } }
         if fn.hasPrefix("videocue") {   // HongMix: Player = 1, 2, … or Input = a Video Cue input picks the player (else 1)
             if let p = q["player"], !p.isEmpty {
                 guard let vc = VideoCueEngine.players.first(where: { $0.number == Int(p) }) else { return "No Video Cue player \(p)" }

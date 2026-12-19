@@ -816,7 +816,7 @@ final class OutputChannel: ObservableObject, Identifiable {
     private var frameDivisor = 1
     private var startedAt = Date()
     /// When the current recording file began (splits start a new file but keep the output running).
-    private var fileStartedAt = Date()
+    private(set) var fileStartedAt = Date()     // read by Clip Studio (live marker time)
     /// When this output started (nil while stopped) — for the bar's elapsed time.
     /// A failed recording stops its timer, so a dead REC doesn't look like it is still counting.
     var liveSince: Date? {

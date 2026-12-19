@@ -84,6 +84,8 @@ final class ShortcutManager: ObservableObject {
         // the tools inside keep their own keys (Video Cue Space / Esc, MultiLayouts 1–9, ← →, Enter)
         "toolviewer": Set((1...9).map(String.init) + ["Space", "Esc", "Left", "Right", "Return", "Enter"]),
         // 2.9.6 Title Desk: TAKE / OUT / arrows / page number + Return (F1–F3: see titleDeskFKeys below)
+        // Clip Studio: play / step / markers 1–9 / I / L / Esc while reviewing the recording
+        "clipstudio": Set((1...9).map(String.init) + ["Space", "Left", "Right", "Esc", "i", "l", ",", "."]),
         "titledesk": Set((0...9).map(String.init) + (0...9).map { "Num\($0)" }
                           + ["Space", "Esc", "Left", "Right", "Up", "Down", "Return", "Enter", "Backspace"]),
     ]

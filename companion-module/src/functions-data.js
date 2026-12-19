@@ -4819,6 +4819,20 @@ export default [
 		"args": []
 	},
 	{
+		"name": "ClipMarker",
+		"category": "Recording",
+		"en": "Puts a Clip Studio marker now on the running recording (the first record output): Value = category 1–9 or its name, optionally followed by a comma and a note (\"2,goal by 7\"). Empty = category 1. Saved next to the file as <file>.markers.json.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false
+			}
+		]
+	},
+	{
 		"name": "AudioPlayerStop",
 		"category": "Inputs",
 		"en": "Stops the Audio Player (0.3 s fade-out).",

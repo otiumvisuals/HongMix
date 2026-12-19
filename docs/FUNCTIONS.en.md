@@ -43,7 +43,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 |---|---:|---:|---:|
 | [Transition](#transition) | 14 | 38 | 5 |
 | [Overlay](#overlay) | 6 | 49 | 0 |
-| [Output & Recording](#output--recording) | 26 | 28 | 13 |
+| [Output & Recording](#output--recording) | 27 | 29 | 14 |
 | [Streaming](#streaming) | 11 | 11 | 4 |
 | [Audio](#audio) | 39 | 41 | 14 |
 | [Audio Bus](#audio-bus) | 24 | 85 | 6 |
@@ -62,7 +62,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | [Windows & UI](#windows--ui) | 22 | 23 | 23 |
 | [Remote Guests, Remote Studio & Devices (PTZ, HyperDeck, Videohub, MIDI)](#remote-guests-remote-studio--devices-ptz-hyperdeck-videohub-midi) | 87 | 96 | 74 |
 | [Test hooks](#appendix-test-hooks) | 54 | 54 | 54 |
-| **Total** | **585** | **779** | **374** |
+| **Total** | **586** | **780** | **375** |
 
 ## Transition
 
@@ -124,6 +124,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `DelayDump` <sup>HM</sup> |  | Throws away the delayed part of every running delayed output and goes live. |
 | `Snapshot` | [Value=file] | Saves Program as PNG (default ~/Pictures/HongMix). From another device only a file name in ~/Pictures/HongMix. |
 | `SnapshotInput` | Input, [Value=file] | Saves the input's picture as PNG (same rules as Snapshot). |
+| `ClipMarker` <sup>HM</sup> | Value | Puts a Clip Studio marker now on the running recording (the first record output): Value = category 1–9 or its name, optionally followed by a comma and a note ("2,goal by 7"). Empty = category 1. Saved next to the file as <file>.markers.json. |
 
 ## Streaming
 
