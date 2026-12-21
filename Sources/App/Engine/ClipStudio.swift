@@ -49,11 +49,12 @@ import AppKit
     private init() {
         player.isMuted = true
         player.actionAtItemEnd = .pause
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] t in
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if t.isNumeric { self.time = t.seconds }
-                self.playing = self.player.rate != 0
+                let p = self.player.rate != 0
+                if self.playing != p { self.playing = p }
             }
         }
     }
@@ -67,12 +68,15 @@ import AppKit
             RunLoop.main.add(t, forMode: .common)
             poll = t
         }
+        if minder == nil, let asset, duration > 0 { minder = AVFragmentedAssetMinder(asset: asset, mindingInterval: 1) }
         if url == nil, let first = live.first { open(first.url) }
     }
 
     /// The window closed: stop playing and polling (exports already queued go on).
     func detach() {
+        follow = false   // else the next duration change would start playing again behind the closed window
         player.pause()
+        if jobs.isEmpty && !exporting { minder = nil }   // a waiting export still needs the file's new length
         poll?.invalidate(); poll = nil
     }
 
@@ -212,7 +216,7 @@ import AppKit
         } else { cat = 0 }
         guard let rec = Self.runningRecordings(engine).first else { return "No recording running" }
         let m = ClipMarker(time: max(0, Date().timeIntervalSince(rec.output.fileStartedAt)), category: cat,
-                           note: v.count > 1 ? v[1].trimmingCharacters(in: .whitespaces) : "")
+                           note: v.count > 1 ? String(v[1].trimmingCharacters(in: .whitespaces).prefix(200)) : "")   // a remote caller: capped
         if rec.url == url {
             markers.append(m); markers.sort { $0.time < $1.time }
         } else {
@@ -236,6 +240,7 @@ import AppKit
     }
 
     /// One export at a time, at utility priority; a clip whose end is not written yet waits for the recording.
+    private var waiting = false
     private func startJobs() {
         guard !exporting, let i = jobs.indices.first else { return }
         let j = jobs[i]
@@ -243,7 +248,11 @@ import AppKit
         let dur = j.source == url ? duration : .infinity
         guard ClipMath.ready(end: j.range.upperBound, duration: dur, growing: grows) else {
             exportStatus[j.marker.id] = L("녹화를 기다리는 중…")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.startJobs() }
+            guard !waiting else { return }   // one retry pending, not one per call
+            waiting = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.waiting = false; self?.refreshLive(); self?.startJobs()
+            }
             return
         }
         jobs.remove(at: i)
