@@ -112,11 +112,11 @@ import AppKit
             let d = try? await a.load(.duration)
             let video = try? await a.loadTracks(withMediaType: .video).first
             let size = try? await video?.load(.naturalSize)
-            let rate = try? await video?.load(.nominalFrameRate)
+            let frame = try? await video?.load(.minFrameDuration)   // exact (1001/30000); nominalFrameRate is off on a file that just started
             guard let self, self.asset === a else { return }
             guard let d, video != nil else { self.message = L("이 파일을 열 수 없습니다 (영상 없음 또는 아직 비어 있음)."); return }
             if let size, size.width > 0 { self.videoSize = size }
-            if let rate, rate > 0 { self.fps = Double(rate) }
+            if let frame, frame.isNumeric, frame.seconds > 0 { self.fps = 1 / frame.seconds }
             self.duration = d.seconds.isFinite ? d.seconds : 0
             self.minder = AVFragmentedAssetMinder(asset: a, mindingInterval: 1)
             self.durationObserver = NotificationCenter.default.addObserver(forName: .AVAssetDurationDidChange, object: a, queue: .main) { [weak self] _ in
@@ -124,6 +124,7 @@ import AppKit
                     guard let self, self.asset === a else { return }
                     let s = a.duration.seconds
                     if s.isFinite { self.duration = s }
+                    if self.follow, self.player.rate == 0 { self.player.play() }
                     self.startJobs()
                 }
             }
@@ -131,7 +132,7 @@ import AppKit
             self.player.replaceCurrentItem(with: item)
             self.route()
             // a running recording opens at its live end, a finished one at the start
-            if self.growing { self.seek(max(0, self.duration - 1)) }
+            if self.growing { self.toLive() }
         }
     }
 
@@ -151,19 +152,22 @@ import AppKit
 
     func seek(_ t: Double) {
         let c = min(max(0, t), max(0, duration - 0.04))
-        time = c
+        time = c; follow = false
         player.seek(to: CMTime(seconds: c, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func step(_ s: Double) { seek(time + s) }
     func playPause() {
+        follow = false
         if player.rate != 0 { player.pause() } else {
             if time >= duration - 0.1 { seek(growing ? max(0, duration - 2) : 0) }
             player.play()
         }
         playing = player.rate != 0
     }
-    func toLive() { seek(max(0, duration - 1.5)); player.play() }
+    /// Following the live end: play resumes when the player ran into the end of what was written so far.
+    private var follow = false
+    func toLive() { seek(max(0, duration - 2)); follow = true; player.play() }
 
     /// Heard only on the Headphones device while it is there (see CuePreviewPlayer.route).
     private func route() {
@@ -297,11 +301,11 @@ import AppKit
                                       end: CMTime(seconds: r.upperBound, preferredTimescale: 600))
             if j.vertical {
                 let size = try await video.load(.naturalSize)
-                let rate = try await video.load(.nominalFrameRate)
+                let frame = try await video.load(.minFrameDuration)
                 let crop = ClipMath.verticalCrop(width: size.width, height: size.height, x: j.cropX)
                 let vc = AVMutableVideoComposition()
                 vc.renderSize = CGSize(width: crop.width, height: size.height)
-                vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(max(1, Int(rate.rounded()))))
+                vc.frameDuration = frame.isNumeric && frame.seconds > 0 ? frame : CMTime(value: 1, timescale: 30)
                 let ins = AVMutableVideoCompositionInstruction()
                 ins.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: d, preferredTimescale: 600))
                 let li = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
@@ -328,7 +332,7 @@ import AppKit
     }
 
     /// Markers for an editor, next to the recording: "<name> markers.fcpxml" (Final Cut Pro) or ".xml" (Premiere / Resolve).
-    func exportEditMarkers(premiere: Bool) {
+    func exportEditMarkers(premiere: Bool, reveal: Bool = true) {
         guard let u = url else { return }
         let media = EditMarkers.Media(url: u, duration: duration, fps: fps, width: Int(videoSize.width), height: Int(videoSize.height))
         let names = Self.categoryNames
@@ -337,9 +341,21 @@ import AppKit
         do {
             try text.write(to: out, atomically: true, encoding: .utf8)
             message = Lf("저장됨: %@", out.lastPathComponent)
-            NSWorkspace.shared.activateFileViewerSelecting([out])
+            if reveal { NSWorkspace.shared.activateFileViewerSelecting([out]) }
         } catch {
             message = Lf("내보내기 실패: %@", error.localizedDescription)
         }
+    }
+
+    /// Test hook (ClipStudioTest): Value=state|live|play|seek:<s>|export|export916|fcpxml|xmeml — the answer is the state.
+    func test(_ value: String) -> String? {
+        let v = value.lowercased()
+        if v == "live" { toLive() }
+        else if v == "play" { playPause() }
+        else if v.hasPrefix("seek:"), let t = Double(v.dropFirst(5)) { seek(t) }
+        else if v == "export" || v == "export916" { export(markers, pre: 2, post: 2, vertical: v == "export916", cropX: 0.5) }
+        else if v == "fcpxml" || v == "xmeml" { exportEditMarkers(premiere: v == "xmeml", reveal: false) }
+        let st = markers.map { exportStatus[$0.id] ?? "-" }.joined(separator: "|")
+        return String(format: "time=%.2f dur=%.2f rate=%.1f growing=%@ msg=%@ export=%@", time, duration, player.rate, "\(growing)", message, st)
     }
 }
