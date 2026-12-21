@@ -78,7 +78,7 @@ struct ClipStudioWindow: View {
             }
             .frame(maxWidth: 360)
             if cs.growing {
-                if cs.behindLive < 3 {
+                if cs.behindLive < 4 {
                     Text("LIVE").font(.system(size: 11, weight: .heavy)).foregroundColor(.white)
                         .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.live, in: Capsule())
                 } else {
