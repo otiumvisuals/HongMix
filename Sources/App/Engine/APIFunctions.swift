@@ -198,6 +198,7 @@ enum APIProcessor {
             return nil
         }
         if fn.hasPrefix("replay") { return ReplayEngine.shared.api(fn, value, q) }
+        if fn == "audioplayeradd", !remotePathOK(value) { return pathRefused }
         if fn.hasPrefix("audioplayer") { return AudioPlayerEngine.shared.api(fn, value) }
         if fn.hasPrefix("videocue") {   // HongMix: Player = 1, 2, … or Input = a Video Cue input picks the player (else 1)
             if let p = q["player"], !p.isEmpty {
