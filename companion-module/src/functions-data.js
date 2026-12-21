@@ -8810,6 +8810,21 @@ export default [
 		]
 	},
 	{
+		"name": "ClipStudioTest",
+		"category": "System",
+		"en": "Drives Clip Studio and answers with its state (test hook).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "state|live|play|seek:<s>|export|export916|fcpxml|xmeml"
+			}
+		]
+	},
+	{
 		"name": "StingerSettingsTab",
 		"category": "Stinger",
 		"en": "Opens Stinger settings on that tab (test hook).",

@@ -12513,6 +12513,28 @@
   "safe": false
  },
  {
+  "name": "ClipStudioTest",
+  "section": "Test hooks",
+  "params": "Value=state|live|play|seek:<s>|export|export916|fcpxml|xmeml",
+  "en": "Drives Clip Studio and answers with its state (test hook).",
+  "ko": "Clip Studio를 조작하고 상태를 답합니다 (시험용).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "state|live|play|seek:<s>|export|export916|fcpxml|xmeml"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.2",
+  "safe": false
+ },
+ {
   "name": "StingerSettingsTab",
   "section": "Test hooks",
   "params": "Value=1–4",
