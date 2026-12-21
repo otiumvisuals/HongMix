@@ -198,6 +198,7 @@ enum APIProcessor {
             return nil
         }
         if fn.hasPrefix("replay") { return ReplayEngine.shared.api(fn, value, q) }
+        if fn == "audioplayeradd", !remotePathOK(value) { return pathRefused }
         if fn.hasPrefix("audioplayer") { return AudioPlayerEngine.shared.api(fn, value) }
         if fn == "clipmarker" { return MainActor.assumeIsolated { ClipStudio.shared.liveMarker(e, value: value) } }
         if fn == "clipstudiotest" { return MainActor.assumeIsolated { ClipStudio.shared.test(value) } }   // test hook
