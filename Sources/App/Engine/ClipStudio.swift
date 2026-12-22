@@ -47,8 +47,8 @@ import AppKit
         var air: UUID? = nil        // part of a set for Program
     }
 
-    /// A set of clips on its way to Program: exported one by one (in order), then handed to Video Cue as one group.
-    private struct AirSet { var name: String; var left: Int; var paths: [String] = [] }
+    /// A set of clips on its way to Program: exported one by one (in order), then handed to Video Cue as an item.
+    private struct AirSet { var name: String; var group: UUID?; var startOnAir: Bool; var left: Int; var failed = 0; var clips: [VideoCue] = [] }
     @Published private var airSets: [UUID: AirSet] = [:]
     var sending: Bool { !airSets.isEmpty }
 
@@ -311,26 +311,39 @@ import AppKit
     /// The playlist (and the input made for it) that clips for Program go to.
     static let airList = "Clip Studio"
 
-    /// Clips for the director: exported as recorded, then one play-through group in the Video Cue input "Clip Studio".
-    /// Nothing goes on air by itself: they play when that input is put on Program.
-    func sendToProgram(_ ms: [ClipMarker], name: String, pre: Double, post: Double) {
+    /// The items made so far (empty before the first one).
+    func airItems() -> [CueGroup] {
+        engine?.inputs.lazy.compactMap { ($0 as? VideoCueInput)?.player.allLists.first { $0.name == Self.airList } }.first?
+            .groups?.filter(\.item) ?? []
+    }
+
+    /// Clips for the director: exported as recorded, then a new item in the Video Cue input "Clip Studio", or added to
+    /// the item `group`. Nothing goes on air by itself: an item plays when that input is put on Program, or
+    /// (`startOnAir` off) waits there on its first frame for GO.
+    func sendToItem(_ ms: [ClipMarker], name: String, group: UUID? = nil, startOnAir: Bool, pre: Double, post: Double) {
         let ms = ms.filter { !$0.isOpen }
         guard url != nil, engine != nil, !ms.isEmpty else { return }
         let id = UUID()
-        airSets[id] = AirSet(name: name, left: ms.count)
+        airSets[id] = AirSet(name: name, group: group, startOnAir: startOnAir, left: ms.count)
         export(ms, pre: pre, post: post, vertical: false, cropX: 0.5, air: id)
     }
 
     /// One clip of a set is done (nil = failed); after the last one the set goes to Video Cue.
-    private func airDone(_ id: UUID?, _ out: URL?) {
-        guard let id, var set = airSets[id] else { return }
+    private func airDone(_ j: Job, _ out: URL?) {
+        guard let id = j.air, var set = airSets[id] else { return }
         set.left -= 1
-        if let out { set.paths.append(out.path) }
+        if let out {
+            var c = VideoCue(path: out.path)
+            c.name = "\(Self.categoryNames[j.marker.category]) \(ClipMath.clock(j.marker.time))"
+            c.note = markers.first { $0.id == j.marker.id }?.note ?? j.marker.note    // typed while it was exporting
+            set.clips.append(c)
+        } else { set.failed += 1 }
         airSets[id] = set.left > 0 ? set : nil
-        guard set.left <= 0, !set.paths.isEmpty, let engine else { return }
+        guard set.left <= 0, !set.clips.isEmpty, let engine else { return }
         guard let p = Self.airPlayer(engine) else { message = L("Video Cue 플레이어가 모두 사용 중입니다."); return }
-        p.addGroupClips(set.paths, named: set.name, toList: Self.airList)
+        p.addItem(set.clips, named: set.name, to: set.group, startOnAir: set.startOnAir, toList: Self.airList)
         message = Lf("Video Cue %@에 준비됨: %@", "\(p.number)", set.name)
+        if set.failed > 0 { message += " · " + Lf("클립 %@개 실패", "\(set.failed)") }
     }
 
     /// The Video Cue player with the "Clip Studio" playlist and an input; else a new one with its own input, so the
@@ -380,12 +393,12 @@ import AppKit
                     self.exportStatus[j.marker.id] = L("완료")
                     self.message = Lf("저장됨: %@", out.lastPathComponent)
                     self.lastExport = out
-                    self.airDone(j.air, out)
+                    self.airDone(j, out)
                 case .failure(let e):
                     self.exportStatus[j.marker.id] = L("실패")
                     self.message = Lf("내보내기 실패: %@", e.localizedDescription)
                     AppLog.error("Clip Studio export: \(e.localizedDescription)")
-                    self.airDone(j.air, nil)
+                    self.airDone(j, nil)
                 }
                 self.startJobs()
             }
@@ -469,7 +482,7 @@ import AppKit
         }
     }
 
-    /// Test hook (ClipStudioTest): Value=state|live|play|seek:<s>|mark:<1-9>|playall|air|export|export916|fcpxml|xmeml — the answer is the state.
+    /// Test hook (ClipStudioTest): Value=state|live|play|seek:<s>|mark:<1-9>|playall|air[:<item>]|item[:play,restart,next,previous,<s>]|export|export916|fcpxml|xmeml — the answer is the state.
     func test(_ value: String) -> String? {
         let v = value.lowercased()
         if v == "live" { toLive() }
@@ -477,7 +490,23 @@ import AppKit
         else if v.hasPrefix("seek:"), let t = Double(v.dropFirst(5)) { seek(t) }
         else if v.hasPrefix("mark:"), let c = Int(v.dropFirst(5)), (1...9).contains(c) { addMarker(category: c - 1, inPoint: nil) }
         else if v == "playall" { playSequence(markers, pre: 1, post: 1) }
-        else if v == "air" { sendToProgram(markers, name: "Test", pre: 1, post: 1) }
+        else if v == "air" || v.hasPrefix("air:") {     // an item with that name: added to it
+            let name = v == "air" ? "Test" : String(value.dropFirst(4))
+            sendToItem(markers, name: name, group: v == "air" ? nil : airItems().first { $0.name == name }?.id, startOnAir: true, pre: 1, post: 1)
+        }
+        else if v.hasPrefix("item") {                   // the bar under the monitors, of the item input's player
+            guard let e = engine, let p = Self.airPlayer(e) else { return "No player" }
+            switch v.dropFirst(5) {
+            case "play": p.transportPlay()
+            case "restart": p.transportRestart()
+            case "next": p.transportNext()
+            case "previous": p.transportPrevious()
+            case let s: if let t = Double(s) { p.transportSeek(t) }
+            }
+            guard let t = p.transport else { return "no item" }
+            return String(format: "%@ %d/%d elapsed=%.2f remaining=%.2f running=%@ paused=%@ live=%@", t.item.name, t.item.index + 1, t.item.cues.count,
+                          t.elapsed ?? -1, t.remaining ?? -1, "\(t.running)", "\(t.paused)", p.liveCue?.displayName ?? "-")
+        }
         else if v == "export" || v == "export916" { export(markers, pre: 2, post: 2, vertical: v == "export916", cropX: 0.5) }
         else if v == "fcpxml" || v == "xmeml" { exportEditMarkers(premiere: v == "xmeml", reveal: false) }
         let st = markers.map { exportStatus[$0.id] ?? "-" }.joined(separator: "|")

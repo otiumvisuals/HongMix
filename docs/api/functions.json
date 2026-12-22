@@ -7427,6 +7427,41 @@
   "safe": true
  },
  {
+  "name": "VideoCueReady",
+  "section": "Lists & Media",
+  "params": "[Player=n or Input=Video Cue], Value=group name or number",
+  "en": "Puts a group next without starting it. While the input is off air it shows its first frame.",
+  "ko": "그룹을 시작하지 않고 다음으로 둡니다. 입력이 방송 중이 아니면 첫 화면을 보여줍니다.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Player",
+    "type": "number",
+    "optional": true,
+    "alt": [
+     "Input"
+    ],
+    "step": 1,
+    "format": "n"
+   },
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "group name or number"
+   }
+  ],
+  "category": "Inputs",
+  "state": [
+   "videoCue",
+   "videoCuePlayers"
+  ],
+  "since": "3.0.2",
+  "safe": true
+ },
+ {
   "name": "VideoCueSwitch",
   "section": "Lists & Media",
   "params": "[Player=n or Input=Video Cue], Value=start,on|off or leave,nothing|pause|stop",
@@ -12515,7 +12550,7 @@
  {
   "name": "ClipStudioTest",
   "section": "Test hooks",
-  "params": "Value=state|live|play|seek:<s>|mark:<1-9>|playall|air|export|export916|fcpxml|xmeml",
+  "params": "Value=state|live|play|seek:<s>|mark:<1-9>|playall|air[:<item>]|item[:play,restart,next,previous,<s>]|export|export916|fcpxml|xmeml",
   "en": "Drives Clip Studio and answers with its state (test hook).",
   "ko": "Clip Studio를 조작하고 상태를 답합니다 (시험용).",
   "aliases": [],
@@ -12526,7 +12561,7 @@
     "name": "Value",
     "type": "text",
     "optional": false,
-    "format": "state|live|play|seek:<s>|mark:<1-9>|playall|air|export|export916|fcpxml|xmeml"
+    "format": "state|live|play|seek:<s>|mark:<1-9>|playall|air[:<item>]|item[:play,restart,next,previous,<s>]|export|export916|fcpxml|xmeml"
    }
   ],
   "category": "System",

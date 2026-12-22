@@ -1342,6 +1342,12 @@ private struct CueGroupHeader: View {
             }
             Text(Lf("%@개", "\(count)")).font(.caption).foregroundColor(.secondary)
             Spacer()
+            Toggle(isOn: Binding(get: { cue.list.cues.first { $0.group == group.id }?.goOnAir ?? false },
+                                 set: { cue.setGroupStart(group.id, onAir: $0) })) {
+                Text(L("Program에서 시작")).font(.system(size: 11))
+            }
+            .toggleStyle(.checkbox).disabled(count == 0)
+            .help(L("켜면 입력을 Program에 올릴 때 시작합니다. 끄면 GO를 기다립니다."))
             Toggle(isOn: Binding(get: { group.playThrough }, set: { v in cue.updateGroup(group.id) { $0.playThrough = v } })) {
                 Text(L("이어서 재생")).font(.system(size: 11))
             }

@@ -50,7 +50,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | [Input](#input) | 39 | 53 | 24 |
 | [Input Layers & Position](#input-layers--position) | 22 | 31 | 11 |
 | [Titles, Data, Clocks & Captions](#titles-data-clocks--captions) | 84 | 86 | 54 |
-| [Lists, Media & Video Cue](#lists-media--video-cue) | 53 | 54 | 24 |
+| [Lists, Media & Video Cue](#lists-media--video-cue) | 54 | 55 | 25 |
 | [Browser](#browser) | 9 | 9 | 1 |
 | [NDI / SRT / OMT](#ndi--srt--omt) | 4 | 4 | 2 |
 | [MultiView, Monitors & MultiLayout](#multiview-monitors--multilayout) | 15 | 17 | 12 |
@@ -62,7 +62,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | [Windows & UI](#windows--ui) | 22 | 23 | 23 |
 | [Remote Guests, Remote Studio & Devices (PTZ, HyperDeck, Videohub, MIDI)](#remote-guests-remote-studio--devices-ptz-hyperdeck-videohub-midi) | 87 | 96 | 74 |
 | [Test hooks](#appendix-test-hooks) | 55 | 55 | 55 |
-| **Total** | **587** | **781** | **376** |
+| **Total** | **588** | **782** | **377** |
 
 ## Transition
 
@@ -431,6 +431,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `VideoCueListLoad` <sup>HM</sup> | [Player=n or Input=Video Cue], Value=file | Opens a saved cue list as a new list. |
 | `VideoCueGroupAdd` <sup>HM</sup> | [Player=n or Input=Video Cue], Value=name,first-last[,0] | Groups cues by number range (0 = no play-through). |
 | `VideoCueGroupGo` <sup>HM</sup> | [Player=n or Input=Video Cue], Value=group name or number | Starts a group from its first cue. |
+| `VideoCueReady` <sup>HM</sup> | [Player=n or Input=Video Cue], Value=group name or number | Puts a group next without starting it. While the input is off air it shows its first frame. |
 | `VideoCueSwitch` <sup>HM</sup> | [Player=n or Input=Video Cue], Value=start,on\|off or leave,nothing\|pause\|stop | For every cue of the shown list: start the next cue when the player goes to Program, and what to do when it leaves. |
 
 ## Browser
@@ -787,7 +788,7 @@ For development and screenshots; don't use them on air. Functions marked “this
 | `OutputWindowSystemFullScreen` <sup>HM</sup> |  | ⌃⌘F on the output window. | any device |
 | `OutputWindowExit` <sup>HM</sup> |  | Esc on the output window. | any device |
 | `ColorMatchTest` <sup>HM</sup> | Input=reference, Value=targets[;chart\|scene\|face[;parade\|vector\|wave]] | Opens Color Match with that reference and targets (test hook). | this Mac only |
-| `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|mark:<1-9>\|playall\|air\|export\|export916\|fcpxml\|xmeml | Drives Clip Studio and answers with its state (test hook). | this Mac only |
+| `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|mark:<1-9>\|playall\|air[:<item>]\|item[:play,restart,next,previous,<s>]\|export\|export916\|fcpxml\|xmeml | Drives Clip Studio and answers with its state (test hook). | this Mac only |
 | `StingerSettingsTab` <sup>HM</sup> | Value=1–4 | Opens Stinger settings on that tab (test hook). | this Mac only |
 | `DismissModal` <sup>HM</sup> | Value=1\|2 | Answers an app-modal alert (button 1 or 2). | this Mac only |
 | `TestCloseButton` <sup>HM</sup> |  | Clicks the switcher window's red close button. | this Mac only |
