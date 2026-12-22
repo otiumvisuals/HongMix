@@ -4479,5 +4479,6 @@
   "운영자가 GO": "Operator presses GO",
   "기존 항목에 추가": "Add to an item",
   "클립 %@개 실패": "%@ clips failed",
-  "Video Cue %@에 준비됨: %@": "Ready in Video Cue %@: %@"
+  "%@에 준비됨: %@": "Ready in %@: %@",
+  "Video Cue %@ — 우클릭: 이름 바꾸기 (스위처 입력 이름도 함께 바뀝니다)": "Video Cue %@ — right-click: rename (also renames its switcher input)"
 }
