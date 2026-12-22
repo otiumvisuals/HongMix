@@ -8847,9 +8847,9 @@ export default [
 		"args": [
 			{
 				"name": "Value",
-				"type": "text",
+				"type": "file",
 				"optional": false,
-				"format": "state|live|play|seek:<s>|mark:<1-9>|playall|air[:<item>]|item[:play,restart,next,previous,<s>]|export|export916|fcpxml|xmeml"
+				"format": "state|live|play|seek:<s>|mark:<1-9>|playall|open:<file>|away:<item>|air[:<item>]|item[:play,restart,next,previous,<s>]|export|export916|fcpxml|xmeml"
 			}
 		]
 	},

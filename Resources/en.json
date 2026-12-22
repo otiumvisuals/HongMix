@@ -4480,5 +4480,12 @@
   "기존 항목에 추가": "Add to an item",
   "클립 %@개 실패": "%@ clips failed",
   "%@에 준비됨: %@": "Ready in %@: %@",
+  "다른 맥에서 항목 받기": "Receive items from another Mac",
+  "보낼 곳": "Send to",
+  "녹화하는 맥": "The Mac that records",
+  "그 맥에 같은 이름의 항목이 있으면 거기에 추가됩니다. 그 맥의 Clip Studio 파일 메뉴에서 '다른 맥에서 항목 받기'가 켜져 있어야 합니다.": "An item with the same name there gets these clips added. 'Receive items from another Mac' must be on there (Clip Studio, file menu).",
+  "다른 맥이 아직 받지 않았습니다. 그 맥의 Clip Studio에서 '다른 맥에서 항목 받기'를 켜세요.": "The other Mac hasn't taken it yet. Turn on 'Receive items from another Mac' in its Clip Studio (file menu).",
+  "다른 맥이 받을 수 없습니다: %@": "The other Mac could not take it: %@",
+  "다른 맥에 준비됨: %@": "Ready on the other Mac: %@",
   "Video Cue %@ — 우클릭: 이름 바꾸기 (스위처 입력 이름도 함께 바뀝니다)": "Video Cue %@ — right-click: rename (also renames its switcher input)"
 }

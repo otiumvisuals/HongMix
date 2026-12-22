@@ -788,7 +788,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `OutputWindowSystemFullScreen` <sup>HM</sup> |  | 출력 창에 ⌃⌘F를 실행합니다. | 모든 기기 |
 | `OutputWindowExit` <sup>HM</sup> |  | 출력 창에 Esc를 실행합니다. | 모든 기기 |
 | `ColorMatchTest` <sup>HM</sup> | Input=reference, Value=targets[;chart\|scene\|face[;parade\|vector\|wave]] | 그 기준·대상으로 카메라 색 맞춤 창을 엽니다 (시험용). | 이 맥만 |
-| `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|mark:<1-9>\|playall\|air[:<item>]\|item[:play,restart,next,previous,<s>]\|export\|export916\|fcpxml\|xmeml | Clip Studio를 조작하고 상태를 답합니다 (시험용). | 이 맥만 |
+| `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|mark:<1-9>\|playall\|open:<file>\|away:<item>\|air[:<item>]\|item[:play,restart,next,previous,<s>]\|export\|export916\|fcpxml\|xmeml | Clip Studio를 조작하고 상태를 답합니다 (시험용). | 이 맥만 |
 | `StingerSettingsTab` <sup>HM</sup> | Value=1–4 | Stinger 설정을 그 탭으로 엽니다 (시험용). | 이 맥만 |
 | `DismissModal` <sup>HM</sup> | Value=1\|2 | 앱 모달 경고창에 답합니다 (버튼 1 또는 2). | 이 맥만 |
 | `TestCloseButton` <sup>HM</sup> |  | 스위처 창의 빨간 닫기 버튼을 누릅니다. | 이 맥만 |

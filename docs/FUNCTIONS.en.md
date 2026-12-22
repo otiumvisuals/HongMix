@@ -788,7 +788,7 @@ For development and screenshots; don't use them on air. Functions marked “this
 | `OutputWindowSystemFullScreen` <sup>HM</sup> |  | ⌃⌘F on the output window. | any device |
 | `OutputWindowExit` <sup>HM</sup> |  | Esc on the output window. | any device |
 | `ColorMatchTest` <sup>HM</sup> | Input=reference, Value=targets[;chart\|scene\|face[;parade\|vector\|wave]] | Opens Color Match with that reference and targets (test hook). | this Mac only |
-| `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|mark:<1-9>\|playall\|air[:<item>]\|item[:play,restart,next,previous,<s>]\|export\|export916\|fcpxml\|xmeml | Drives Clip Studio and answers with its state (test hook). | this Mac only |
+| `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|mark:<1-9>\|playall\|open:<file>\|away:<item>\|air[:<item>]\|item[:play,restart,next,previous,<s>]\|export\|export916\|fcpxml\|xmeml | Drives Clip Studio and answers with its state (test hook). | this Mac only |
 | `StingerSettingsTab` <sup>HM</sup> | Value=1–4 | Opens Stinger settings on that tab (test hook). | this Mac only |
 | `DismissModal` <sup>HM</sup> | Value=1\|2 | Answers an app-modal alert (button 1 or 2). | this Mac only |
 | `TestCloseButton` <sup>HM</sup> |  | Clicks the switcher window's red close button. | this Mac only |

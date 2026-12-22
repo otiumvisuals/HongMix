@@ -14,6 +14,8 @@ struct ClipMarker: Codable, Identifiable, Equatable {
     var note = ""
     var open: Bool? = nil           // an In / Out category's marker that has begun; its end is still to come
 
+    var rev: Int? = nil             // counts this marker's changes: of two Macs' versions the most changed one wins
+
     var isOpen: Bool { open == true && end == nil }
     var isRange: Bool { (end ?? time) > time }
 }
@@ -33,24 +35,84 @@ extension Array where Element == ClipMarker {
     }
 }
 
-/// The sidecar file: { "markers": [...] } (an object, so fields can be added later).
-struct ClipMarkerFile: Codable {
+/// The sidecar file: { "markers": [...], "deleted": [...] }. Two Macs can mark the same recording (one records, one
+/// clips over a shared folder): nobody overwrites the file, both merge into it. Merging in any order, or again, gives
+/// the same result, so a write lost to the other Mac's simply comes back with the next merge.
+struct ClipMarkerFile: Codable, Equatable {
     var markers: [ClipMarker] = []
+    var deleted: [UUID]? = nil
 
     static func url(for recording: URL) -> URL { URL(fileURLWithPath: recording.path + ".markers.json") }
 
-    static func load(_ recording: URL) -> [ClipMarker] {
-        guard let d = try? Data(contentsOf: url(for: recording)),
-              let f = try? JSONDecoder().decode(ClipMarkerFile.self, from: d) else { return [] }
-        return f.markers.sorted { $0.time < $1.time }
+    /// nil = no file, or not readable.
+    static func read(_ recording: URL) -> ClipMarkerFile? {
+        guard let d = try? Data(contentsOf: url(for: recording)) else { return nil }
+        return try? JSONDecoder().decode(ClipMarkerFile.self, from: d)
     }
 
-    /// false = could not write (read-only volume, folder gone).
-    @discardableResult static func save(_ markers: [ClipMarker], for recording: URL) -> Bool {
+    /// The markers as they are now in the window: counts what changed, remembers what is gone. false = nothing changed.
+    @discardableResult mutating func update(to new: [ClipMarker]) -> Bool {
+        let before = self
+        let old = Dictionary(markers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let now = Set(new.map(\.id))
+        deleted = Self.ids((deleted ?? []).filter { !now.contains($0) } + markers.map(\.id).filter { !now.contains($0) })
+        markers = Self.sorted(new.map { m in
+            guard let o = old[m.id] else { return m }
+            var c = m; c.rev = o.rev
+            if c != o { c.rev = (o.rev ?? 0) + 1 }
+            return c
+        })
+        return self != before
+    }
+
+    func merged(with other: ClipMarkerFile) -> ClipMarkerFile {
+        let gone = Self.ids((deleted ?? []) + (other.deleted ?? []))
+        var all: [UUID: ClipMarker] = [:]
+        for m in markers + other.markers where !(gone ?? []).contains(m.id) {
+            guard let o = all[m.id] else { all[m.id] = m; continue }
+            let (a, b) = (m.rev ?? 0, o.rev ?? 0)
+            if a > b || (a == b && "\(m)" > "\(o)") { all[m.id] = m }     // a tie: the same choice on both Macs
+        }
+        return ClipMarkerFile(markers: Self.sorted(Array(all.values)), deleted: gone)
+    }
+
+    /// Merges into the file. `file` = what it holds now (nil = could not write: read-only volume, folder gone).
+    static func store(_ mine: ClipMarkerFile, for recording: URL) -> (merged: ClipMarkerFile, saved: Bool) {
+        let disk = read(recording)
+        let m = (disk ?? ClipMarkerFile()).merged(with: mine)
+        if m == disk || (disk == nil && m == ClipMarkerFile()) { return (m, true) }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let d = try? enc.encode(ClipMarkerFile(markers: markers.sorted { $0.time < $1.time })) else { return false }
-        return (try? d.write(to: url(for: recording), options: .atomic)) != nil
+        guard let d = try? enc.encode(m) else { return (m, false) }
+        return (m, (try? d.write(to: url(for: recording), options: .atomic)) != nil)
+    }
+
+    private static func sorted(_ m: [ClipMarker]) -> [ClipMarker] {
+        m.sorted { ($0.time, $0.id.uuidString) < ($1.time, $1.id.uuidString) }
+    }
+    private static func ids(_ i: [UUID]) -> [UUID]? {
+        i.isEmpty ? nil : Set(i).sorted { $0.uuidString < $1.uuidString }
+    }
+}
+
+/// An item for the Video Cue of the Mac that records, left in the "Clips" folder next to the recording: that Mac takes
+/// it in (when it is allowed to) and removes the file. File names only: a clip is always one in that same folder.
+struct ClipItemFile: Codable, Equatable {
+    struct Clip: Codable, Equatable { var file: String; var name: String; var note: String }
+    var item: String
+    var startOnAir: Bool
+    var clips: [Clip]
+
+    static let ext = "hongmixitem", failedExt = "failed"
+
+    /// nil = not an item file, or it names something outside the folder.
+    static func read(_ d: Data) -> ClipItemFile? {
+        guard d.count < 1_000_000, var f = try? JSONDecoder().decode(ClipItemFile.self, from: d),
+              !f.item.isEmpty, (1...500).contains(f.clips.count),
+              f.clips.allSatisfy({ c in !c.file.hasPrefix(".") && !c.file.contains("/")
+                  && ["mov", "mp4"].contains((c.file as NSString).pathExtension.lowercased()) }) else { return nil }
+        f.item = String(f.item.prefix(200))
+        return f
     }
 }
 
