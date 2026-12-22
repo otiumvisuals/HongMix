@@ -124,7 +124,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `DelayDump` <sup>HM</sup> |  | 지연 중인 출력의 지연분을 버리고 바로 실시간으로 내보냅니다. |
 | `Snapshot` | [Value=file] | Output을 PNG로 저장합니다 (기본 위치 ~/Pictures/HongMix). 다른 기기에서는 ~/Pictures/HongMix 안의 파일 이름만 씁니다. |
 | `SnapshotInput` | Input, [Value=file] | 입력 화면을 PNG로 저장합니다 (Snapshot과 같은 규칙). |
-| `ClipMarker` <sup>HM</sup> | Value | 실행 중인 녹화(첫 녹화 출력)의 지금 위치에 Clip Studio 마커를 넣습니다: Value = 분류 1–9 또는 분류 이름, 쉼표 뒤에 메모를 붙일 수 있습니다 ("2,7번 골"). 비우면 분류 1. 파일 옆 <파일>.markers.json에 저장됩니다. |
+| `ClipMarker` <sup>HM</sup> | Value | 실행 중인 녹화(첫 녹화 출력)의 지금 위치에 Clip Studio 마커를 넣습니다: Value = 분류 1–9 또는 분류 이름, 쉼표 뒤에 메모를 붙일 수 있습니다 ("2,7번 골"). 비우면 분류 1. 시작/끝 방식으로 설정한 분류는 첫 호출이 시작, 다음 호출이 끝입니다. 파일 옆 <파일>.markers.json에 저장됩니다. |
 
 ## 송출 (Streaming)
 
@@ -787,7 +787,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `OutputWindowSystemFullScreen` <sup>HM</sup> |  | 출력 창에 ⌃⌘F를 실행합니다. | 모든 기기 |
 | `OutputWindowExit` <sup>HM</sup> |  | 출력 창에 Esc를 실행합니다. | 모든 기기 |
 | `ColorMatchTest` <sup>HM</sup> | Input=reference, Value=targets[;chart\|scene\|face[;parade\|vector\|wave]] | 그 기준·대상으로 카메라 색 맞춤 창을 엽니다 (시험용). | 이 맥만 |
-| `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|export\|export916\|fcpxml\|xmeml | Clip Studio를 조작하고 상태를 답합니다 (시험용). | 이 맥만 |
+| `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|mark:<1-9>\|playall\|air\|export\|export916\|fcpxml\|xmeml | Clip Studio를 조작하고 상태를 답합니다 (시험용). | 이 맥만 |
 | `StingerSettingsTab` <sup>HM</sup> | Value=1–4 | Stinger 설정을 그 탭으로 엽니다 (시험용). | 이 맥만 |
 | `DismissModal` <sup>HM</sup> | Value=1\|2 | 앱 모달 경고창에 답합니다 (버튼 1 또는 2). | 이 맥만 |
 | `TestCloseButton` <sup>HM</sup> |  | 스위처 창의 빨간 닫기 버튼을 누릅니다. | 이 맥만 |

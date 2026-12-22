@@ -12,8 +12,25 @@ struct ClipMarker: Codable, Identifiable, Equatable {
     var end: Double? = nil          // a clip (In / Out); nil = a single moment
     var category: Int               // 0…8 (keys 1–9)
     var note = ""
+    var open: Bool? = nil           // an In / Out category's marker that has begun; its end is still to come
 
+    var isOpen: Bool { open == true && end == nil }
     var isRange: Bool { (end ?? time) > time }
+}
+
+extension Array where Element == ClipMarker {
+    /// An In / Out category's key: the first press begins a marker, the next one ends it. A press before the begin
+    /// (scrubbed back) swaps them; one on the same frame changes nothing.
+    mutating func toggleRange(category: Int, at t: Double, note: String = "") {
+        guard let i = lastIndex(where: { $0.isOpen && $0.category == category }) else {
+            append(ClipMarker(time: t, category: category, note: note, open: true))
+            return
+        }
+        let a = self[i].time
+        guard abs(t - a) >= 0.04 else { return }
+        self[i].time = Swift.min(a, t); self[i].end = Swift.max(a, t); self[i].open = nil
+        if !note.isEmpty { self[i].note = self[i].note.isEmpty ? note : self[i].note + " · " + note }
+    }
 }
 
 /// The sidecar file: { "markers": [...] } (an object, so fields can be added later).
@@ -45,6 +62,12 @@ enum ClipMath {
         let b = m.isRange ? (m.end ?? m.time) : m.time + post
         let lo = max(0, a), hi = min(duration, b)
         return hi - lo >= 0.04 ? lo...hi : nil
+    }
+
+    /// The parts "play all" goes through, in time order; markers without their end yet or outside the file are left out.
+    static func sequence(_ ms: [ClipMarker], pre: Double, post: Double, duration: Double) -> [(id: UUID, range: ClosedRange<Double>)] {
+        ms.filter { !$0.isOpen }.sorted { $0.time < $1.time }
+            .compactMap { m in range(m, pre: pre, post: post, duration: duration).map { (m.id, $0) } }
     }
 
     /// A growing recording: its last fragment is still being written, so an export waits until the clip's end
@@ -81,6 +104,15 @@ enum ClipMath {
 enum ClipCategories {
     static let key = "clipStudioCategories"     // nine lines
     static let count = 9
+    /// Categories whose key marks a begin and an end ("2,3" = the third and fourth); the others mark a moment.
+    static let rangeKey = "clipStudioRangeCategories"
+
+    static func ranges(saved raw: String) -> Set<Int> {
+        Set(raw.split(separator: ",").compactMap { Int($0) }.filter { (0..<count).contains($0) })
+    }
+    static func togglingRange(_ i: Int, saved raw: String) -> String {
+        ranges(saved: raw).symmetricDifference([i]).sorted().map(String.init).joined(separator: ",")
+    }
 
     static func names(saved raw: String, defaults: [String]) -> [String] {
         let lines = raw.components(separatedBy: "\n")

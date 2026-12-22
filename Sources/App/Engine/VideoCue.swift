@@ -353,6 +353,19 @@ final class VideoCueEngine: ObservableObject {
         if k == shown { list = lists[k] }
     }
 
+    /// Main thread: files as one play-through group in the playlist `list` (Clip Studio). It is next when nothing plays.
+    func addGroupClips(_ paths: [String], named name: String, toList list: String) {
+        guard !paths.isEmpty else { return }
+        storeShown()
+        let (all, k, first) = VideoCueList.addingGroup(paths, named: name, toListNamed: list, in: lists)
+        while listSelection.count < all.count { listSelection.append(0) }
+        lists = all
+        if k == shown {
+            self.list = lists[k]
+            if live == nil { select(first) }
+        } else { listSelection[k] = first }
+    }
+
     /// Main thread: add a list read by `readList` as a new playlist (shown).
     func addLoadedList(_ l: VideoCueList, from url: URL) {
         storeShown()

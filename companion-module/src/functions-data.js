@@ -4821,7 +4821,7 @@ export default [
 	{
 		"name": "ClipMarker",
 		"category": "Recording",
-		"en": "Puts a Clip Studio marker now on the running recording (the first record output): Value = category 1–9 or its name, optionally followed by a comma and a note (\"2,goal by 7\"). Empty = category 1. Saved next to the file as <file>.markers.json.",
+		"en": "Puts a Clip Studio marker now on the running recording (the first record output): Value = category 1–9 or its name, optionally followed by a comma and a note (\"2,goal by 7\"). Empty = category 1. In a category set to begin / end, the first call begins the marker and the next one ends it. Saved next to the file as <file>.markers.json.",
 		"scope": "all",
 		"safe": true,
 		"args": [

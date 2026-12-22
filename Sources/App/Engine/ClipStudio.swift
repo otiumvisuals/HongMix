@@ -4,8 +4,8 @@ import AppKit
 
 /// Tools › Clip Studio: scrub the real recording file while it is still being written (or any earlier recording),
 /// put markers on it, export clips (as recorded, or 9:16) and the markers for an editor.
-/// Reading only: nothing here touches Program, the outputs or the recording itself. The picture is shown in the
-/// window only; the sound is heard on the Headphones device only (never the system output, which may be the PA).
+/// Reading only: nothing here touches Program, the outputs or the recording itself (clips for Program go to a Video Cue
+/// input, which the director switches). The picture is shown in the window only; the sound is heard on the Headphones device only (never the system output, which may be the PA).
 /// HongMix records fragmented MOV / MP4 (a fragment about every second), which AVFoundation reads while it grows
 /// (AVFragmentedAsset + minder). TS recordings can't be read while recording.
 @MainActor final class ClipStudio: ObservableObject {
@@ -44,7 +44,18 @@ import AppKit
         var source: URL
         var vertical: Bool
         var cropX: Double
+        var air: UUID? = nil        // part of a set for Program
     }
+
+    /// A set of clips on its way to Program: exported one by one (in order), then handed to Video Cue as one group.
+    private struct AirSet { var name: String; var left: Int; var paths: [String] = [] }
+    @Published private var airSets: [UUID: AirSet] = [:]
+    var sending: Bool { !airSets.isEmpty }
+
+    /// "Play all": the parts and the one playing (empty = normal playback).
+    @Published private(set) var sequence: [(id: UUID, range: ClosedRange<Double>)] = []
+    @Published private(set) var sequenceIndex = 0
+    var playingMarker: UUID? { sequence.indices.contains(sequenceIndex) ? sequence[sequenceIndex].id : nil }
 
     private init() {
         player.isMuted = true
@@ -52,9 +63,16 @@ import AppKit
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if t.isNumeric { self.time = t.seconds }
+                if t.isNumeric, self.seeking == 0 { self.time = t.seconds }   // mid-seek it still reports the old place
                 let p = self.player.rate != 0
                 if self.playing != p { self.playing = p }
+            }
+        }
+        NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] n in
+            let item = n.object as? AVPlayerItem
+            MainActor.assumeIsolated {
+                guard let self, item === self.player.currentItem, !self.sequence.isEmpty else { return }
+                if self.sequenceIndex + 1 < self.sequence.count { self.playPart(self.sequenceIndex + 1) } else { self.stopSequence() }
             }
         }
     }
@@ -74,6 +92,7 @@ import AppKit
 
     /// The window closed: stop playing and polling (exports already queued go on).
     func detach() {
+        stopSequence()
         follow = false   // else the next duration change would start playing again behind the closed window
         player.pause()
         if jobs.isEmpty && !exporting { minder = nil }   // a waiting export still needs the file's new length
@@ -100,7 +119,7 @@ import AppKit
             message = L("TS 녹화는 Clip Studio에서 열 수 없습니다. 녹화 형식을 MOV 또는 MP4로 바꾸세요.")
             return
         }
-        player.pause()
+        stopSequence()
         player.replaceCurrentItem(with: nil)
         if let o = durationObserver { NotificationCenter.default.removeObserver(o) }
         minder = nil
@@ -154,11 +173,53 @@ import AppKit
 
     var behindLive: Double { growing ? max(0, duration - time) : 0 }
 
+    /// Seeks under way: until they land `time` is where they go, so a marker right after a jump gets the new place.
+    private var seeking = 0
+    private func move(to t: Double, then: ((Bool) -> Void)? = nil) {
+        seeking += 1
+        player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in
+            DispatchQueue.main.async { self?.seeking -= 1; then?(done) }
+        }
+    }
+
     func seek(_ t: Double) {
         let c = min(max(0, t), max(0, duration - 0.04))
+        endSequence()
         time = c; follow = false
-        player.seek(to: CMTime(seconds: c, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        move(to: c)
     }
+
+    // MARK: play all
+
+    /// Plays the markers one after another in this window; any seek ends it.
+    func playSequence(_ ms: [ClipMarker], pre: Double, post: Double) {
+        let s = ClipMath.sequence(ms, pre: pre, post: post, duration: duration)
+        guard !s.isEmpty else { return }
+        follow = false
+        sequence = s
+        playPart(0)
+    }
+
+    private func playPart(_ i: Int) {
+        sequenceIndex = i
+        let r = sequence[i].range, id = sequence[i].id
+        time = r.lowerBound
+        player.pause()
+        player.currentItem?.forwardPlaybackEndTime = .invalid
+        move(to: r.lowerBound) { [weak self] done in
+            guard done, let self, self.playingMarker == id else { return }   // stopped or moved on meanwhile
+            self.player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: r.upperBound, preferredTimescale: 600)
+            self.player.play()
+        }
+    }
+
+    private func endSequence() {
+        guard !sequence.isEmpty else { return }
+        sequence = []
+        player.currentItem?.forwardPlaybackEndTime = .invalid
+    }
+
+    func stopSequence() { endSequence(); player.pause() }
 
     func step(_ s: Double) { seek(time + s) }
     func playPause() {
@@ -193,10 +254,16 @@ import AppKit
                              defaults: [L("하이라이트"), L("득점"), L("인터뷰"), L("연설"), L("재미"), L("실수"), L("스폰서"), L("리플레이"), L("기타")])
     }
 
+    private static func isRangeCategory(_ i: Int) -> Bool {
+        ClipCategories.ranges(saved: UserDefaults.standard.string(forKey: ClipCategories.rangeKey) ?? "").contains(i)
+    }
+
     func addMarker(category: Int, inPoint: Double?) {
         guard url != nil else { return }
         if let a = inPoint, abs(time - a) >= 0.04 {
             markers.append(ClipMarker(time: min(a, time), end: max(a, time), category: category))
+        } else if Self.isRangeCategory(category) {
+            markers.toggleRange(category: category, at: time)
         } else {
             markers.append(ClipMarker(time: time, category: category))
         }
@@ -217,10 +284,12 @@ import AppKit
         guard let rec = Self.runningRecordings(engine).first else { return "No recording running" }
         let m = ClipMarker(time: max(0, Date().timeIntervalSince(rec.output.fileStartedAt)), category: cat,
                            note: v.count > 1 ? String(v[1].trimmingCharacters(in: .whitespaces).prefix(200)) : "")   // a remote caller: capped
+        var all = rec.url == url ? markers : ClipMarkerFile.load(rec.url)
+        if Self.isRangeCategory(cat) { all.toggleRange(category: cat, at: m.time, note: m.note) } else { all.append(m) }
         if rec.url == url {
-            markers.append(m); markers.sort { $0.time < $1.time }
+            markers = all.sorted { $0.time < $1.time }
         } else {
-            guard ClipMarkerFile.save(ClipMarkerFile.load(rec.url) + [m], for: rec.url) else { return "Could not write the marker file" }
+            guard ClipMarkerFile.save(all, for: rec.url) else { return "Could not write the marker file" }
         }
         AppLog.info("Clip Studio marker \(names[cat]) at \(ClipMath.clock(m.time)) in \(rec.url.lastPathComponent)")
         return nil
@@ -228,15 +297,57 @@ import AppKit
 
     // MARK: export
 
-    func export(_ ms: [ClipMarker], pre: Double, post: Double, vertical: Bool, cropX: Double) {
+    func export(_ ms: [ClipMarker], pre: Double, post: Double, vertical: Bool, cropX: Double, air: UUID? = nil) {
         guard let src = url else { return }
-        for m in ms {
+        for m in ms where !m.isOpen {
             // a moment's range is clamped later, against the file as it is then (the end may not be written yet)
             let r = m.isRange ? m.time...(m.end ?? m.time) : max(0, m.time - pre)...(m.time + post)
-            jobs.append(Job(marker: m, range: r, source: src, vertical: vertical, cropX: cropX))
+            jobs.append(Job(marker: m, range: r, source: src, vertical: vertical, cropX: cropX, air: air))
             exportStatus[m.id] = L("대기 중")
         }
         startJobs()
+    }
+
+    /// The playlist (and the input made for it) that clips for Program go to.
+    static let airList = "Clip Studio"
+
+    /// Clips for the director: exported as recorded, then one play-through group in the Video Cue input "Clip Studio".
+    /// Nothing goes on air by itself: they play when that input is put on Program.
+    func sendToProgram(_ ms: [ClipMarker], name: String, pre: Double, post: Double) {
+        let ms = ms.filter { !$0.isOpen }
+        guard url != nil, engine != nil, !ms.isEmpty else { return }
+        let id = UUID()
+        airSets[id] = AirSet(name: name, left: ms.count)
+        export(ms, pre: pre, post: post, vertical: false, cropX: 0.5, air: id)
+    }
+
+    /// One clip of a set is done (nil = failed); after the last one the set goes to Video Cue.
+    private func airDone(_ id: UUID?, _ out: URL?) {
+        guard let id, var set = airSets[id] else { return }
+        set.left -= 1
+        if let out { set.paths.append(out.path) }
+        airSets[id] = set.left > 0 ? set : nil
+        guard set.left <= 0, !set.paths.isEmpty, let engine else { return }
+        guard let p = Self.airPlayer(engine) else { message = L("Video Cue 플레이어가 모두 사용 중입니다."); return }
+        p.addGroupClips(set.paths, named: set.name, toList: Self.airList)
+        message = Lf("Video Cue %@에 준비됨: %@", "\(p.number)", set.name)
+    }
+
+    /// The Video Cue player with the "Clip Studio" playlist and an input; else a new one with its own input, so the
+    /// director's own cue lists stay as they are. nil = every player is taken.
+    private static func airPlayer(_ e: SwitcherEngine) -> VideoCueEngine? {
+        let inputs = e.inputs.compactMap { $0 as? VideoCueInput }
+        if let i = inputs.first(where: { $0.player.allLists.contains { $0.name == airList } }) { return i.player }
+        let unused = inputs.isEmpty && VideoCueEngine.players.count == 1 && VideoCueEngine.shared.allLists.allSatisfy(\.cues.isEmpty)
+        let n = unused ? 1 : max(VideoCueEngine.players.count, inputs.map(\.player.number).max() ?? 1) + 1
+        guard n <= VideoCueEngine.maxPlayers else { return nil }
+        var list = VideoCueList(); list.name = airList
+        let p = VideoCueEngine.player(n)
+        p.load(list)
+        var c = InputConfig(kind: .videoCue, name: airList)
+        c.cuePlayer = n
+        e.addInput(c)
+        return p
     }
 
     /// One export at a time, at utility priority; a clip whose end is not written yet waits for the recording.
@@ -269,10 +380,12 @@ import AppKit
                     self.exportStatus[j.marker.id] = L("완료")
                     self.message = Lf("저장됨: %@", out.lastPathComponent)
                     self.lastExport = out
+                    self.airDone(j.air, out)
                 case .failure(let e):
                     self.exportStatus[j.marker.id] = L("실패")
                     self.message = Lf("내보내기 실패: %@", e.localizedDescription)
                     AppLog.error("Clip Studio export: \(e.localizedDescription)")
+                    self.airDone(j.air, nil)
                 }
                 self.startJobs()
             }
@@ -356,15 +469,19 @@ import AppKit
         }
     }
 
-    /// Test hook (ClipStudioTest): Value=state|live|play|seek:<s>|export|export916|fcpxml|xmeml — the answer is the state.
+    /// Test hook (ClipStudioTest): Value=state|live|play|seek:<s>|mark:<1-9>|playall|air|export|export916|fcpxml|xmeml — the answer is the state.
     func test(_ value: String) -> String? {
         let v = value.lowercased()
         if v == "live" { toLive() }
         else if v == "play" { playPause() }
         else if v.hasPrefix("seek:"), let t = Double(v.dropFirst(5)) { seek(t) }
+        else if v.hasPrefix("mark:"), let c = Int(v.dropFirst(5)), (1...9).contains(c) { addMarker(category: c - 1, inPoint: nil) }
+        else if v == "playall" { playSequence(markers, pre: 1, post: 1) }
+        else if v == "air" { sendToProgram(markers, name: "Test", pre: 1, post: 1) }
         else if v == "export" || v == "export916" { export(markers, pre: 2, post: 2, vertical: v == "export916", cropX: 0.5) }
         else if v == "fcpxml" || v == "xmeml" { exportEditMarkers(premiere: v == "xmeml", reveal: false) }
         let st = markers.map { exportStatus[$0.id] ?? "-" }.joined(separator: "|")
-        return String(format: "time=%.2f dur=%.2f rate=%.1f growing=%@ msg=%@ export=%@", time, duration, player.rate, "\(growing)", message, st)
+        return String(format: "time=%.2f dur=%.2f rate=%.1f growing=%@ part=%d/%d msg=%@ export=%@", time, duration, player.rate, "\(growing)",
+                      sequence.isEmpty ? 0 : sequenceIndex + 1, sequence.count, message, st)
     }
 }
