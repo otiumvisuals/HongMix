@@ -522,6 +522,7 @@ final class VideoCueEngine: ObservableObject {
     static var inputs: () -> [VideoCueInput] = { [] }
     /// This player's outputs, in input order.
     var outputs: [VideoCueInput] { Self.inputs().filter { $0.player === self } }
+    var title: String { VideoCueList.playerTitle(number, input: outputs.first?.name) }
 
     private func apiGroup(_ value: String) -> CueGroup? {
         let gs = list.groups ?? [], v = value.trimmingCharacters(in: .whitespaces)

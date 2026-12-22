@@ -168,6 +168,12 @@ struct CueItem {
 
 /// The project's cue list (saved in the project file).
 struct VideoCueList: Codable, Equatable {
+    /// What a player is called: its (first) input's name; without one, or with player 1's default name, its number.
+    static func playerTitle(_ number: Int, input: String?) -> String {
+        guard let input, !input.isEmpty, input != "Video Cue" else { return "Video Cue \(number)" }
+        return input
+    }
+
     var cues: [VideoCue] = []
     /// Playlist name (the tab); groups of cues inside it.
     var name: String? = nil

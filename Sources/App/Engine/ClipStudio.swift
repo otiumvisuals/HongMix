@@ -342,7 +342,7 @@ import AppKit
         guard set.left <= 0, !set.clips.isEmpty, let engine else { return }
         guard let p = Self.airPlayer(engine) else { message = L("Video Cue 플레이어가 모두 사용 중입니다."); return }
         p.addItem(set.clips, named: set.name, to: set.group, startOnAir: set.startOnAir, toList: Self.airList)
-        message = Lf("Video Cue %@에 준비됨: %@", "\(p.number)", set.name)
+        message = Lf("%@에 준비됨: %@", p.title, set.name)
         if set.failed > 0 { message += " · " + Lf("클립 %@개 실패", "\(set.failed)") }
     }
 

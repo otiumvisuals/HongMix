@@ -533,4 +533,8 @@ do {
     check(p.armed == nil, "PANIC too")
 }
 
+check(VideoCueList.playerTitle(3, input: "Clip Studio") == "Clip Studio", "a player is called what its input is called")
+check(VideoCueList.playerTitle(1, input: "Video Cue") == "Video Cue 1" && VideoCueList.playerTitle(2, input: nil) == "Video Cue 2"
+      && VideoCueList.playerTitle(2, input: "") == "Video Cue 2", "default name / no input: its number")
+
 if failures == 0 { print("videocue: all checks passed") } else { print("videocue: \(failures) failed"); exit(1) }
