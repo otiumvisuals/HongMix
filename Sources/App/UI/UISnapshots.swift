@@ -63,6 +63,8 @@ enum UISnapshots {
         case "replay":
             return view(ReplayView().environment(engine).background(Color(white: 0.08)),
                         size: NSSize(width: 1640, height: 1100), to: path)
+        case "clipstudio":
+            return view(ClipStudioWindow().environment(engine), size: NSSize(width: 1180, height: 760), to: path)
         case "datasources":     // Data window, first source selected
             return view(DataSourcesSheet(manager: engine.dataSources, select: engine.dataSources.sources.first?.id).environment(engine).background(Color(white: 0.12)),
                         size: NSSize(width: 1100, height: 820), to: path)

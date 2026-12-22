@@ -391,6 +391,16 @@ do {
     check(all[0].cues[0].goOnAir && all[0].cues[0].offAction == .stop, "a clip takes the playlist's switch settings")
 }
 
+// Clip Studio's clips for Program: one play-through group that starts on air
+do {
+    var show = VideoCueList(cues: [cue("A")]); show.name = "Clip Studio"
+    let (all, k, first) = VideoCueList.addingGroup(["/c/1.mov", "/c/2.mov", "/c/3.mov"], named: "Interviews", toListNamed: "Clip Studio", in: [show])
+    let l = all[k], g = l.groups?.first
+    check(k == 0 && first == 1 && l.cues.count == 4 && l.cues[0] == show.cues[0], "the group comes after what was there")
+    check(g?.name == "Interviews" && g?.playThrough == true && l.cues[1...].allSatisfy { $0.group == g?.id }, "one group that plays through")
+    check(l.cues[1...].map(\.goOnAir) == [true, false, false] && l.cues[1...].map(\.offAction) == [.pause, .pause, .stop], "starts on Program, pauses off it, free after the last")
+}
+
 // Dropping on the lower half of a cue: after it, in its group
 do {
     var l = pl; l.moveCues([pl[0].id], after: pl[2].id)

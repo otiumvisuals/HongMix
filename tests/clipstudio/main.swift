@@ -46,6 +46,28 @@ let back = ClipMarkerFile.load(rec)
 check(back.count == 2 && back[0].time == 5 && back[0].end == 9 && back[1].note == "b", "sidecar loads sorted with clip ends")
 check(ClipMarkerFile.load(dir.appendingPathComponent("none.mov")).isEmpty, "no sidecar: no markers")
 
+// In / Out categories: one key begins, the same key ends
+var tg: [ClipMarker] = []
+tg.toggleRange(category: 2, at: 10)
+check(tg.count == 1 && tg[0].isOpen && !tg[0].isRange, "first press: begun, no end yet")
+tg.toggleRange(category: 3, at: 12)
+tg.toggleRange(category: 2, at: 30, note: "guest")
+check(tg.count == 2 && tg[0].time == 10 && tg[0].end == 30 && !tg[0].isOpen && tg[0].note == "guest" && tg[1].isOpen, "second press ends its own category only")
+tg.toggleRange(category: 3, at: 12)
+check(tg[1].isOpen, "same frame: still open")
+tg.toggleRange(category: 3, at: 5)
+check(tg[1].time == 5 && tg[1].end == 12, "end before the begin: swapped")
+tg.toggleRange(category: 2, at: 40)
+check(tg.count == 3 && tg[2].isOpen, "third press: a new one")
+check(ClipMarkerFile.save(tg, for: rec) && ClipMarkerFile.load(rec).filter(\.isOpen).count == 1, "an open marker survives a restart")
+let oldFile = Data(#"{"markers":[{"id":"78F6AED6-3CDC-4AF5-BEFA-6471BA7C4E7C","time":3,"category":1,"note":""}]}"#.utf8)
+check((try? JSONDecoder().decode(ClipMarkerFile.self, from: oldFile))?.markers.first?.isOpen == false, "marker files from before still load")
+check(ClipCategories.ranges(saved: "").isEmpty && ClipCategories.ranges(saved: "2,x,12") == [2], "saved In / Out categories")
+check(ClipCategories.togglingRange(2, saved: "") == "2" && ClipCategories.togglingRange(2, saved: "2,3") == "3", "In / Out on and off")
+let sq = ClipMath.sequence([ClipMarker(time: 50, category: 0), ClipMarker(time: 5, end: 9, category: 1), ClipMarker(time: 20, category: 2, open: true), ClipMarker(time: 500, category: 0)],
+                           pre: 5, post: 5, duration: 52)
+check(sq.map(\.range) == [5...9, 45...52], "play all: time order, clamped, open and outside left out")
+
 // editor files
 check(EditMarkers.frameDuration(fps: 29.97) == (1001, 30000) && EditMarkers.frameDuration(fps: 25) == (1, 25), "frame durations")
 check(EditMarkers.timebase(fps: 59.94) == (60, true) && EditMarkers.timebase(fps: 50) == (50, false), "xmeml timebase")

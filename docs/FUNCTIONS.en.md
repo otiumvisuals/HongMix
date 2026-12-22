@@ -124,7 +124,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `DelayDump` <sup>HM</sup> |  | Throws away the delayed part of every running delayed output and goes live. |
 | `Snapshot` | [Value=file] | Saves Program as PNG (default ~/Pictures/HongMix). From another device only a file name in ~/Pictures/HongMix. |
 | `SnapshotInput` | Input, [Value=file] | Saves the input's picture as PNG (same rules as Snapshot). |
-| `ClipMarker` <sup>HM</sup> | Value | Puts a Clip Studio marker now on the running recording (the first record output): Value = category 1–9 or its name, optionally followed by a comma and a note ("2,goal by 7"). Empty = category 1. Saved next to the file as <file>.markers.json. |
+| `ClipMarker` <sup>HM</sup> | Value | Puts a Clip Studio marker now on the running recording (the first record output): Value = category 1–9 or its name, optionally followed by a comma and a note ("2,goal by 7"). Empty = category 1. In a category set to begin / end, the first call begins the marker and the next one ends it. Saved next to the file as <file>.markers.json. |
 
 ## Streaming
 
@@ -787,7 +787,7 @@ For development and screenshots; don't use them on air. Functions marked “this
 | `OutputWindowSystemFullScreen` <sup>HM</sup> |  | ⌃⌘F on the output window. | any device |
 | `OutputWindowExit` <sup>HM</sup> |  | Esc on the output window. | any device |
 | `ColorMatchTest` <sup>HM</sup> | Input=reference, Value=targets[;chart\|scene\|face[;parade\|vector\|wave]] | Opens Color Match with that reference and targets (test hook). | this Mac only |
-| `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|export\|export916\|fcpxml\|xmeml | Drives Clip Studio and answers with its state (test hook). | this Mac only |
+| `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|mark:<1-9>\|playall\|air\|export\|export916\|fcpxml\|xmeml | Drives Clip Studio and answers with its state (test hook). | this Mac only |
 | `StingerSettingsTab` <sup>HM</sup> | Value=1–4 | Opens Stinger settings on that tab (test hook). | this Mac only |
 | `DismissModal` <sup>HM</sup> | Value=1\|2 | Answers an app-modal alert (button 1 or 2). | this Mac only |
 | `TestCloseButton` <sup>HM</sup> |  | Clicks the switcher window's red close button. | this Mac only |

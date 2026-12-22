@@ -3,12 +3,14 @@ import AVFoundation
 import AppKit
 
 /// Tools › Clip Studio: the recording file in a player with a timeline of the whole show, markers by category
-/// (keys 1–9), clips with I / O, a list to filter, name and export them. Window only: never on air.
+/// (keys 1–9; an In / Out category begins and ends with the same key), clips with I / O, a list to filter, name, play
+/// through and export them. The window is never on air; clips for Program go to a Video Cue input.
 /// Keys: Space play / pause, ← → 1 s (⇧ 10 s), , . one frame, 1–9 marker (a clip after I), I in point, Esc clear, L live.
 struct ClipStudioWindow: View {
     @Environment(SwitcherEngine.self) private var engine
     @ObservedObject private var cs = ClipStudio.shared
     @AppStorage(ClipCategories.key) private var categoriesRaw = ""
+    @AppStorage(ClipCategories.rangeKey) private var rangesRaw = ""
     @AppStorage("clipStudioPre") private var pre = 5.0
     @AppStorage("clipStudioPost") private var post = 5.0
     @AppStorage("clipStudioVertical") private var vertical = false
@@ -20,6 +22,7 @@ struct ClipStudioWindow: View {
     @ViewState private var renaming: Int? = nil
     @ViewState private var renameText = ""
 
+    private var hw: Bool { AppLook.hardware }
     private var names: [String] { let _ = categoriesRaw; return ClipStudio.categoryNames }
 
     var body: some View {
@@ -37,6 +40,8 @@ struct ClipStudioWindow: View {
                 }
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
+                .padding(hw ? 5 : 0)
+                .background { if hw { ClipWell(radius: 9) } }      // hardware look: the monitor sits in a bezel
                 transport
                 ClipTimeline(duration: cs.duration, time: cs.time, markers: cs.markers, inPoint: inPoint, zoom: zoom,
                              color: Self.color) { cs.seek($0) }
@@ -47,10 +52,10 @@ struct ClipStudioWindow: View {
             .padding(12)
             .frame(minWidth: 560)
             Divider()
-            list.frame(width: 380)
+            list.frame(width: 380).background(hw ? Color.black.opacity(0.22) : .clear)
         }
         .frame(minWidth: 960, minHeight: 620)
-        .background(Theme.window)
+        .background(BrushedMetal(base: Theme.window))
         .background(ClipKeys(handle: key))
         .toolWindow("clipstudio")
         .onAppear { cs.attach(engine) }
@@ -76,21 +81,29 @@ struct ClipStudioWindow: View {
             } label: {
                 Text(cs.url?.lastPathComponent ?? L("파일 선택"))
             }
-            .frame(maxWidth: 360)
+            .cueKey()
+            .frame(maxWidth: 360, alignment: .leading)
             if cs.growing {
                 if cs.behindLive < 4 {
                     Text("LIVE").font(.system(size: 11, weight: .heavy)).foregroundColor(.white)
                         .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.live, in: Capsule())
                 } else {
                     Text(Lf("라이브보다 %@ 늦음", ClipMath.clock(cs.behindLive))).font(.system(size: 11, weight: .semibold)).foregroundColor(.orange)
-                    Button(L("라이브로 (L)")) { cs.toLive() }
+                    Button(L("라이브로 (L)")) { cs.toLive() }.cueKey(Theme.live)
                 }
             } else if cs.url != nil {
                 Text(L("녹화 끝남")).font(.system(size: 11)).foregroundColor(.secondary)
             }
             Spacer()
-            Toggle(isOn: $cs.listen) { Image(systemName: cs.listen ? "headphones" : "speaker.slash") }
-                .toggleStyle(.button)
+            Group {
+                let icon = Image(systemName: cs.listen ? "headphones" : "speaker.slash")
+                if hw {
+                    Button { cs.listen.toggle() } label: { icon }.cueKey(cs.listen ? Theme.quickPlay : nil)
+                        .accessibilityAddTraits(cs.listen ? .isSelected : [])
+                } else {
+                    Toggle(isOn: $cs.listen) { icon }.toggleStyle(.button)
+                }
+            }
                 .help(L("헤드폰 출력으로 듣기 (Program이나 시스템 출력으로는 나가지 않습니다)"))
         }
     }
@@ -103,18 +116,26 @@ struct ClipStudioWindow: View {
                 Button { cs.step(-10) } label: { Image(systemName: "gobackward.10") }
                 Button { cs.step(-1 / cs.fps) } label: { Image(systemName: "backward.frame") }
                 Button { cs.playPause() } label: { Image(systemName: cs.playing ? "pause.fill" : "play.fill").frame(width: 22) }
+                    .clipKey(cs.playing ? Theme.quickPlay : nil)
                 Button { cs.step(1 / cs.fps) } label: { Image(systemName: "forward.frame") }
                 Button { cs.step(10) } label: { Image(systemName: "goforward.10") }
             }
-            .buttonStyle(.bordered)
+            .clipKey()
             Text("\(ClipMath.clock(cs.time)) / \(ClipMath.clock(cs.duration))")
                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .foregroundColor(hw ? BC.amber : .primary)
+                .padding(.horizontal, hw ? 9 : 0).frame(minHeight: 24)
+                .background { if hw { ClipWell(radius: 4) } }      // counter display
                 .padding(.leading, 6)
             Spacer()
-            Picker("", selection: $zoom) {
-                Text(L("전체")).tag(0); Text(L("10분")).tag(1); Text(L("1분")).tag(2)
+            if hw {
+                KeyPicker(selection: $zoom, items: [(0, L("전체")), (1, L("10분")), (2, L("1분"))])
+            } else {
+                Picker("", selection: $zoom) {
+                    Text(L("전체")).tag(0); Text(L("10분")).tag(1); Text(L("1분")).tag(2)
+                }
+                .pickerStyle(.segmented).frame(width: 170).labelsHidden()
             }
-            .pickerStyle(.segmented).frame(width: 170).labelsHidden()
         }
         .disabled(cs.url == nil)
     }
@@ -125,24 +146,37 @@ struct ClipStudioWindow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Button(inPoint == nil ? L("I · 클립 시작") : Lf("I · 시작 %@", ClipMath.clock(inPoint ?? 0))) { inPoint = cs.time }
-                if inPoint != nil { Button(L("취소")) { inPoint = nil } }
+                    .cueKey(inPoint == nil ? nil : Theme.quickPlay)
+                if inPoint != nil { Button(L("취소")) { inPoint = nil }.cueKey() }
                 Text(inPoint == nil ? L("숫자 키 = 지금 위치에 마커") : L("숫자 키 = 시작부터 지금까지 클립"))
                     .font(.system(size: 11)).foregroundColor(.secondary)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                 ForEach(0..<ClipCategories.count, id: \.self) { i in
+                    let range = ClipCategories.ranges(saved: rangesRaw).contains(i)
+                    let open = range && cs.markers.contains { $0.isOpen && $0.category == i }
                     Button { mark(i) } label: {
                         HStack(spacing: 6) {
                             Text("\(i + 1)").font(.system(size: 11, weight: .heavy, design: .monospaced))
                             Circle().fill(Self.color(i)).frame(width: 8, height: 8)
                             Text(names[i]).lineLimit(1)
                             Spacer(minLength: 0)
+                            if open { Text(L("끝?")).font(.system(size: 10, weight: .heavy)) }
+                            else if range { Image(systemName: "arrow.left.and.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary) }
                         }
-                        .padding(.horizontal, 8).frame(height: 26)
-                        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+                        .padding(.horizontal, 8).frame(height: hw ? 32 : 26)
+                        .overlay(alignment: .bottom) {             // hardware look: the category's lamp along the key
+                            if hw { Capsule().fill(Self.color(i)).frame(height: 2.5).padding(.horizontal, 7).padding(.bottom, 3) }
+                        }
+                        .replayKey(hw ? HWLook.key : Color.white.opacity(0.07), radius: 5)
+                        .overlay { if open { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Self.color(i), lineWidth: 2) } }
                     }
                     .buttonStyle(.plain)
-                    .contextMenu { Button(L("이름 바꾸기…")) { renameText = names[i]; renaming = i } }
+                    .help(range ? L("한 번 = 시작, 다시 한 번 = 끝 (우클릭으로 바꾸기)") : L("지금 위치에 마커 (우클릭: 시작/끝 방식, 이름)"))
+                    .contextMenu {
+                        Toggle(L("시작과 끝 표시 (두 번 누르기)"), isOn: Binding(get: { range }, set: { _ in rangesRaw = ClipCategories.togglingRange(i, saved: rangesRaw) }))
+                        Button(L("이름 바꾸기…")) { renameText = names[i]; renaming = i }
+                    }
                     .popover(isPresented: Binding(get: { renaming == i }, set: { if !$0 { renaming = nil } })) {
                         HStack {
                             TextField(L("분류 이름"), text: $renameText).frame(width: 180)
@@ -172,6 +206,46 @@ struct ClipStudioWindow: View {
 
     private var shown: [ClipMarker] { cs.markers.filter { filter == nil || $0.category == filter } }
 
+    /// What the list's actions work on: the ticked markers, else everything the filter shows.
+    private var chosen: [ClipMarker] {
+        let picked = shown.filter { selected.contains($0.id) }
+        return picked.isEmpty ? shown : picked
+    }
+    private var chosenName: String {
+        if shown.contains(where: { selected.contains($0.id) }) { return L("선택한 클립") }
+        return filter.map { names[$0] } ?? L("전체")
+    }
+
+    /// Play the chosen markers one after another here, or hand them to the director.
+    private var playBar: some View {
+        let n = chosen.filter { !$0.isOpen }.count
+        return HStack(spacing: 8) {
+            if cs.sequence.isEmpty {
+                Button { cs.playSequence(chosen, pre: pre, post: post) } label: {
+                    Label(Lf("이어서 재생 (%@)", "\(n)"), systemImage: "play.fill")
+                }
+                .cueKey()
+                .help(L("보이는 마커(또는 선택한 마커)를 이 창에서 차례로 재생합니다"))
+                .disabled(n == 0)
+            } else {
+                Button { cs.stopSequence() } label: {
+                    Label("\(cs.sequenceIndex + 1) / \(cs.sequence.count)", systemImage: "stop.fill")
+                }
+                .cueKey(Theme.quickPlay)
+                .help(L("이어서 재생 멈추기"))
+            }
+            Button {
+                cs.sendToProgram(chosen, name: "\(chosenName) (\(n))", pre: pre, post: post)
+            } label: {
+                Label(cs.sending ? L("보내는 중…") : Lf("Program용으로 보내기 (%@)", "\(n)"), systemImage: "play.rectangle.on.rectangle")
+            }
+            .cueKey()
+            .help(L("이 클립들을 Video Cue 입력 'Clip Studio'에 한 묶음으로 넣습니다. 그 입력을 Program에 올리면 차례로 재생됩니다."))
+            .disabled(n == 0 || cs.sending)
+            Spacer(minLength: 0)
+        }
+    }
+
     private var list: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -183,6 +257,7 @@ struct ClipStudioWindow: View {
                     }
                 }.padding(8)
             }
+            playBar.padding(.horizontal, 8).padding(.bottom, 8)
             Divider()
             if cs.markers.isEmpty {
                 Text(L("아직 마커가 없습니다. 숫자 키 1–9나 Stream Deck(ClipMarker)으로 표시하세요."))
@@ -193,6 +268,7 @@ struct ClipStudioWindow: View {
                     ForEach(shown) { m in row(m) }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(hw ? .hidden : .automatic)
             }
             Divider()
             exportBar.padding(10)
@@ -206,7 +282,7 @@ struct ClipStudioWindow: View {
                 Text("\(title) \(n)").font(.system(size: 11, weight: filter == cat ? .bold : .regular))
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(filter == cat ? Color.white.opacity(0.16) : Color.white.opacity(0.05), in: Capsule())
+            .replayKey(hw ? (filter == cat ? Theme.quickPlay : HWLook.key) : Color.white.opacity(filter == cat ? 0.16 : 0.05), radius: hw ? 4 : 11)
         }
         .buttonStyle(.plain)
     }
@@ -221,8 +297,9 @@ struct ClipStudioWindow: View {
                 cs.seek(m.time)
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(m.isRange ? "\(ClipMath.clock(m.time))–\(ClipMath.clock(m.end ?? m.time))" : ClipMath.clock(m.time))
+                    Text(m.isRange ? "\(ClipMath.clock(m.time))–\(ClipMath.clock(m.end ?? m.time))" : ClipMath.clock(m.time) + (m.isOpen ? "–…" : ""))
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundColor(cs.playingMarker == m.id ? BC.amber : m.isOpen ? .orange : .primary)
                     Text(names[max(0, min(names.count - 1, m.category))]).font(.system(size: 10)).foregroundColor(.secondary)
                 }
                 .frame(width: 110, alignment: .leading)
@@ -236,7 +313,7 @@ struct ClipStudioWindow: View {
             }
             if let s = cs.exportStatus[m.id] { Text(s).font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1) }
             Button { cs.export([m], pre: pre, post: post, vertical: vertical, cropX: cropX) } label: { Image(systemName: "square.and.arrow.up") }
-                .buttonStyle(.borderless).help(L("이 클립 내보내기"))
+                .buttonStyle(.borderless).help(L("이 클립 내보내기")).disabled(m.isOpen)
             Button { cs.markers.removeAll { $0.id == m.id }; selected.remove(m.id) } label: { Image(systemName: "trash") }
                 .buttonStyle(.borderless).help(L("마커 삭제"))
         }
@@ -250,28 +327,34 @@ struct ClipStudioWindow: View {
             }
             .font(.system(size: 11))
             HStack(spacing: 8) {
-                Picker("", selection: $vertical) {
-                    Text(L("녹화 그대로")).tag(false); Text("9:16").tag(true)
+                if hw {
+                    KeyPicker(selection: $vertical, items: [(false, L("녹화 그대로")), (true, "9:16")])
+                } else {
+                    Picker("", selection: $vertical) {
+                        Text(L("녹화 그대로")).tag(false); Text("9:16").tag(true)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 170)
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 170)
                 if vertical {
-                    Slider(value: $cropX, in: 0...1).help(L("9:16 틀의 가로 위치"))
+                    ReplaySlider(value: $cropX, range: 0...1).help(L("9:16 틀의 가로 위치"))
                 }
             }
             HStack(spacing: 8) {
-                let picked = shown.filter { selected.contains($0.id) }
-                Button(picked.isEmpty ? Lf("보이는 것 모두 내보내기 (%@)", "\(shown.count)") : Lf("선택한 것 내보내기 (%@)", "\(picked.count)")) {
-                    cs.export(picked.isEmpty ? shown : picked, pre: pre, post: post, vertical: vertical, cropX: cropX)
+                let picked = shown.filter { selected.contains($0.id) && !$0.isOpen }, all = shown.filter { !$0.isOpen }
+                Button(picked.isEmpty ? Lf("보이는 것 모두 내보내기 (%@)", "\(all.count)") : Lf("선택한 것 내보내기 (%@)", "\(picked.count)")) {
+                    cs.export(picked.isEmpty ? all : picked, pre: pre, post: post, vertical: vertical, cropX: cropX)
                 }
-                .disabled(shown.isEmpty)
+                .cueKey(Theme.quickPlay)
+                .disabled(all.isEmpty)
                 Menu(L("편집용 마커")) {
                     Button("Final Cut Pro (FCPXML)") { cs.exportEditMarkers(premiere: false) }
                     Button("Premiere Pro / DaVinci Resolve (XML)") { cs.exportEditMarkers(premiere: true) }
                 }
+                .cueKey()
                 .disabled(cs.markers.isEmpty)
                 .fixedSize()
                 Spacer()
-                Button { cs.revealExports() } label: { Image(systemName: "folder") }.help(L("클립 폴더 보기"))
+                Button { cs.revealExports() } label: { Image(systemName: "folder") }.cueKey().help(L("클립 폴더 보기"))
                     .disabled(cs.url == nil)
             }
             if !cs.message.isEmpty || cs.saveFailed {
@@ -304,6 +387,23 @@ struct ClipStudioWindow: View {
             }
         }
         return true
+    }
+}
+
+/// Hardware look: a recessed dark well (monitor bezel, counter display, timeline groove).
+private struct ClipWell: View {
+    let radius: CGFloat
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.black.opacity(0.72))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [.black.opacity(0.8), .white.opacity(0.14)], startPoint: .top, endPoint: .bottom)))
+    }
+}
+
+private extension View {
+    /// Transport key: raised in the hardware look, else the bordered system button as before.
+    @ViewBuilder func clipKey(_ fill: Color? = nil) -> some View {
+        if AppLook.hardware { cueKey(fill) } else { buttonStyle(.bordered) }
     }
 }
 
@@ -364,7 +464,7 @@ private struct ClipTimeline: View {
             let w = window, W = g.size.width, H = g.size.height
             let x = { (t: Double) in (t - w.lowerBound) / max(0.001, w.upperBound - w.lowerBound) * W }
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.06))
+                if AppLook.hardware { ClipWell(radius: 4) } else { RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.06)) }
                 if time > w.lowerBound {
                     Rectangle().fill(Color.white.opacity(0.08)).frame(width: max(0, min(W, x(time))))
                 }
@@ -383,6 +483,11 @@ private struct ClipTimeline: View {
                 }
                 if w.contains(time) {
                     Rectangle().fill(Color.white).frame(width: 2, height: H).offset(x: x(time) - 1)
+                    if AppLook.hardware {       // silver cap on the play head, like the faders
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(LinearGradient(colors: [Color(white: 0.92), Color(white: 0.68)], startPoint: .top, endPoint: .bottom))
+                            .frame(width: 12, height: 9).offset(x: max(0, min(W - 12, x(time) - 6)))
+                    }
                 }
                 HStack {
                     Text(ClipMath.clock(w.lowerBound)); Spacer(); Text(ClipMath.clock(w.upperBound))

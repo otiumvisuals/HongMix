@@ -606,6 +606,22 @@ extension VideoCueList {
         return (all, k)
     }
 
+    /// Clips as one group that plays through, at the end of the playlist `list` (made when there is none). The first
+    /// starts when the input goes on Program; leaving Program pauses, and after the last one the input is free again.
+    /// Returns the playlists, the one used and the group's first cue.
+    static func addingGroup(_ paths: [String], named name: String, toListNamed list: String, in lists: [VideoCueList]) -> ([VideoCueList], Int, Int) {
+        let group = CueGroup(name: name)
+        var (all, k) = adding(paths.map { VideoCue(path: $0) }, toListNamed: list, in: lists)
+        let first = all[k].cues.count - paths.count
+        for i in first..<all[k].cues.count {
+            all[k].cues[i].group = group.id
+            all[k].cues[i].goOnAir = i == first
+            all[k].cues[i].offAction = i == all[k].cues.count - 1 ? .stop : .pause
+        }
+        all[k].groups = (all[k].groups ?? []) + [group]
+        return (all, k, first)
+    }
+
     /// Cues whose media file is missing on this Mac.
     var missingFiles: [VideoCue] { cues.filter { !FileManager.default.fileExists(atPath: $0.path) } }
 }

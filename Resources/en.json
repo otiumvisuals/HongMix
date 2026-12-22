@@ -4457,5 +4457,18 @@
   "마커가 파일 밖에 있습니다": "The marker is outside the file",
   "내보내기를 시작할 수 없습니다": "Can't start the export",
   "내보내기 실패": "Export failed",
-  "녹화 중에 되감아 보고 마커·클립 내보내기": "Scrub the recording while it runs, mark and export clips"
+  "녹화 중에 되감아 보고 마커·클립 내보내기": "Scrub the recording while it runs, mark and export clips",
+  "끝?": "END?",
+  "한 번 = 시작, 다시 한 번 = 끝 (우클릭으로 바꾸기)": "Once = begin, again = end (right-click to change)",
+  "지금 위치에 마커 (우클릭: 시작/끝 방식, 이름)": "Marker here (right-click: begin / end mode, name)",
+  "시작과 끝 표시 (두 번 누르기)": "Mark Begin and End (Press Twice)",
+  "이어서 재생 (%@)": "Play All (%@)",
+  "보이는 마커(또는 선택한 마커)를 이 창에서 차례로 재생합니다": "Plays the shown (or ticked) markers one after another in this window",
+  "보내는 중…": "Sending…",
+  "선택한 클립": "Selected clips",
+  "이어서 재생 멈추기": "Stop playing the markers",
+  "Program용으로 보내기 (%@)": "Send to Program Input (%@)",
+  "이 클립들을 Video Cue 입력 'Clip Studio'에 한 묶음으로 넣습니다. 그 입력을 Program에 올리면 차례로 재생됩니다.": "Puts these clips as one group in the Video Cue input 'Clip Studio'. They play one after another when that input goes on Program.",
+  "Video Cue 플레이어가 모두 사용 중입니다.": "Every Video Cue player is in use.",
+  "Video Cue %@에 준비됨: %@": "Ready in Video Cue %@: %@"
 }
