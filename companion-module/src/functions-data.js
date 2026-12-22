@@ -5285,6 +5285,35 @@ export default [
 		]
 	},
 	{
+		"name": "VideoCueReady",
+		"category": "Inputs",
+		"en": "Puts a group next without starting it. While the input is off air it shows its first frame.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Player",
+				"type": "number",
+				"optional": true,
+				"step": 1,
+				"format": "n",
+				"alt": [
+					"Input"
+				]
+			},
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "group name or number"
+			}
+		],
+		"state": [
+			"videoCue",
+			"videoCuePlayers"
+		]
+	},
+	{
 		"name": "VideoCueSwitch",
 		"category": "Inputs",
 		"en": "For every cue of the shown list: start the next cue when the player goes to Program, and what to do when it leaves.",
@@ -8820,7 +8849,7 @@ export default [
 				"name": "Value",
 				"type": "text",
 				"optional": false,
-				"format": "state|live|play|seek:<s>|export|export916|fcpxml|xmeml"
+				"format": "state|live|play|seek:<s>|mark:<1-9>|playall|air[:<item>]|item[:play,restart,next,previous,<s>]|export|export916|fcpxml|xmeml"
 			}
 		]
 	},

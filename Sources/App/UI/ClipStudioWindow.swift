@@ -21,6 +21,9 @@ struct ClipStudioWindow: View {
     @ViewState private var selected: Set<UUID> = []
     @ViewState private var renaming: Int? = nil
     @ViewState private var renameText = ""
+    @ViewState private var itemOpen = false
+    @ViewState private var itemName = ""
+    @AppStorage("clipStudioItemOnAir") private var itemOnAir = true
 
     private var hw: Bool { AppLook.hardware }
     private var names: [String] { let _ = categoriesRaw; return ClipStudio.categoryNames }
@@ -235,15 +238,52 @@ struct ClipStudioWindow: View {
                 .help(L("이어서 재생 멈추기"))
             }
             Button {
-                cs.sendToProgram(chosen, name: "\(chosenName) (\(n))", pre: pre, post: post)
+                itemName = chosenName; itemOpen = true
             } label: {
-                Label(cs.sending ? L("보내는 중…") : Lf("Program용으로 보내기 (%@)", "\(n)"), systemImage: "play.rectangle.on.rectangle")
+                Label(cs.sending ? L("보내는 중…") : Lf("항목으로… (%@)", "\(n)"), systemImage: "play.rectangle.on.rectangle")
             }
             .cueKey()
-            .help(L("이 클립들을 Video Cue 입력 'Clip Studio'에 한 묶음으로 넣습니다. 그 입력을 Program에 올리면 차례로 재생됩니다."))
+            .help(L("이 클립들을 Video Cue 입력 'Clip Studio'의 항목으로 만들거나 기존 항목에 추가합니다. 메모도 함께 갑니다."))
             .disabled(n == 0 || cs.sending)
+            .popover(isPresented: Binding(get: { itemOpen }, set: { itemOpen = $0 }), arrowEdge: .bottom) { itemPopover }
             Spacer(minLength: 0)
         }
+    }
+
+    /// A new item with a name, or one more clip for an item made earlier.
+    var itemPopover: some View {
+        let items = cs.airItems()
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(L("새 항목")).font(.system(size: 11, weight: .bold)).foregroundColor(.secondary)
+            HStack {
+                TextField(L("이름"), text: $itemName).textFieldStyle(.roundedBorder).onSubmit { send(nil, itemName) }
+                Button(L("만들기")) { send(nil, itemName) }.cueKey(Theme.quickPlay)
+            }
+            Picker(L("시작"), selection: $itemOnAir) {
+                Text(L("Program에 올리면")).tag(true)
+                Text(L("운영자가 GO")).tag(false)
+            }
+            .pickerStyle(.radioGroup).font(.system(size: 11))
+            if !items.isEmpty {
+                Divider()
+                Text(L("기존 항목에 추가")).font(.system(size: 11, weight: .bold)).foregroundColor(.secondary)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(items.reversed()) { g in     // the newest first
+                            Button { send(g.id, g.name) } label: { Label(g.name, systemImage: "plus").lineLimit(1) }.cueKey()
+                        }
+                    }
+                }
+                .frame(maxHeight: 180)
+            }
+        }
+        .padding(12).frame(width: 300)
+    }
+
+    private func send(_ group: UUID?, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        cs.sendToItem(chosen, name: n.isEmpty ? chosenName : n, group: group, startOnAir: itemOnAir, pre: pre, post: post)
+        itemOpen = false; selected = []
     }
 
     private var list: some View {

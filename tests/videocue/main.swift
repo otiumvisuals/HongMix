@@ -394,11 +394,28 @@ do {
 // Clip Studio's clips for Program: one play-through group that starts on air
 do {
     var show = VideoCueList(cues: [cue("A")]); show.name = "Clip Studio"
-    let (all, k, first) = VideoCueList.addingGroup(["/c/1.mov", "/c/2.mov", "/c/3.mov"], named: "Interviews", toListNamed: "Clip Studio", in: [show])
-    let l = all[k], g = l.groups?.first
-    check(k == 0 && first == 1 && l.cues.count == 4 && l.cues[0] == show.cues[0], "the group comes after what was there")
-    check(g?.name == "Interviews" && g?.playThrough == true && l.cues[1...].allSatisfy { $0.group == g?.id }, "one group that plays through")
-    check(l.cues[1...].map(\.goOnAir) == [true, false, false] && l.cues[1...].map(\.offAction) == [.pause, .pause, .stop], "starts on Program, pauses off it, free after the last")
+    func clip(_ p: String, note: String = "") -> VideoCue { var c = VideoCue(path: p); c.note = note; c.outPoint = 10; return c }
+    let (all, k) = VideoCueList.addingItem([clip("/c/1.mov", note: "oxer"), clip("/c/2.mov")], named: "Rider 12", startOnAir: false, toListNamed: "Clip Studio", in: [show])
+    let l = all[k], g = l.groups![0]
+    check(k == 0 && l.cues.count == 3 && l.cues[0] == show.cues[0], "the item comes after what was there")
+    check(g.name == "Rider 12" && g.playThrough && g.item && l.cues[1...].allSatisfy { $0.group == g.id && !$0.goOnAir && $0.offAction == .pause }, "one item that plays through, on GO")
+    check(l.cues[1].note == "oxer", "notes go along")
+    check(try! JSONDecoder().decode(VideoCueList.self, from: JSONEncoder().encode(l)) == l, "an item is saved")
+    var (more, m) = VideoCueList.addingItem([clip("/c/3.mov")], named: "x", to: g.id, startOnAir: true, toListNamed: "Clip Studio", in: all)
+    check(m == 0 && more[0].groups?.count == 1 && more[0].cues.last?.group == g.id && more[0].cues.last?.goOnAir == false, "added to the item, starting as it does")
+    (more, m) = VideoCueList.addingItem([clip("/c/4.mov")], named: "Gone", to: UUID(), startOnAir: true, toListNamed: "Clip Studio", in: more)
+    check(more[0].groups?.map(\.name) == ["Rider 12", "Gone"] && more[0].cues.last?.goOnAir == true, "an item deleted meanwhile: a new one")
+    check(more[0].pickable.map(\.first) == [0, 1, 4], "picked by group, loose cues by themselves")
+
+    // one GO seen as one video
+    var three = more[0]; three.cues[2].inPoint = 4; three.cues[3].outPoint = 0
+    check(three.item(at: 2, seconds: { _ in nil })?.total == nil, "a length not known yet: no total")
+    let it = three.item(at: 2, seconds: { _ in 5 })!
+    check(it.index == 1 && it.lengths == [10, 6, 5] && it.total == 21 && it.starts == [0, 10, 16], "lengths and starts (\(it.lengths))")
+    check(it.place(at: 12)! == (1, 2) && it.place(at: 16)! == (2, 0) && it.place(at: 99)! == (2, 5) && it.place(at: -1)! == (0, 0), "a time in the item is a time in a clip")
+    check(three.item(at: 0, seconds: { _ in 7 })?.cues.count == 1 && three.item(at: 9, seconds: { _ in 7 }) == nil, "a loose cue alone; past the end nothing")
+    three.groups![0].playThrough = false
+    check(three.item(at: 2, seconds: { _ in 5 })?.cues.count == 1, "no play-through: GO plays one clip")
 }
 
 // Dropping on the lower half of a cue: after it, in its group
