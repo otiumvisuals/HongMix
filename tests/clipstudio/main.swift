@@ -40,11 +40,12 @@ check(ClipCategories.index(of: "10", names: names) == nil && ClipCategories.inde
 // sidecar round trip
 let dir = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : NSTemporaryDirectory())
 let rec = dir.appendingPathComponent("rec.mov")
+for n in ["rec", "rec2", "shared"] { try? FileManager.default.removeItem(at: ClipMarkerFile.url(for: dir.appendingPathComponent("\(n).mov"))) }   // storing merges
 let ms = [ClipMarker(time: 50, category: 3, note: "b"), ClipMarker(time: 5, end: 9, category: 0, note: "a")]
-check(ClipMarkerFile.save(ms, for: rec), "sidecar saved")
-let back = ClipMarkerFile.load(rec)
+check(ClipMarkerFile.store(ClipMarkerFile(markers: ms), for: rec).saved, "sidecar saved")
+let back = ClipMarkerFile.read(rec)?.markers ?? []
 check(back.count == 2 && back[0].time == 5 && back[0].end == 9 && back[1].note == "b", "sidecar loads sorted with clip ends")
-check(ClipMarkerFile.load(dir.appendingPathComponent("none.mov")).isEmpty, "no sidecar: no markers")
+check(ClipMarkerFile.read(dir.appendingPathComponent("none.mov")) == nil, "no sidecar: no markers")
 
 // In / Out categories: one key begins, the same key ends
 var tg: [ClipMarker] = []
@@ -59,7 +60,7 @@ tg.toggleRange(category: 3, at: 5)
 check(tg[1].time == 5 && tg[1].end == 12, "end before the begin: swapped")
 tg.toggleRange(category: 2, at: 40)
 check(tg.count == 3 && tg[2].isOpen, "third press: a new one")
-check(ClipMarkerFile.save(tg, for: rec) && ClipMarkerFile.load(rec).filter(\.isOpen).count == 1, "an open marker survives a restart")
+check(ClipMarkerFile.store(ClipMarkerFile(markers: tg), for: dir.appendingPathComponent("rec2.mov")).saved && ClipMarkerFile.read(dir.appendingPathComponent("rec2.mov"))?.markers.filter(\.isOpen).count == 1, "an open marker survives a restart")
 let oldFile = Data(#"{"markers":[{"id":"78F6AED6-3CDC-4AF5-BEFA-6471BA7C4E7C","time":3,"category":1,"note":""}]}"#.utf8)
 check((try? JSONDecoder().decode(ClipMarkerFile.self, from: oldFile))?.markers.first?.isOpen == false, "marker files from before still load")
 check(ClipCategories.ranges(saved: "").isEmpty && ClipCategories.ranges(saved: "2,x,12") == [2], "saved In / Out categories")
@@ -67,6 +68,35 @@ check(ClipCategories.togglingRange(2, saved: "") == "2" && ClipCategories.toggli
 let sq = ClipMath.sequence([ClipMarker(time: 50, category: 0), ClipMarker(time: 5, end: 9, category: 1), ClipMarker(time: 20, category: 2, open: true), ClipMarker(time: 500, category: 0)],
                            pre: 5, post: 5, duration: 52)
 check(sq.map(\.range) == [5...9, 45...52], "play all: time order, clamped, open and outside left out")
+
+// two Macs on one marker file
+let shared = dir.appendingPathComponent("shared.mov")
+let m1 = ClipMarker(time: 5, category: 0), m2 = ClipMarker(time: 9, category: 1), m3 = ClipMarker(time: 7, category: 2)
+var macA = ClipMarkerFile(), macB = ClipMarkerFile()
+macA.update(to: [m1]); macB.update(to: [m2])
+_ = ClipMarkerFile.store(macA, for: shared); macB = ClipMarkerFile.store(macB, for: shared).merged
+macA = ClipMarkerFile.store(macA, for: shared).merged
+check(macA == macB && macA.markers.map(\.id) == [m1.id, m2.id], "both Macs' markers, in time order")
+var e1 = macA.markers; e1[0].note = "from A"; macA.update(to: e1)
+macB.update(to: macB.markers + [m3])
+check(macA.merged(with: macB) == macB.merged(with: macA) && macA.merged(with: macB).markers.map(\.note) == ["from A", "", ""], "a change and a new one, either order")
+var e2 = macA.markers; e2.removeAll { $0.id == m2.id }; macA.update(to: e2)
+macB.update(to: macB.markers.map { var m = $0; if m.id == m2.id { m.note = "late" }; return m })
+let both = macA.merged(with: macB)
+check(!both.markers.contains { $0.id == m2.id } && both.merged(with: macB) == both, "deleted stays deleted, also against an older copy")
+var x = ClipMarkerFile(markers: [m1]), y = x
+x.update(to: [{ var m = m1; m.note = "x"; return m }()]); y.update(to: [{ var m = m1; m.note = "y"; return m }()])
+check(x.merged(with: y) == y.merged(with: x), "changed on both: the same one wins on both Macs")
+let same = macA; check(!macA.update(to: same.markers) && macA == same, "no change counts nothing")
+
+// items for the other Mac
+let it = ClipItemFile(item: "Jumps", startOnAir: true, clips: [.init(file: "a.mov", name: "A", note: "n")])
+let pack = { (i: ClipItemFile) in try! JSONEncoder().encode(i) }
+check(ClipItemFile.read(pack(it)) == it, "item file round trip")
+for f in ["../a.mov", "/etc/a.mov", ".a.mov", "a.sh", ""] {
+    check(ClipItemFile.read(pack(ClipItemFile(item: "x", startOnAir: true, clips: [.init(file: f, name: "", note: "")]))) == nil, "refused: '\(f)'")
+}
+check(ClipItemFile.read(pack(ClipItemFile(item: "x", startOnAir: true, clips: []))) == nil && ClipItemFile.read(Data("{".utf8)) == nil, "empty or broken: refused")
 
 // editor files
 check(EditMarkers.frameDuration(fps: 29.97) == (1001, 30000) && EditMarkers.frameDuration(fps: 25) == (1, 25), "frame durations")

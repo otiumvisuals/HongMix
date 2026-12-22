@@ -24,6 +24,8 @@ struct ClipStudioWindow: View {
     @ViewState private var itemOpen = false
     @ViewState private var itemName = ""
     @AppStorage("clipStudioItemOnAir") private var itemOnAir = true
+    @AppStorage("clipStudioItemAway") private var itemAway = true      // only asked for another Mac's recording
+    @AppStorage(ClipStudio.receiveKey) private var receive = false
 
     private var hw: Bool { AppLook.hardware }
     private var names: [String] { let _ = categoriesRaw; return ClipStudio.categoryNames }
@@ -81,6 +83,8 @@ struct ClipStudioWindow: View {
                     }
                 }
                 Button(L("녹화 파일 열기…")) { cs.openFile() }
+                Divider()
+                Toggle(L("다른 맥에서 항목 받기"), isOn: $receive)
             } label: {
                 Text(cs.url?.lastPathComponent ?? L("파일 선택"))
             }
@@ -252,8 +256,16 @@ struct ClipStudioWindow: View {
 
     /// A new item with a name, or one more clip for an item made earlier.
     var itemPopover: some View {
-        let items = cs.airItems()
+        let away = cs.away && itemAway
+        let items = away ? [] : cs.airItems()
         return VStack(alignment: .leading, spacing: 10) {
+            if cs.away {
+                Picker(L("보낼 곳"), selection: $itemAway) {
+                    Text(L("녹화하는 맥")).tag(true)
+                    Text(L("이 맥")).tag(false)
+                }
+                .pickerStyle(.radioGroup).font(.system(size: 11))
+            }
             Text(L("새 항목")).font(.system(size: 11, weight: .bold)).foregroundColor(.secondary)
             HStack {
                 TextField(L("이름"), text: $itemName).textFieldStyle(.roundedBorder).onSubmit { send(nil, itemName) }
@@ -264,6 +276,10 @@ struct ClipStudioWindow: View {
                 Text(L("운영자가 GO")).tag(false)
             }
             .pickerStyle(.radioGroup).font(.system(size: 11))
+            if away {
+                Text(L("그 맥에 같은 이름의 항목이 있으면 거기에 추가됩니다. 그 맥의 Clip Studio 파일 메뉴에서 '다른 맥에서 항목 받기'가 켜져 있어야 합니다."))
+                    .font(.system(size: 10)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if !items.isEmpty {
                 Divider()
                 Text(L("기존 항목에 추가")).font(.system(size: 11, weight: .bold)).foregroundColor(.secondary)
@@ -282,7 +298,8 @@ struct ClipStudioWindow: View {
 
     private func send(_ group: UUID?, _ name: String) {
         let n = name.trimmingCharacters(in: .whitespaces)
-        cs.sendToItem(chosen, name: n.isEmpty ? chosenName : n, group: group, startOnAir: itemOnAir, pre: pre, post: post)
+        cs.sendToItem(chosen, name: n.isEmpty ? chosenName : n, group: group, startOnAir: itemOnAir,
+                      away: cs.away && itemAway, pre: pre, post: post)
         itemOpen = false; selected = []
     }
 

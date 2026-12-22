@@ -12,9 +12,11 @@ import AppKit
     static let shared = ClipStudio()
 
     @Published private(set) var url: URL?
-    @Published var markers: [ClipMarker] = [] { didSet { if markers != oldValue, let url { saveFailed = !ClipMarkerFile.save(markers, for: url) } } }
+    @Published var markers: [ClipMarker] = [] { didSet { if file.update(to: markers) { sync() } } }
+    /// The markers with their change counts and what was deleted: what goes into the sidecar file (sync).
+    private var file = ClipMarkerFile()
     @Published private(set) var duration = 0.0
-    /// The open file is a recording that is running now.
+    /// The open file is a recording that is running now, here or on the Mac whose folder it is in.
     @Published private(set) var growing = false
     @Published private(set) var time = 0.0
     @Published private(set) var playing = false
@@ -48,7 +50,7 @@ import AppKit
     }
 
     /// A set of clips on its way to Program: exported one by one (in order), then handed to Video Cue as an item.
-    private struct AirSet { var name: String; var group: UUID?; var startOnAir: Bool; var left: Int; var failed = 0; var clips: [VideoCue] = [] }
+    private struct AirSet { var name: String; var group: UUID?; var startOnAir: Bool; var away: Bool; var left: Int; var failed = 0; var clips: [VideoCue] = [] }
     @Published private var airSets: [UUID: AirSet] = [:]
     var sending: Bool { !airSets.isEmpty }
 
@@ -107,8 +109,72 @@ import AppKit
     private func refreshLive() {
         let now = Self.runningRecordings(engine).map { (name: $0.name, url: $0.url) }
         if now.map(\.url) != live.map(\.url) { live = now }
-        let g = url.map { u in now.contains { $0.url == u } } ?? false
-        if g != growing { growing = g }
+        sync()
+        for u in Set([url].compactMap { $0 } + jobs.map(\.source)) where !now.contains(where: { $0.url == u }) { measure(u) }
+        let g = url.map(isGrowing) ?? false
+        guard g != growing else { return }
+        growing = g
+        // another Mac's recording shows only by growing that it runs: then to its live end, like our own
+        if g, duration > 0, let t = openedAt, Date().timeIntervalSince(t) < 10, time < 0.1, player.rate == 0 { toLive() }
+    }
+
+    // MARK: a recording on another Mac (shared folder)
+
+    private let io = DispatchQueue(label: "clipstudio.io", qos: .utility)      // never the main thread: a share can hang
+    private var openedAt: Date?
+    private var sizes: [URL: Int64] = [:]
+    private var grewAt: [URL: Date] = [:]
+    private var measuring: Set<URL> = []
+    /// The open file is on a network volume and not recorded here: its items can go to the Mac that records it.
+    @Published private(set) var away = false
+
+    /// shortcut: a running recording is one that grew in the last 10 s; a network that hangs longer looks like its end.
+    private func isGrowing(_ u: URL) -> Bool {
+        live.contains { $0.url == u } || grewAt[u].map { Date().timeIntervalSince($0) < 10 } ?? false
+    }
+
+    /// Opening the file again also makes the network volume ask for its size: else macOS keeps showing the old
+    /// length for seconds and the player doesn't see the new part.
+    private func measure(_ u: URL) {
+        guard measuring.insert(u).inserted else { return }
+        io.async { [weak self] in
+            var st = stat()
+            let fd = Darwin.open(u.path, O_RDONLY)
+            let ok = fd >= 0 && fstat(fd, &st) == 0
+            if fd >= 0 { close(fd) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.measuring.remove(u)
+                guard ok else { return }
+                if let old = self.sizes[u], st.st_size > old {
+                    self.grewAt[u] = Date()
+                    if u == self.url, self.unread { self.load(u) }     // opened before its first seconds were written
+                }
+                self.sizes[u] = st.st_size
+            }
+        }
+    }
+
+    private var syncing = false, syncAgain = false
+    /// Our markers into the sidecar file, and the other Mac's into the window.
+    private func sync() {
+        guard let u = url else { return }
+        guard !syncing else { syncAgain = true; return }
+        syncing = true
+        let mine = file
+        io.async { [weak self] in
+            let (merged, saved) = ClipMarkerFile.store(mine, for: u)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.syncing = false
+                if self.url == u {
+                    if self.saveFailed == saved { self.saveFailed = !saved }
+                    let now = merged.merged(with: self.file)
+                    if now != self.file { self.file = now; self.markers = now.markers }
+                }
+                if self.syncAgain { self.syncAgain = false; self.sync() }
+            }
+        }
     }
 
     // MARK: open
@@ -119,15 +185,27 @@ import AppKit
             message = L("TS 녹화는 Clip Studio에서 열 수 없습니다. 녹화 형식을 MOV 또는 MP4로 바꾸세요.")
             return
         }
+        if let old = url { let f = file; io.async { _ = ClipMarkerFile.store(f, for: old) } }     // a change still on its way to the file
         stopSequence()
         player.replaceCurrentItem(with: nil)
-        if let o = durationObserver { NotificationCenter.default.removeObserver(o) }
-        minder = nil
+        follow = false       // else the next file starts playing when it grows
         url = u
-        markers = ClipMarkerFile.load(u)
+        file = ClipMarkerFile().merged(with: ClipMarkerFile.read(u) ?? ClipMarkerFile())
+        markers = file.markers
         saveFailed = false
+        openedAt = Date()
+        away = (try? u.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false
+            && !Self.runningRecordings(engine).contains { $0.url == u }
         duration = 0; time = 0; message = ""
         refreshLive()
+        load(u)
+    }
+
+    private var unread = false      // the file could not be opened (yet)
+
+    private func load(_ u: URL) {
+        if let o = durationObserver { NotificationCenter.default.removeObserver(o) }
+        durationObserver = nil; minder = nil; unread = false
         let a = AVFragmentedAsset(url: u, options: nil)
         asset = a
         Task { [weak self] in
@@ -137,7 +215,8 @@ import AppKit
             let size = try? await video?.load(.naturalSize)
             let frame = try? await video?.load(.minFrameDuration)   // exact (1001/30000); nominalFrameRate is off on a file that just started
             guard let self, self.asset === a else { return }
-            guard let d, video != nil else { self.message = L("이 파일을 열 수 없습니다 (영상 없음 또는 아직 비어 있음)."); return }
+            guard let d, video != nil else { self.unread = true; self.message = L("이 파일을 열 수 없습니다 (영상 없음 또는 아직 비어 있음)."); return }
+            self.message = ""
             if let size, size.width > 0 { self.videoSize = size }
             if let frame, frame.isNumeric, frame.seconds > 0 { self.fps = 1 / frame.seconds }
             self.duration = d.seconds.isFinite ? d.seconds : 0
@@ -284,12 +363,16 @@ import AppKit
         guard let rec = Self.runningRecordings(engine).first else { return "No recording running" }
         let m = ClipMarker(time: max(0, Date().timeIntervalSince(rec.output.fileStartedAt)), category: cat,
                            note: v.count > 1 ? String(v[1].trimmingCharacters(in: .whitespaces).prefix(200)) : "")   // a remote caller: capped
-        var all = rec.url == url ? markers : ClipMarkerFile.load(rec.url)
+        var f = rec.url == url ? file : ClipMarkerFile.read(rec.url) ?? ClipMarkerFile()
+        var all = f.markers
         if Self.isRangeCategory(cat) { all.toggleRange(category: cat, at: m.time, note: m.note) } else { all.append(m) }
         if rec.url == url {
             markers = all.sorted { $0.time < $1.time }
         } else {
-            guard ClipMarkerFile.save(all, for: rec.url) else { return "Could not write the marker file" }
+            f.update(to: all)
+            guard ClipMarkerFile.store(f, for: rec.url).saved else { return "Could not write the marker file" }
+            // written at the same moment as the other Mac: no window here to put it back, so once more
+            io.asyncAfter(deadline: .now() + 2) { _ = ClipMarkerFile.store(f, for: rec.url) }
         }
         AppLog.info("Clip Studio marker \(names[cat]) at \(ClipMath.clock(m.time)) in \(rec.url.lastPathComponent)")
         return nil
@@ -319,12 +402,12 @@ import AppKit
 
     /// Clips for the director: exported as recorded, then a new item in the Video Cue input "Clip Studio", or added to
     /// the item `group`. Nothing goes on air by itself: an item plays when that input is put on Program, or
-    /// (`startOnAir` off) waits there on its first frame for GO.
-    func sendToItem(_ ms: [ClipMarker], name: String, group: UUID? = nil, startOnAir: Bool, pre: Double, post: Double) {
+    /// (`startOnAir` off) waits there on its first frame for GO. `away`: in the Video Cue of the Mac that records.
+    func sendToItem(_ ms: [ClipMarker], name: String, group: UUID? = nil, startOnAir: Bool, away: Bool = false, pre: Double, post: Double) {
         let ms = ms.filter { !$0.isOpen }
         guard url != nil, engine != nil, !ms.isEmpty else { return }
         let id = UUID()
-        airSets[id] = AirSet(name: name, group: group, startOnAir: startOnAir, left: ms.count)
+        airSets[id] = AirSet(name: name, group: group, startOnAir: startOnAir, away: away, left: ms.count)
         export(ms, pre: pre, post: post, vertical: false, cropX: 0.5, air: id)
     }
 
@@ -340,6 +423,7 @@ import AppKit
         } else { set.failed += 1 }
         airSets[id] = set.left > 0 ? set : nil
         guard set.left <= 0, !set.clips.isEmpty, let engine else { return }
+        if set.away { sendAway(set, folder: Self.clips(of: j.source)); return }
         guard let p = Self.airPlayer(engine) else { message = L("Video Cue 플레이어가 모두 사용 중입니다."); return }
         p.addItem(set.clips, named: set.name, to: set.group, startOnAir: set.startOnAir, toList: Self.airList)
         message = Lf("%@에 준비됨: %@", p.title, set.name)
@@ -368,8 +452,9 @@ import AppKit
     private func startJobs() {
         guard !exporting, let i = jobs.indices.first else { return }
         let j = jobs[i]
-        let grows = live.contains { $0.url == j.source }
-        let dur = j.source == url ? duration : .infinity
+        let grows = isGrowing(j.source)
+        // not in the window: our own recording is checked when it is read, another Mac's waits until it stops growing
+        let dur = j.source == url ? duration : live.contains { $0.url == j.source } ? .infinity : 0
         guard ClipMath.ready(end: j.range.upperBound, duration: dur, growing: grows) else {
             exportStatus[j.marker.id] = L("녹화를 기다리는 중…")
             guard !waiting else { return }   // one retry pending, not one per call
@@ -406,6 +491,93 @@ import AppKit
     }
 
     @Published private(set) var lastExport: URL?
+    nonisolated private static func clips(of recording: URL) -> URL { recording.deletingLastPathComponent().appendingPathComponent("Clips") }
+
+    // MARK: items to / from another Mac
+
+    static let receiveKey = "clipStudioReceive"
+    private var receiver: Timer?
+    private var taken: Set<String> = []      // item files dealt with, or our own
+
+    /// After launch: with "Receive items" on, look for items another Mac left in the Clips folder of our recordings.
+    func startReceiving(_ engine: SwitcherEngine) {
+        self.engine = engine
+        guard receiver == nil else { return }
+        receiver = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.receive() } }
+    }
+
+    private var receiving = false
+    private func receive() {
+        guard UserDefaults.standard.bool(forKey: Self.receiveKey), !receiving, let engine else { return }
+        let recs = engine.outputs.filter { $0.config.kind == .record }
+        let folders = Set(recs.map { ($0.config.recordFolder as NSString).expandingTildeInPath + "/Clips" }
+            + recs.filter { !$0.lastFile.isEmpty }.map { Self.clips(of: URL(fileURLWithPath: $0.lastFile)).path })
+        let skip = taken
+        receiving = true
+        io.async { [weak self] in
+            var found: [(URL, ClipItemFile?)] = []
+            for f in folders {
+                for n in ((try? FileManager.default.contentsOfDirectory(atPath: f)) ?? []).sorted()
+                where n.hasSuffix("." + ClipItemFile.ext) && !n.hasPrefix(".") && !skip.contains(n) {
+                    let u = URL(fileURLWithPath: f).appendingPathComponent(n)
+                    var item = (try? Data(contentsOf: u)).flatMap(ClipItemFile.read)
+                    if let i = item, !i.clips.allSatisfy({ FileManager.default.fileExists(atPath: f + "/" + $0.file) }) { item = nil }
+                    found.append((u, item))
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.receiving = false
+                for (u, item) in found { self.take(item, from: u) }
+            }
+        }
+    }
+
+    /// Into Video Cue like an item made here; one with the same name gets the clips added.
+    private func take(_ item: ClipItemFile?, from u: URL) {
+        taken.insert(u.lastPathComponent)
+        guard let item, let engine, let p = Self.airPlayer(engine) else {
+            AppLog.error("Clip Studio: could not take in \(u.lastPathComponent)")
+            io.async { try? FileManager.default.moveItem(at: u, to: u.appendingPathExtension(ClipItemFile.failedExt)) }
+            return
+        }
+        let folder = u.deletingLastPathComponent()
+        p.addItem(item.clips.map { c in
+            var v = VideoCue(path: folder.appendingPathComponent(c.file).path)
+            v.name = c.name; v.note = c.note
+            return v
+        }, named: item.item, to: airItems().first { $0.name == item.item }?.id, startOnAir: item.startOnAir, toList: Self.airList)
+        message = Lf("%@에 준비됨: %@", p.title, item.item)
+        AppLog.info("Clip Studio: item \(item.item) (\(item.clips.count) clips) from another Mac")
+        io.async { try? FileManager.default.removeItem(at: u) }
+    }
+
+    /// The item file next to the clips; then see whether the other Mac takes it.
+    private func sendAway(_ set: AirSet, folder: URL) {
+        let item = ClipItemFile(item: set.name, startOnAir: set.startOnAir, clips: set.clips.map {
+            .init(file: ($0.path as NSString).lastPathComponent, name: $0.name, note: $0.note) })
+        let u = folder.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000)).\(ClipItemFile.ext)")
+        let bad = u.appendingPathExtension(ClipItemFile.failedExt)
+        let failed = set.failed > 0 ? " · " + Lf("클립 %@개 실패", "\(set.failed)") : ""
+        taken.insert(u.lastPathComponent)
+        message = L("보내는 중…")
+        Task.detached(priority: .utility) { [weak self] in
+            var text = L("다른 맥이 아직 받지 않았습니다. 그 맥의 Clip Studio에서 '다른 맥에서 항목 받기'를 켜세요.")
+            do {
+                try JSONEncoder().encode(item).write(to: u, options: .atomic)
+                for _ in 0..<60 {       // a network drive can show new files up to a minute late
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                    if FileManager.default.fileExists(atPath: u.path) { continue }
+                    let refused = FileManager.default.fileExists(atPath: bad.path)
+                    if refused { try? FileManager.default.removeItem(at: bad) }
+                    text = refused ? Lf("다른 맥이 받을 수 없습니다: %@", item.item) : Lf("다른 맥에 준비됨: %@", item.item)
+                    break
+                }
+            } catch { text = Lf("내보내기 실패: %@", error.localizedDescription) }
+            let t = text + failed
+            await MainActor.run { self?.message = t }
+        }
+    }
 
     struct ExportError: LocalizedError { let errorDescription: String? }
 
@@ -417,7 +589,7 @@ import AppKit
             let m = j.marker
             guard let r = ClipMath.range(ClipMarker(time: j.range.lowerBound, end: j.range.upperBound, category: m.category),
                                          pre: 0, post: 0, duration: d) else { throw ExportError(errorDescription: L("마커가 파일 밖에 있습니다")) }
-            let folder = j.source.deletingLastPathComponent().appendingPathComponent("Clips")
+            let folder = clips(of: j.source)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let ext = j.vertical ? "mp4" : (j.source.pathExtension.lowercased() == "mp4" ? "mp4" : "mov")
             let cat = (0..<names.count).contains(m.category) ? names[m.category] : "\(m.category + 1)"
@@ -461,7 +633,7 @@ import AppKit
     func revealExports() {
         if let e = lastExport { NSWorkspace.shared.activateFileViewerSelecting([e]) }
         else if let u = url {
-            let f = u.deletingLastPathComponent().appendingPathComponent("Clips")
+            let f = Self.clips(of: u)
             NSWorkspace.shared.open(FileManager.default.fileExists(atPath: f.path) ? f : u.deletingLastPathComponent())
         }
     }
@@ -482,10 +654,12 @@ import AppKit
         }
     }
 
-    /// Test hook (ClipStudioTest): Value=state|live|play|seek:<s>|mark:<1-9>|playall|air[:<item>]|item[:play,restart,next,previous,<s>]|export|export916|fcpxml|xmeml — the answer is the state.
+    /// Test hook (ClipStudioTest): Value=state|live|play|seek:<s>|mark:<1-9>|playall|open:<file>|away:<item>|air[:<item>]|item[:play,restart,next,previous,<s>]|export|export916|fcpxml|xmeml — the answer is the state.
     func test(_ value: String) -> String? {
         let v = value.lowercased()
         if v == "live" { toLive() }
+        else if v.hasPrefix("open:") { open(URL(fileURLWithPath: String(value.dropFirst(5)))) }
+        else if v.hasPrefix("away:") { sendToItem(markers, name: String(value.dropFirst(5)), startOnAir: true, away: true, pre: 1, post: 1) }
         else if v == "play" { playPause() }
         else if v.hasPrefix("seek:"), let t = Double(v.dropFirst(5)) { seek(t) }
         else if v.hasPrefix("mark:"), let c = Int(v.dropFirst(5)), (1...9).contains(c) { addMarker(category: c - 1, inPoint: nil) }

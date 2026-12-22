@@ -449,6 +449,7 @@ enum AfterLaunch {
         VideohubEngine.shared.start()
         ScrollBench.install()
         HyperDeckEngine.shared.start()
+        MainActor.assumeIsolated { ClipStudio.shared.startReceiving(engine) }
         RecoveryModel.shared.resume(engine)   // restarted after a crash or freeze: bring back what was live
         UpdateCheck.shared.start { UpdateNotice.onAir }   // 10 s after launch, once per 24 h, never while live
         FocusGuard.shared.launch {
