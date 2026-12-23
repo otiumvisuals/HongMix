@@ -65,6 +65,10 @@ enum UISnapshots {
                         size: NSSize(width: 1640, height: 1100), to: path)
         case "clipstudio":
             return view(ClipStudioWindow().environment(engine), size: NSSize(width: 1180, height: 760), to: path)
+        case "satellites":
+            return view(SatellitesWindow().environment(engine), size: NSSize(width: 620, height: 420), to: path)
+        case "satellite":           // in satellite mode: the main window's content
+            return view(SatelliteWindow().environment(engine), size: NSSize(width: 1280, height: 800), to: path)
         case "clipstudio-edit":
             return view(ClipStudioWindow(editKeys: true).environment(engine), size: NSSize(width: 1180, height: 760), to: path)
         case "clipstudio-category":

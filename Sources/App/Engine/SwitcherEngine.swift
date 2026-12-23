@@ -724,7 +724,7 @@ final class SwitcherEngine {
         ScoreboardClocks.shared.engine = self
         captions.engine = self
         midi.start(engine: self)   // MIDI: CoreMIDI client, mappings, LED tally
-        ShortcutManager.shared.install(engine: self)
+        if !SatelliteMode.active { ShortcutManager.shared.install(engine: self) }      // they would act on the empty switcher here
         PTZManager.shared.attach(engine: self)   // PTZ: "Move to preset when put in Preview" hook (PTZ.swift)
         statsTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.publishStats()
@@ -4344,7 +4344,8 @@ struct ProjectFile: Codable {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("HongMix", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return base.appendingPathComponent("last-session.bmix")
+        // a satellite never touches the session of the Mac it runs on
+        return base.appendingPathComponent(SatelliteMode.active ? "satellite-session.bmix" : "last-session.bmix")
     }
 }
 
