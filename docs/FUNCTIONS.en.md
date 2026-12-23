@@ -58,11 +58,11 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | [Replay](#replay) | 33 | 46 | 2 |
 | [Talent Cue & Prompter](#talent-cue--prompter) | 20 | 20 | 20 |
 | [Scoreboard](#scoreboard) | 4 | 4 | 4 |
-| [Rundown, Schedule & Scripts](#rundown-schedule--scripts) | 9 | 9 | 6 |
+| [Rundown, Schedule & Scripts](#rundown-schedule--scripts) | 13 | 13 | 10 |
 | [Windows & UI](#windows--ui) | 22 | 23 | 23 |
 | [Remote Guests, Remote Studio & Devices (PTZ, HyperDeck, Videohub, MIDI)](#remote-guests-remote-studio--devices-ptz-hyperdeck-videohub-midi) | 87 | 96 | 74 |
 | [Test hooks](#appendix-test-hooks) | 56 | 56 | 56 |
-| **Total** | **589** | **783** | **378** |
+| **Total** | **593** | **787** | **382** |
 
 ## Transition
 
@@ -577,6 +577,10 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `ScriptStart` | Value=script name | Starts a script. |
 | `ScriptStop` | Value=script name | Stops a script. |
 | `ScriptStopAll` |  | Stops all scripts. |
+| `MacroPress` <sup>HM</sup> | Value=page/key or the key's text | Presses a Macro Panel key: 1/5 = page 1 (number or name), key 5 (left to right, top to bottom). |
+| `MacroHold` <sup>HM</sup> | Value=page/key or the key's text | Runs a Macro Panel key's hold steps, as if it was held for half a second. |
+| `MacroPage` <sup>HM</sup> | Value=page number, name, next or previous | Shows a page of the Macro Panel (a key with this function turns only the panel it is on). |
+| `MacroStopAll` <sup>HM</sup> |  | Stops all Macro Panel steps that are still waiting. |
 
 ## Windows & UI
 
@@ -584,7 +588,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 |---|---|---|
 | `OpenWindow` <sup>HM</sup> | Value=rundown\|replay\|scopes\|remotestudio\|avsync\|videohub\|hyperdeck\|datasources\|scripts\|audiomixer\|prompter\|talentcue\|videocue\|multilayouts\|toolviewer\|videocall\|multiview\|ptz\|statistics\|demo | Opens a tool window. |
 | `CloseWindow` <sup>HM</sup> | Value=window title or OpenWindow id | Closes that window like ⌘W. |
-| `ModuleAdd` <sup>HM</sup> | Value=audioMixer\|videoCue\|talentCue\|scoreboard\|replay\|ptz\|prompter | Adds a module column to the main window. |
+| `ModuleAdd` <sup>HM</sup> | Value=audioMixer\|videoCue\|talentCue\|scoreboard\|replay\|ptz\|prompter\|audioPlayer\|macros | Adds a module column to the main window. |
 | `ModuleClose` <sup>HM</sup> | Value=module | Closes the module column. |
 | `ModuleToggle` <sup>HM</sup> | Value=module | Opens or closes the module column. |
 | `SetMixerWidth` <sup>HM</sup> | Value=points (empty/auto = automatic) | Sets the audio mixer column width. |

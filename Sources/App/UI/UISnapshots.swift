@@ -65,6 +65,11 @@ enum UISnapshots {
                         size: NSSize(width: 1640, height: 1100), to: path)
         case "clipstudio":
             return view(ClipStudioWindow().environment(engine), size: NSSize(width: 1180, height: 760), to: path)
+        case "macros", "macros:edit":
+            return view(MacroPanelWindow().environment(engine), size: NSSize(width: 1040, height: 640), to: path)
+        case "macros:module":
+            return view(MacroPanelModule(module: ModuleConfig(kind: .macros)).environment(engine).background(Color(white: 0.12)),
+                        size: NSSize(width: 340, height: 300), to: path)
         case "satellites":
             return view(SatellitesWindow().environment(engine), size: NSSize(width: 620, height: 420), to: path)
         case "satellite":           // in satellite mode: the main window's content
