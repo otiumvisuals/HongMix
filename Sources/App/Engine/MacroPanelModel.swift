@@ -158,20 +158,23 @@ struct MacroPage: Codable, Equatable, Identifiable {
 /// What the project saves (`macroPanel`).
 struct MacroPanelDoc: Codable, Equatable {
     var pages: [MacroPage]
+    var theme = MacroTheme.hongmix
 
     static func blank() -> MacroPanelDoc { MacroPanelDoc(pages: [MacroPage(name: "1")]) }
     init(pages: [MacroPage]) { self.pages = pages }
-    private enum K: String, CodingKey { case pages }
+    private enum K: String, CodingKey { case pages, theme }
     /// Never throws: a damaged panel must not keep the whole project from opening.
     init(from d: Decoder) throws {
         let c = try? d.container(keyedBy: K.self)
         pages = Array(((try? c?.decode([Lossy<MacroPage>].self, forKey: .pages)) ?? []).compactMap(\.value).prefix(MacroPanelLimits.pages))
+        theme = (try? c?.decode(MacroTheme.self, forKey: .theme)) ?? .hongmix
         if pages.isEmpty { pages = [MacroPage(name: "1")] }
         var seen = Set<UUID>()
         for i in pages.indices where !seen.insert(pages[i].id).inserted { pages[i].id = UUID() }
     }
     /// Nothing made yet: the project file stays as it was.
-    var isBlank: Bool { pages.count == 1 && pages[0].isEmpty }
+    var isBlank: Bool { hasNoKeys && theme == .hongmix }
+    var hasNoKeys: Bool { pages.count == 1 && pages[0].isEmpty }
 
     /// A new page's name: the next number no page has (page keys find a page by its name).
     var newPageName: String {

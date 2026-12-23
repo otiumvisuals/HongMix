@@ -97,6 +97,19 @@ named.pages[0].updateSteps { $0.wait = 5 }
 var steps = MacroKey("s", [MacroAction("Cut")]); steps.release = [MacroAction("Fade")]; steps.updateSteps { $0.wait = 7 }
 check(steps.press[0].wait == 7 && steps.release[0].wait == 7, "every step of a key")
 
+// themes: readable on every colour, lit always differs from idle
+let palette = ["", "#2A2A2E", "#8E1616", "#D21F1F", "#C4570C", "#E0A010", "#1E7A34", "#0E7C86", "#1F56C4", "#6A35B8", "#B8327A", "#E8E8E8", "#1E9E3C", "#E08A10", "#000000", "#FFFFFF", "#808080", "#00FF00"]
+for th in MacroTheme.allCases {
+    let worst = palette.flatMap { c in ["", "#FFFF00", "#101010"].flatMap { t in [false, true].map { l in th.look(color: c, textColor: t, lit: l) } } }.map { $0.ink.contrast($0.fill) }.min()!
+    check(worst >= 3, "\(th): text readable on every colour (lowest contrast \((worst * 10).rounded() / 10))")
+    check(palette.allSatisfy { th.look(color: $0, lit: true) != th.look(color: $0, lit: false) }, "\(th): lit looks different")
+}
+check(MacroTheme.hongmix.look(color: "", textColor: "#FFFF00", lit: false).ink == MacroRGB("#FFFF00"), "own text colour is kept where it reads")
+check(MacroTheme.daylight.look(color: "", textColor: "#FFFF00", lit: false).ink == .black, "… and replaced where it doesn't")
+var styled = MacroPanelDoc(pages: [MacroPage(name: "1")]); styled.theme = .line
+check(try !styled.isBlank && JSONDecoder().decode(MacroPanelDoc.self, from: JSONEncoder().encode(styled)).theme == .line, "the theme is saved")
+check(try JSONDecoder().decode(MacroPanelDoc.self, from: Data(#"{"pages":[],"theme":"neon"}"#.utf8)).theme == .hongmix && o.rows == 3, "unknown theme = standard")
+
 // functions
 check(MacroFunction.names("MasterOverlay1–2{,In,Out}") == ["MasterOverlay1", "MasterOverlay2", "MasterOverlay1In", "MasterOverlay2In", "MasterOverlay1Out", "MasterOverlay2Out"], "names: number range and choices")
 check(MacroFunction.names("Bus[A–G]Solo").count == 7 && MacroFunction.names("Cut") == ["Cut"], "names: letters")

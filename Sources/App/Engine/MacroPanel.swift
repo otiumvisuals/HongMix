@@ -73,7 +73,8 @@ final class MacroPanel: ObservableObject {
     }
     /// Adds the file's pages after the ones here (nothing is replaced).
     func importPages(from url: URL) throws {
-        var new = try JSONDecoder().decode(MacroPanelDoc.self, from: Data(contentsOf: url)).pages
+        let file = try JSONDecoder().decode(MacroPanelDoc.self, from: Data(contentsOf: url))
+        var new = file.pages
         guard new.contains(where: { !$0.isEmpty }) else { throw CocoaError(.fileReadCorruptFile) }
         let ids = Dictionary(uniqueKeysWithValues: new.map { ($0.id.uuidString, UUID()) })
         for i in new.indices {                      // new ids; page keys in the file follow their page
@@ -83,7 +84,7 @@ final class MacroPanel: ObservableObject {
             }
         }
         edit("import") { d in
-            if d.isBlank { d.pages = new } else { d.pages = Array((d.pages + new).prefix(MacroPanelLimits.pages)) }
+            if d.hasNoKeys { d.pages = new; d.theme = file.theme } else { d.pages = Array((d.pages + new).prefix(MacroPanelLimits.pages)) }
         }
         if let first = new.first, doc.pages.contains(where: { $0.id == first.id }) { show(first.id, in: Self.windowPanel) }
     }

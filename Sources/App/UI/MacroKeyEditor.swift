@@ -36,6 +36,13 @@ struct MacroPageEditor: View {
                         .font(.caption).foregroundColor(BC.amber).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            MacroSection(L("디자인")) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), spacing: 6) {
+                    ForEach(MacroTheme.allCases) { MacroThemeTile(theme: $0) }
+                }
+                Text(L("모든 페이지에 적용됩니다. 버튼의 색과 텍스트는 그대로입니다.")).font(.caption).foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             MacroSection(L("준비된 버튼 추가")) {
                 Text(L("빈 자리에 놓입니다. 나중에 자유롭게 바꿀 수 있습니다.")).font(.caption).foregroundColor(.secondary)
                 ForEach(MacroStarter.allCases) { s in
@@ -63,6 +70,56 @@ struct MacroPageEditor: View {
         var left = 0
         panel.editPage(page.id, "starter\(s.rawValue)\(page.positions.count)") { left = $0.fill(keys) }
         note = keys.isEmpty ? L("아직 입력이 없습니다.") : left > 0 ? Lf("버튼 %@개는 자리가 없어 넣지 못했습니다. 판을 키우거나 페이지를 추가하세요.", "\(left)") : ""
+    }
+}
+
+/// One theme to choose: an idle key, a coloured key and a lit key, drawn like the real ones.
+private struct MacroThemeTile: View {
+    @ObservedObject private var panel = MacroPanel.shared
+    let theme: MacroTheme
+
+    private var name: String {
+        switch theme {
+        case .hongmix: "HongMix"
+        case .switcher: "Switcher"
+        case .lcd: "LCD"
+        case .line: L("라인")
+        case .contrast: L("고대비")
+        case .daylight: L("밝은 곳")
+        }
+    }
+    private var hint: String {
+        switch theme {
+        case .hongmix: L("HongMix의 다른 버튼과 같은 모양")
+        case .switcher: L("스위처 패널처럼: 켜질 때까지 어둡고, 켜지면 밝게 빛남")
+        case .lcd: L("Stream Deck처럼: 유리 아래의 작은 화면")
+        case .line: L("어두운 부조정실용: 켜질 때까지 색은 선으로만")
+        case .contrast: L("멀리서도 읽히는 큰 글자, 켜지면 흰 테두리 (색을 구별하지 않아도 보임)")
+        case .daylight: L("야외나 밝은 방을 위한 밝은 버튼")
+        }
+    }
+    private static let samples: [MacroFace] = {
+        var live = MacroKey("ON", color: MacroLamp.live.rawValue)
+        live.lamp = false
+        var lit = MacroFace(live, [:]); lit.lit = true
+        return [MacroFace(MacroKey("1"), [:]), MacroFace(MacroKey("2", color: "#1F56C4"), [:]), lit]
+    }()
+
+    var body: some View {
+        let on = panel.doc.theme == theme
+        Button { panel.edit("theme") { $0.theme = theme } } label: {
+            VStack(spacing: 6) {
+                HStack(spacing: 5) { ForEach(Array(Self.samples.enumerated()), id: \.offset) { MacroKeyView(face: $1, theme: theme, side: 40) } }
+                Text(name).font(.system(size: 11, weight: .semibold)).foregroundColor(on ? BC.amber : .primary).lineLimit(1)
+            }
+            .padding(.vertical, 8).frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.25)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? BC.amber : BC.line, lineWidth: on ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(hint)
+        .accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityHint(hint)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 }
 

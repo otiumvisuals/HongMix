@@ -6,5 +6,5 @@ cd "$(dirname "$0")/../.."
 OUT="${1:-${TMPDIR:-/tmp}/hongmix-macros-test}"
 mkdir -p "$OUT"
 swiftc -O -module-cache-path "$OUT/mcache" -o "$OUT/macros_test" \
-  Sources/App/Engine/MacroPanelModel.swift tests/macros/main.swift
+  Sources/App/Engine/MacroPanelModel.swift Sources/App/Engine/MacroTheme.swift tests/macros/main.swift
 "$OUT/macros_test" docs/api/functions.json
