@@ -3736,7 +3736,7 @@ final class SwitcherEngine {
         ducking = project.ducking ?? DuckSettings()
         if let r = project.replay { ReplayEngine.shared.settings = r }
         VideoCueEngine.shared.load(project.videoCue ?? VideoCueList(), lists: project.videoCueLists, shown: project.videoCueShown ?? 0)
-        MacroPanel.shared.load(project.macroPanel, engine: self)
+        MacroPanel.shared.load(project.macroPanel, modules: project.bottomLayout?.modules ?? [], engine: self)
         AudioPlayerEngine.shared.load(project.audioPlayer)       // stopped: nothing plays on load
         let more = project.videoCuePlayers ?? []
         // players the file doesn't have (made in the last project) start empty

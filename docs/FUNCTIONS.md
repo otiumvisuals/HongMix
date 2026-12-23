@@ -58,11 +58,11 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | [리플레이 (Replay)](#리플레이-replay) | 33 | 46 | 2 |
 | [Talent Cue · 프롬프터 (Talent/Prompter)](#talent-cue--프롬프터-talentprompter) | 20 | 20 | 20 |
 | [스코어보드 (Scoreboard)](#스코어보드-scoreboard) | 4 | 4 | 4 |
-| [런다운 · 예약 · 스크립트 (Rundown & Schedule)](#런다운--예약--스크립트-rundown--schedule) | 13 | 13 | 10 |
+| [런다운 · 예약 · 스크립트 (Rundown & Schedule)](#런다운--예약--스크립트-rundown--schedule) | 15 | 15 | 12 |
 | [창 · 화면 (Windows & UI)](#창--화면-windows--ui) | 22 | 23 | 23 |
 | [원격 게스트 · Remote Studio · 장비 (PTZ, HyperDeck, Videohub, MIDI)](#원격-게스트--remote-studio--장비-ptz-hyperdeck-videohub-midi) | 87 | 96 | 74 |
 | [시험용 함수 (Test hooks)](#부록-시험용-함수-test-hooks) | 56 | 56 | 56 |
-| **합계** | **593** | **787** | **382** |
+| **합계** | **595** | **789** | **384** |
 
 ## 전환 (Transition)
 
@@ -577,8 +577,10 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `ScriptStart` | Value=script name | 스크립트를 시작합니다. |
 | `ScriptStop` | Value=script name | 스크립트를 멈춥니다. |
 | `ScriptStopAll` |  | 모든 스크립트를 멈춥니다. |
-| `MacroPress` <sup>HM</sup> | Value=page/key or the key's text | 매크로 패널 버튼을 누릅니다: 1/5 = 1페이지(번호 또는 이름)의 5번 버튼 (왼쪽 위부터 차례로). |
-| `MacroHold` <sup>HM</sup> | Value=page/key or the key's text | 매크로 패널 버튼을 길게 눌렀을 때의 동작을 실행합니다. |
+| `MacroPress` <sup>HM</sup> | Value=page/key or the key's text | 매크로 패널 버튼을 눌렀다 뗍니다: 1/5 = 1페이지(왼쪽부터 번호, 또는 이름)의 5번 버튼 (왼쪽 위부터 차례로). |
+| `MacroHold` <sup>HM</sup> | Value=page/key or the key's text | 매크로 패널 버튼을 길게 눌렀다 뗀 것처럼 길게 동작과 뗌 동작을 실행합니다. |
+| `MacroPanelOn` <sup>HM</sup> | Value=page/key or the key's text | 다른 곳의 버튼(Companion, 컨트롤러)이 매크로 패널 버튼을 누르기 시작합니다: 누름 동작, 또는 0.5초 뒤 길게 동작. 뗄 때 MacroPanelOff를 보내세요. |
+| `MacroPanelOff` <sup>HM</sup> | Value=page/key or the key's text | 버튼에서 손을 뗍니다: 뗌 동작을 실행합니다. |
 | `MacroPage` <sup>HM</sup> | Value=page number, name, next or previous | 매크로 패널의 페이지를 보여 줍니다 (버튼에 넣으면 그 버튼이 있는 판만 바뀝니다). |
 | `MacroStopAll` <sup>HM</sup> |  | 아직 기다리는 매크로 단계를 모두 멈춥니다. |
 

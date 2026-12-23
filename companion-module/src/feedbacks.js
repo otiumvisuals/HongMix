@@ -1,6 +1,6 @@
 import { combineRgb } from '@companion-module/base'
 import { choices, ccuCameraOption, ccuControlOption } from './actions.js'
-import { feedbackState, macroStyle } from './state.js'
+import { feedbackState } from './state.js'
 import { FEATURES } from './features.js'
 import { compare, inputStateFields, valueAt } from './functions.js'
 
@@ -93,14 +93,6 @@ export function feedbackDefinitions(self) {
 		data_freeze: fb('Data: freeze while on air is on', RED, [dataSource]),
 	}
 	for (const [id, d] of Object.entries(defs)) d.callback = (f) => feedbackState(self.state, id, f.options)
-
-	// Macro Panel (HongMix 3.0.2+): the button looks like the key in HongMix
-	defs.macro_key = {
-		type: 'advanced',
-		name: 'Macro Panel: show the key (text and colour from HongMix)',
-		options: [{ type: 'dropdown', id: 'key', label: 'Key (page/key)', choices: c.macros, default: c.macros[0]?.id ?? '1/1', allowCustom: true }],
-		callback: (f) => macroStyle(self.state, f.options.key),
-	}
 
 	// generated from functions.json's state paths and /api/state (HongMix 2.9.5+)
 	const fields = inputStateFields()

@@ -58,11 +58,11 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | [Replay](#replay) | 33 | 46 | 2 |
 | [Talent Cue & Prompter](#talent-cue--prompter) | 20 | 20 | 20 |
 | [Scoreboard](#scoreboard) | 4 | 4 | 4 |
-| [Rundown, Schedule & Scripts](#rundown-schedule--scripts) | 13 | 13 | 10 |
+| [Rundown, Schedule & Scripts](#rundown-schedule--scripts) | 15 | 15 | 12 |
 | [Windows & UI](#windows--ui) | 22 | 23 | 23 |
 | [Remote Guests, Remote Studio & Devices (PTZ, HyperDeck, Videohub, MIDI)](#remote-guests-remote-studio--devices-ptz-hyperdeck-videohub-midi) | 87 | 96 | 74 |
 | [Test hooks](#appendix-test-hooks) | 56 | 56 | 56 |
-| **Total** | **593** | **787** | **382** |
+| **Total** | **595** | **789** | **384** |
 
 ## Transition
 
@@ -577,8 +577,10 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `ScriptStart` | Value=script name | Starts a script. |
 | `ScriptStop` | Value=script name | Stops a script. |
 | `ScriptStopAll` |  | Stops all scripts. |
-| `MacroPress` <sup>HM</sup> | Value=page/key or the key's text | Presses a Macro Panel key: 1/5 = page 1 (number or name), key 5 (left to right, top to bottom). |
-| `MacroHold` <sup>HM</sup> | Value=page/key or the key's text | Runs a Macro Panel key's hold steps, as if it was held for half a second. |
+| `MacroPress` <sup>HM</sup> | Value=page/key or the key's text | Presses a Macro Panel key and lets go: 1/5 = page 1 (counted from the left, or its name), key 5 (left to right, top to bottom). |
+| `MacroHold` <sup>HM</sup> | Value=page/key or the key's text | Runs a Macro Panel key's hold steps and then its release steps, as if it was held for half a second and let go. |
+| `MacroPanelOn` <sup>HM</sup> | Value=page/key or the key's text | A button elsewhere (Companion, a controller) goes down on a Macro Panel key: press steps, or hold steps after half a second. Send MacroPanelOff when it is let go. |
+| `MacroPanelOff` <sup>HM</sup> | Value=page/key or the key's text | The button is let go: runs the key's release steps. |
 | `MacroPage` <sup>HM</sup> | Value=page number, name, next or previous | Shows a page of the Macro Panel (a key with this function turns only the panel it is on). |
 | `MacroStopAll` <sup>HM</sup> |  | Stops all Macro Panel steps that are still waiting. |
 

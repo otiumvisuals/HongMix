@@ -1,7 +1,6 @@
 import { combineRgb } from '@companion-module/base'
 import { addCcuPresets } from './ccu-presets.js'
 import { FEATURES } from './features.js'
-import { macroKeys } from './state.js'
 
 const WHITE = combineRgb(255, 255, 255)
 const BLACK = combineRgb(0, 0, 0)
@@ -296,16 +295,16 @@ export function presetDefinitions(state) {
 		],
 	})
 
-	// Macro Panel (HongMix 3.0.2+): one button per key, with the text and colour it has in HongMix
-	const byMacro = expr('$(local:macro)')
-	p.macro_key = simple('Macro Panel key', '$(local:macro)', 'macro_press', { key: byMacro, mode: 'MacroPress' },
-		[{ feedbackId: 'macro_key', options: { key: byMacro } }], 'auto', [local('macro', '1/1')])
+	// Macro Panel (HongMix 3.0.2+): key 1–32 of page 1 as plain buttons; down and up go through, so holding works too
+	const macro = (mode) => ({ actionId: 'macro_press', options: { page: expr('$(local:page)'), key: expr('$(local:key)'), mode } })
+	p.macro_key = { ...simple('Macro Panel key', 'MACRO\n$(local:page)/$(local:key)', 'macro_press', {}, [], 'auto', [local('page', 1), local('key', 1)]),
+		steps: [{ down: [macro('MacroPanelOn')], up: [macro('MacroPanelOff')] }] }
 	S.push({
 		id: 'macros',
 		name: 'Macro Panel',
-		description: 'The keys you made in HongMix › Macro Panel, with the same text and colour',
-		definitions: [{ id: 'macro_keys_t', type: 'template', name: 'Keys', presetId: 'macro_key', templateVariableName: 'macro',
-			templateValues: macroKeys(state).map((m) => ({ name: m.label, value: m.id })) }],
+		description: 'Each button presses one key of the Macro Panel in HongMix (4 × 4 = key 1–16). For another page change "page" on the button.',
+		definitions: [{ id: 'macro_keys_t', type: 'template', name: 'Keys of page 1', presetId: 'macro_key', templateVariableName: 'key',
+			templateValues: Array.from({ length: 32 }, (_, i) => ({ name: `Key ${i + 1}`, value: i + 1 })) }],
 	})
 
 	addCcuPresets(state, p, S)

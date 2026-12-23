@@ -67,7 +67,7 @@ struct MacroPanelWindow: View {
     }
 
     private func addPage(like p: MacroPage) {
-        let new = MacroPage(name: "\(panel.doc.pages.count + 1)", columns: p.columns, rows: p.rows)
+        let new = MacroPage(name: panel.doc.newPageName, columns: p.columns, rows: p.rows)
         panel.edit("addpage") { $0.pages.append(new) }
         panel.show(new.id, in: MacroPanel.windowPanel)
     }
@@ -176,11 +176,7 @@ private struct MacroPanelMenu: View {
 
 enum MacroColor {
     static func color(_ hex: String) -> Color? { HexColor.parse(hex).map { Color(red: $0.0, green: $0.1, blue: $0.2) } }
-    /// White, or black on a light key.
-    static func readable(on hex: String) -> Color {
-        guard let c = HexColor.parse(hex) else { return .white }
-        return 0.299 * c.0 + 0.587 * c.1 + 0.114 * c.2 > 0.6 ? .black : .white
-    }
+    static func color(_ c: MacroRGB) -> Color { Color(red: c.r, green: c.g, blue: c.b) }
     static func hex(_ c: Color) -> String {
         guard let n = NSColor(c).usingColorSpace(.sRGB) else { return "" }
         return String(format: "#%02X%02X%02X", Int((n.redComponent * 255).rounded()), Int((n.greenComponent * 255).rounded()), Int((n.blueComponent * 255).rounded()))
@@ -205,7 +201,7 @@ struct MacroGrid: View {
             ZStack(alignment: .topLeading) {
                 ForEach(page.positions, id: \.self) { p in
                     let place = MacroPanel.Place(page: page.id, pos: p), r = m.rect(p)
-                    MacroKeyView(face: page[p] == nil ? nil : faces[p] ?? MacroFace(page[p]!, [:]), side: m.side,
+                    MacroKeyView(face: page[p] == nil ? nil : faces[p] ?? MacroFace(page[p]!, [:]), theme: panel.doc.theme, side: m.side,
                                  pressed: down == p && !editing, running: panel.running.contains(place), failed: panel.failed[place],
                                  outline: !editing ? nil : drop == p ? BC.ok : panel.selected == p ? BC.amber : nil, editing: editing)
                         .frame(width: m.side, height: m.side)
@@ -213,10 +209,10 @@ struct MacroGrid: View {
                         .accessibilityAction { press(place) }
                 }
                 MacroMouse(size: m, editing: editing, down: { p in
-                    if editing { panel.selected = p } else { down = p; MacroPresser.shared.down(.init(page: page.id, pos: p), panel: name) }
+                    if editing { panel.selected = p } else { down = p; panel.down(.init(page: page.id, pos: p), source: name, panel: name) }
                 }, up: {
                     down = nil
-                    if !editing { MacroPresser.shared.up() }
+                    panel.up(source: name)
                 }, drag: { drop = $0 }, dropped: { a, b in
                     drop = nil
                     guard let b else { return }
@@ -228,7 +224,7 @@ struct MacroGrid: View {
             }
         }
         .onAppear { panel.appeared(name, engine: engine) }
-        .onDisappear { panel.disappeared(name); MacroPresser.shared.up() }      // a PTZ key held down must still stop
+        .onDisappear { panel.disappeared(name); panel.up(source: name) }      // a PTZ key held down must still stop
     }
 
     private func press(_ place: MacroPanel.Place) {
@@ -267,32 +263,6 @@ struct MacroGridSize: Equatable {
         guard q.x >= x, q.y >= y else { return nil }
         let p = MacroPos(Int((q.x - x) / (side + gap)), Int((q.y - y) / (side + gap)))
         return p.column < columns && p.row < rows && rect(p).contains(q) ? p : nil
-    }
-}
-
-/// Press, hold and release of the one key the mouse is on.
-@MainActor private final class MacroPresser {
-    static let shared = MacroPresser()
-    private var current: (place: MacroPanel.Place, panel: String)?
-    private var holding: DispatchWorkItem?
-
-    func down(_ place: MacroPanel.Place, panel: String) {
-        up()
-        current = (place, panel)
-        let key = MacroPanel.shared.doc.pages.first { $0.id == place.page }?[place.pos]
-        guard let key, !key.hold.isEmpty else { MacroPanel.shared.run(place, .press, panel: panel); return }
-        let w = DispatchWorkItem { [weak self] in
-            self?.holding = nil
-            MacroPanel.shared.run(place, .hold, panel: panel)
-        }
-        holding = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
-    }
-    func up() {
-        guard let c = current else { return }
-        current = nil
-        if let w = holding { w.cancel(); holding = nil; MacroPanel.shared.run(c.place, .press, panel: c.panel) }   // short press
-        MacroPanel.shared.run(c.place, .release, panel: c.panel)
     }
 }
 
@@ -351,37 +321,40 @@ private struct MacroMouse: NSViewRepresentable {
     }
 }
 
-private struct MacroKeyView: View {
+struct MacroKeyView: View {
     let face: MacroFace?
+    let theme: MacroTheme
     let side: CGFloat
-    let pressed: Bool, running: Bool
-    let failed: String?
-    let outline: Color?
-    let editing: Bool
+    var pressed = false, running = false
+    var failed: String? = nil
+    var outline: Color? = nil
+    var editing = false
 
     var body: some View {
-        let r = side * 0.13
+        let shape = RoundedRectangle(cornerRadius: side * theme.radius, style: .continuous)
+        let look = face.map { theme.look(color: $0.color, textColor: $0.textColor, lit: $0.lit) }
         ZStack {
-            if let f = face {
-                let fill = MacroColor.color(f.color)
-                RoundedRectangle(cornerRadius: r, style: .continuous).fill(fill ?? ReplayKey.neutral)
-                if let d = f.image, !f.lit || f.symbol.isEmpty, let img = MacroImages.image(d) {
-                    Image(nsImage: img).resizable().scaledToFill().frame(width: side, height: side)
-                        .clipShape(RoundedRectangle(cornerRadius: r, style: .continuous))
-                        .opacity(f.lit ? 0.45 : 1)
+            if let f = face, let look {
+                shape.fill(MacroColor.color(look.fill))
+                if look.glow > 0 {
+                    shape.fill(RadialGradient(colors: [.white.opacity(look.glow), .clear], center: .center, startRadius: 0, endRadius: side * 0.62))
                 }
-                MacroRelief(radius: r)
-                label(f)
+                if let d = f.image, !f.lit || f.symbol.isEmpty, let img = MacroImages.image(d) {
+                    Image(nsImage: img).resizable().scaledToFill().frame(width: side, height: side).clipShape(shape).opacity(f.lit ? 0.45 : 1)
+                }
+                MacroRelief(theme: theme, shape: shape)
+                if let line = look.line {
+                    VStack { Spacer(minLength: 0); Rectangle().fill(MacroColor.color(line)).frame(height: max(2, side * 0.075)) }.clipShape(shape)
+                }
+                label(f, MacroColor.color(look.ink)).padding(.bottom, look.line == nil ? 0 : side * 0.06)
             } else {
-                RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color.black.opacity(0.28))
+                shape.fill(Color.black.opacity(0.28))
                 if editing { Image(systemName: "plus").font(.system(size: side * 0.18)).foregroundColor(Color.white.opacity(0.18)) }
             }
         }
         .frame(width: side, height: side)
-        .overlay {
-            RoundedRectangle(cornerRadius: r, style: .continuous)
-                .strokeBorder(outline ?? (face?.lit == true ? Color.white.opacity(0.35) : Color.black.opacity(0.5)), lineWidth: outline == nil ? 1 : 3)
-        }
+        .overlay { shape.strokeBorder(look.map { MacroColor.color($0.edge) } ?? Color.black.opacity(0.5), lineWidth: max(1, side * (look?.frame ?? 0))) }
+        .overlay { if let outline { shape.strokeBorder(outline, lineWidth: 3) } }
         .overlay(alignment: .topTrailing) {
             if failed != nil {
                 Image(systemName: "exclamationmark.triangle.fill").font(.system(size: max(10, side * 0.2))).foregroundColor(BC.warn).padding(side * 0.07)
@@ -397,14 +370,14 @@ private struct MacroKeyView: View {
         .accessibilityAddTraits(.isButton)
     }
 
-    @ViewBuilder private func label(_ f: MacroFace) -> some View {
-        let ink = MacroColor.color(f.textColor) ?? MacroColor.readable(on: f.color)
+    @ViewBuilder private func label(_ f: MacroFace, _ ink: Color) -> some View {
+        let auto = (f.symbol.isEmpty ? 24 : 17) * theme.textScale
         VStack(spacing: side * 0.04) {
             if !f.symbol.isEmpty {
                 Image(systemName: f.symbol).font(.system(size: side * (f.text.isEmpty ? 0.42 : 0.28), weight: .semibold))
             }
             if !f.text.isEmpty {
-                Text(f.text).font(.system(size: side * CGFloat(f.size > 0 ? f.size : f.symbol.isEmpty ? 24 : 17) / 100, weight: .bold).monospacedDigit())
+                Text(f.text).font(.system(size: side * (f.size > 0 ? Double(f.size) : auto) / 100, weight: theme == .contrast ? .heavy : theme == .line ? .semibold : .bold).monospacedDigit())
                     .multilineTextAlignment(.center).lineLimit(f.symbol.isEmpty ? 4 : 2).minimumScaleFactor(0.45)
             }
         }
@@ -413,17 +386,25 @@ private struct MacroKeyView: View {
     }
 }
 
-/// The key's relief in the hardware look, under its text. Not hmBevel: its picture is made for small keys and shows a band
-/// across a large one.
+/// The key's surface, under its text. Not hmBevel: its picture is made for small keys and shows a band across a large one.
 private struct MacroRelief: View {
-    let radius: CGFloat
+    let theme: MacroTheme
+    let shape: RoundedRectangle
     var body: some View {
-        if AppLook.hardware {
-            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-            shape.fill(LinearGradient(stops: [.init(color: .white.opacity(0.13), location: 0), .init(color: .white.opacity(0.02), location: 0.45),
-                                              .init(color: .black.opacity(0.16), location: 1)], startPoint: .top, endPoint: .bottom))
-            shape.inset(by: 1).strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .top, endPoint: .center))
+        switch theme {
+        case .hongmix: if AppLook.hardware { cap(0.13, 0.16, 0.28) }
+        case .switcher: cap(0.10, 0.24, 0.22)
+        case .daylight: cap(0.35, 0.07, 0.7)
+        case .lcd:              // the glass
+            shape.fill(LinearGradient(stops: [.init(color: .white.opacity(0.16), location: 0), .init(color: .white.opacity(0.05), location: 0.42),
+                                              .init(color: .clear, location: 0.43)], startPoint: .topLeading, endPoint: .bottomTrailing))
+        case .line, .contrast: EmptyView()
         }
+    }
+    @ViewBuilder private func cap(_ top: Double, _ bottom: Double, _ rim: Double) -> some View {
+        shape.fill(LinearGradient(stops: [.init(color: .white.opacity(top), location: 0), .init(color: .white.opacity(0.02), location: 0.45),
+                                          .init(color: .black.opacity(bottom), location: 1)], startPoint: .top, endPoint: .bottom))
+        shape.inset(by: 1).strokeBorder(LinearGradient(colors: [.white.opacity(rim), .clear], startPoint: .top, endPoint: .center))
     }
 }
 
