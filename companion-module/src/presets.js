@@ -1,6 +1,7 @@
 import { combineRgb } from '@companion-module/base'
 import { addCcuPresets } from './ccu-presets.js'
 import { FEATURES } from './features.js'
+import { macroKeys } from './state.js'
 
 const WHITE = combineRgb(255, 255, 255)
 const BLACK = combineRgb(0, 0, 0)
@@ -293,6 +294,18 @@ export function presetDefinitions(state) {
 			{ id: 'me2_keys', type: 'simple', name: 'ME 2 keys', presets: me2Row3 },
 			{ id: 'me2_both', type: 'simple', name: 'Both MEs and Master', presets: me2Row4 },
 		],
+	})
+
+	// Macro Panel (HongMix 3.0.2+): one button per key, with the text and colour it has in HongMix
+	const byMacro = expr('$(local:macro)')
+	p.macro_key = simple('Macro Panel key', '$(local:macro)', 'macro_press', { key: byMacro, mode: 'MacroPress' },
+		[{ feedbackId: 'macro_key', options: { key: byMacro } }], 'auto', [local('macro', '1/1')])
+	S.push({
+		id: 'macros',
+		name: 'Macro Panel',
+		description: 'The keys you made in HongMix › Macro Panel, with the same text and colour',
+		definitions: [{ id: 'macro_keys_t', type: 'template', name: 'Keys', presetId: 'macro_key', templateVariableName: 'macro',
+			templateValues: macroKeys(state).map((m) => ({ name: m.label, value: m.id })) }],
 	})
 
 	addCcuPresets(state, p, S)

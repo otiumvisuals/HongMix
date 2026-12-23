@@ -24,6 +24,21 @@ export function inputName(state, number) {
 	return state?.inputs?.find((i) => i.number === number)?.name ?? ''
 }
 
+/** Macro Panel keys (HongMix 3.0.2+) as dropdown choices: "1/5" = page 1, key 5. */
+export const macroKeys = (state) =>
+	(state?.macros ?? []).map((m) => ({ id: m.id, label: `${m.page || m.id.split('/')[0]} · ${String(m.name).replace(/\s+/g, ' ') || m.id} (${m.id})` }))
+
+const rgb = (hex) => (/^#[0-9a-f]{6}$/i.test(hex ?? '') ? parseInt(hex.slice(1), 16) : undefined)
+
+/** What a Macro Panel key shows now, as a Companion button style: the same text and colour as in HongMix. */
+export function macroStyle(state, id) {
+	const m = (state?.macros ?? []).find((x) => x.id === String(id ?? '').trim())
+	if (!m) return {}
+	const bg = rgb(m.color) ?? 0x1e1e1e
+	const light = 0.299 * (bg >> 16) + 0.587 * ((bg >> 8) & 255) + 0.114 * (bg & 255) > 153
+	return { text: m.text, bgcolor: bg, color: rgb(m.textColor) ?? (light ? 0x000000 : 0xffffff) }
+}
+
 /** Data sources (3.0.0) that have not read well lately (stale or failed); `name` empty = any, else that source only. */
 export function staleSources(state, name = '') {
 	const want = String(name ?? '').trim().toLowerCase()
@@ -367,5 +382,6 @@ export function shapeKey(state) {
 		ccuCameras(state).map((c) => [c.cam, c.input, c.name]),
 		(state.dataSources ?? []).map((d) => d.name),
 		(state.virtualPTZ ?? []).map((v) => [v.input, v.name]),
+		macroKeys(state),
 	])
 }

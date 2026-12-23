@@ -66,3 +66,26 @@ test('Data preset page: every action and feedback exists, row actions send the s
 		['TitleNextRow', { Input: '3' }],
 	])
 })
+
+test('Macro Panel (3.0.2): a button per key that presses it and looks like it', async () => {
+	const st = { ...state, macros: [
+		{ id: '1/1', page: 'Regie', name: '{input}', text: 'Cam 1', color: '#D21F1F', textColor: '', lit: true },
+		{ id: '1/2', page: 'Regie', name: 'Wit', text: 'Wit', color: '#E8E8E8', textColor: '', lit: false },
+		{ id: '2/3', page: '', name: 'REC\n{rec}', text: 'REC\n0:12', color: '', textColor: '#FFFF00', lit: false }] }
+	const { structure, presets } = presetDefinitions(st)
+	const t = structure.find((s) => s.id === 'macros').definitions[0]
+	assert.deepEqual(t.templateValues.map((v) => v.value), ['1/1', '1/2', '2/3'])
+	assert.equal(t.templateValues[2].name, '2 · REC {rec} (2/3)')
+	const sent = []
+	const actions = actionDefinitions(st, async (fn, p) => sent.push([fn, p]), null, () => {})
+	assert.ok(actions[presets.macro_key.steps[0].down[0].actionId])
+	await actions.macro_press.callback({ options: { key: '1/2', mode: 'MacroPress' } })
+	await actions.macro_press.callback({ options: { key: '1/2', mode: 'MacroHold' } })
+	assert.deepEqual(sent, [['MacroPress', { value: '1/2' }], ['MacroHold', { value: '1/2' }]])
+	const look = (key) => feedbackDefinitions({ state: st }).macro_key.callback({ options: { key } })
+	assert.deepEqual(look('1/1'), { text: 'Cam 1', bgcolor: 0xd21f1f, color: 0xffffff })
+	assert.deepEqual(look('1/2'), { text: 'Wit', bgcolor: 0xe8e8e8, color: 0 })
+	assert.deepEqual(look('2/3'), { text: 'REC\n0:12', bgcolor: 0x1e1e1e, color: 0xffff00 })
+	assert.deepEqual(look('9/9'), {}) // a key that is gone, or an older HongMix
+	assert.deepEqual(presetDefinitions(state).structure.find((s) => s.id === 'macros').definitions[0].templateValues, [])
+})
