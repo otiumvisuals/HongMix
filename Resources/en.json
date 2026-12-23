@@ -4635,6 +4635,7 @@
   "Talent 타이머 작동 중": "Talent timer running",
   "다른 값… (/api/state)": "Another value… (/api/state)",
   "없어진 입력": "Missing input",
+  "없어진 페이지": "Missing page",
   "다른 텍스트 (선택)": "Other text (optional)",
   "모두 정지": "Stop All",
   "기다리는 매크로 단계를 모두 멈춥니다": "Stops all macro steps that are still waiting",

@@ -6583,7 +6583,7 @@ export default [
 	{
 		"name": "MacroPress",
 		"category": "Rundown",
-		"en": "Presses a Macro Panel key: 1/5 = page 1 (number or name), key 5 (left to right, top to bottom).",
+		"en": "Presses a Macro Panel key and lets go: 1/5 = page 1 (counted from the left, or its name), key 5 (left to right, top to bottom).",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -6598,7 +6598,37 @@ export default [
 	{
 		"name": "MacroHold",
 		"category": "Rundown",
-		"en": "Runs a Macro Panel key's hold steps, as if it was held for half a second.",
+		"en": "Runs a Macro Panel key's hold steps and then its release steps, as if it was held for half a second and let go.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "page/key or the key's text"
+			}
+		]
+	},
+	{
+		"name": "MacroPanelOn",
+		"category": "Rundown",
+		"en": "A button elsewhere (Companion, a controller) goes down on a Macro Panel key: press steps, or hold steps after half a second. Send MacroPanelOff when it is let go.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "page/key or the key's text"
+			}
+		]
+	},
+	{
+		"name": "MacroPanelOff",
+		"category": "Rundown",
+		"en": "The button is let go: runs the key's release steps.",
 		"scope": "all",
 		"safe": true,
 		"args": [

@@ -1,7 +1,7 @@
 // Actions: each one is a HongMix API call (GET /api/?Function=…&Input=…&Value=…).
 // The hand-made ones below come first; every other documented function is generated from functions.json.
 import { generatedActions } from './functions.js'
-import { CCU_CONTROLS, ccuCameras, macroKeys } from './state.js'
+import { CCU_CONTROLS, ccuCameras } from './state.js'
 
 export function choices(state) {
 	const inputs = (state?.inputs ?? []).map((i) => ({ id: String(i.number), label: `${i.number}. ${i.name}` }))
@@ -18,7 +18,7 @@ export function choices(state) {
 	// Virtual PTZ inputs (HongMix 3.0.0+); '' = the one selected in HongMix
 	const vptz = [{ id: '', label: 'Selected Virtual PTZ' }].concat(
 		(state?.virtualPTZ ?? []).map((v) => ({ id: String(v.input), label: `${v.input}. ${v.name}` })))
-	return { macros: macroKeys(state), ccuCams, inputs, cues, mls, messages, overlays, transitions, auxSources, auxes, vptz }
+	return { ccuCams, inputs, cues, mls, messages, overlays, transitions, auxSources, auxes, vptz }
 }
 
 const input = (c) => ({
@@ -249,13 +249,17 @@ export function actionDefinitions(state, send, call, log) {
 		},
 		master_ftb: simple('Master: fade to black (both MEs, toggle)', 'MasterFadeToBlack'),
 		// Virtual PTZ (HongMix 3.0.0+): Input empty = the Virtual PTZ selected in HongMix
+		// The Macro Panel stands on its own: a button here only presses key N there
 		macro_press: {
 			name: 'Macro Panel: press a key',
 			options: [
-				{ type: 'dropdown', id: 'key', label: 'Key (page/key)', choices: c.macros, default: c.macros[0]?.id ?? '1/1', allowCustom: true },
-				{ type: 'dropdown', id: 'mode', label: 'As', default: 'MacroPress', choices: [{ id: 'MacroPress', label: 'Press' }, { id: 'MacroHold', label: 'Hold' }] },
+				{ type: 'number', id: 'page', label: 'Page (1 = the first)', default: 1, min: 1, max: 50 },
+				{ type: 'number', id: 'key', label: 'Key (left to right, top to bottom)', default: 1, min: 1, max: 160 },
+				{ type: 'dropdown', id: 'mode', label: 'As', default: 'MacroPress', choices: [
+					{ id: 'MacroPress', label: 'Press and let go' }, { id: 'MacroPanelOn', label: 'Down (use Up on release)' },
+					{ id: 'MacroPanelOff', label: 'Up' }, { id: 'MacroHold', label: 'Hold steps' }] },
 			],
-			callback: (a) => send(a.options.mode === 'MacroHold' ? 'MacroHold' : 'MacroPress', { value: a.options.key }),
+			callback: (a) => send(a.options.mode || 'MacroPress', { value: `${a.options.page}/${a.options.key}` }),
 		},
 		vptz_select: {
 			name: 'Virtual PTZ: select (joystick / buttons without an input work on it)',

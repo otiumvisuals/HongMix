@@ -40,6 +40,12 @@ struct MacroRule: Codable, Equatable, Identifiable {
     var text = ""
 }
 
+/// One this build can't read (damaged, or from a newer version) doesn't lose the rest.
+private struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from d: Decoder) throws { value = try? T(from: d) }
+}
+
 struct MacroKey: Codable, Equatable {
     var text = ""
     /// Points on a 100-point key; 0 = as large as fits.
@@ -73,9 +79,14 @@ struct MacroKey: Codable, Equatable {
         hold = (try? c.decode([MacroAction].self, forKey: .hold)) ?? []
         release = (try? c.decode([MacroAction].self, forKey: .release)) ?? []
         lamp = (try? c.decode(Bool.self, forKey: .lamp)) ?? true
-        rules = (try? c.decode([MacroRule].self, forKey: .rules)) ?? []
+        rules = ((try? c.decode([Lossy<MacroRule>].self, forKey: .rules)) ?? []).compactMap(\.value)
     }
     var isEmpty: Bool { self == MacroKey() }
+    mutating func updateSteps(_ f: (inout MacroAction) -> Void) {
+        for i in press.indices { f(&press[i]) }
+        for i in hold.indices { f(&hold[i]) }
+        for i in release.indices { f(&release[i]) }
+    }
 }
 
 /// A place in the grid, from 0; saved as "column,row".
@@ -115,14 +126,9 @@ struct MacroPage: Codable, Equatable, Identifiable {
         self.init(name: (try? c.decode(String.self, forKey: .name)) ?? "",
                   columns: (try? c.decode(Int.self, forKey: .columns)) ?? 5, rows: (try? c.decode(Int.self, forKey: .rows)) ?? 3)
         id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
-        // key by key: one this build can't read doesn't lose the rest
-        for (k, v) in (try? c.decode([String: Lossy].self, forKey: .keys)) ?? [:] {
-            if let p = MacroPos(k), let key = v.key { keys[p.string] = key }
+        for (k, v) in (try? c.decode([String: Lossy<MacroKey>].self, forKey: .keys)) ?? [:] {
+            if let p = MacroPos(k), let key = v.value { keys[p.string] = key }
         }
-    }
-    private struct Lossy: Decodable {
-        let key: MacroKey?
-        init(from d: Decoder) throws { key = try? MacroKey(from: d) }
     }
 
     subscript(_ p: MacroPos) -> MacroKey? {
@@ -146,7 +152,7 @@ struct MacroPage: Codable, Equatable, Identifiable {
         for p in positions where self[p] == nil { if let k = rest.popFirst() { self[p] = k } else { break } }
         return rest.count
     }
-    mutating func update(_ change: (inout MacroKey) -> Void) { for k in keys.keys { change(&keys[k]!) } }
+    mutating func updateSteps(_ f: (inout MacroAction) -> Void) { for k in keys.keys { keys[k]!.updateSteps(f) } }
 }
 
 /// What the project saves (`macroPanel`).
@@ -156,9 +162,10 @@ struct MacroPanelDoc: Codable, Equatable {
     static func blank() -> MacroPanelDoc { MacroPanelDoc(pages: [MacroPage(name: "1")]) }
     init(pages: [MacroPage]) { self.pages = pages }
     private enum K: String, CodingKey { case pages }
+    /// Never throws: a damaged panel must not keep the whole project from opening.
     init(from d: Decoder) throws {
-        let c = try d.container(keyedBy: K.self)
-        pages = Array(try c.decode([MacroPage].self, forKey: .pages).prefix(MacroPanelLimits.pages))
+        let c = try? d.container(keyedBy: K.self)
+        pages = Array(((try? c?.decode([Lossy<MacroPage>].self, forKey: .pages)) ?? []).compactMap(\.value).prefix(MacroPanelLimits.pages))
         if pages.isEmpty { pages = [MacroPage(name: "1")] }
         var seen = Set<UUID>()
         for i in pages.indices where !seen.insert(pages[i].id).inserted { pages[i].id = UUID() }
@@ -166,7 +173,24 @@ struct MacroPanelDoc: Codable, Equatable {
     /// Nothing made yet: the project file stays as it was.
     var isBlank: Bool { pages.count == 1 && pages[0].isEmpty }
 
-    /// Page by number ("2"), name, "next" or "previous" (from `current`, wrapping round).
+    /// A new page's name: the next number no page has (page keys find a page by its name).
+    var newPageName: String {
+        var n = pages.count + 1
+        while pages.contains(where: { $0.name == "\(n)" }) { n += 1 }
+        return "\(n)"
+    }
+
+    /// "page/key" from outside. A number is the page's place (from the left) before it is a name: pages called "2" and
+    /// "3" are left after page 1 is deleted, and 2/1 must stay the second page.
+    func key(at v: String) -> (page: MacroPage, pos: MacroPos)? {
+        guard let cut = v.lastIndex(of: "/"), let n = Int(v[v.index(after: cut)...].trimmingCharacters(in: .whitespaces)) else { return nil }
+        let left = v[..<cut].trimmingCharacters(in: .whitespaces)
+        guard let p = Int(left).flatMap({ pages.indices.contains($0 - 1) ? pages[$0 - 1] : nil }) ?? page(left, from: nil),
+              let pos = p.position(number: n), p[pos] != nil else { return nil }
+        return (p, pos)
+    }
+
+    /// Page by its id (page keys: a rename changes nothing), number ("2"), name, "next" or "previous" (from `current`, wrapping round).
     func page(_ v: String, from current: UUID?) -> MacroPage? {
         let s = v.trimmingCharacters(in: .whitespaces), at = pages.firstIndex { $0.id == current } ?? 0
         switch s.lowercased() {
@@ -174,6 +198,7 @@ struct MacroPanelDoc: Codable, Equatable {
         case "previous": return pages[(at + pages.count - 1) % pages.count]
         default: break
         }
+        if let id = UUID(uuidString: s) { return pages.first { $0.id == id } }
         if let p = pages.first(where: { $0.name.caseInsensitiveCompare(s) == .orderedSame && !s.isEmpty }) { return p }
         return Int(s).flatMap { pages.indices.contains($0 - 1) ? pages[$0 - 1] : nil }
     }
@@ -329,7 +354,7 @@ enum MacroLamp: String {
         case "audio", "audioon": return input.map { !MacroState.isOn($0["muted"]) } == true ? .ready : nil
         case "audiooff": return input.map { MacroState.isOn($0["muted"]) } == true ? .live : nil
         case "play", "playpause": return input.map { MacroState.isOn($0["playing"]) } == true ? .ready : nil
-        case "ptztrack", "ptztrackon": return input.map { MacroState.isOn($0["ptzTracking"]) } == true ? .on : nil
+        case "ptztrackstart", "ptztracktoggle": return input.map { MacroState.isOn($0["ptzTracking"]) } == true ? .on : nil
         case "videocuego":
             let p = Int(a.args["player"] ?? "") ?? 1
             let players = state["videoCuePlayers"] as? [[String: Any]] ?? []

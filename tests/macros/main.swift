@@ -79,6 +79,24 @@ let o = try JSONDecoder().decode(MacroPanelDoc.self, from: Data(odd.utf8)).pages
 check(o[MacroPos(0, 0)]?.press.first?.function == "Cut" && o[MacroPos(1, 0)] == nil && o.rows == 3 && o.hiddenKeys == 0, "unknown or damaged keys don't lose the rest")
 check(try JSONDecoder().decode(MacroPanelDoc.self, from: Data(#"{"pages":[]}"#.utf8)).pages.count == 1, "never without a page")
 
+for bad in ["\"kapot\"", "7", "{}", #"{"pages":5}"#] {
+    check((try? JSONDecoder().decode(MacroPanelDoc.self, from: Data(bad.utf8)))?.isBlank == true, "a damaged panel is empty, the project still opens: \(bad)")
+}
+let part = #"{"pages":[7,{"name":"B","keys":{"0,0":{"text":"ok","press":[{"function":"Cut"}],"rules":[{"op":"new"}]}}}]}"#
+check(try JSONDecoder().decode(MacroPanelDoc.self, from: Data(part.utf8)).pages.map { $0[MacroPos(0, 0)]?.press.count } == [1], "a damaged page or rule doesn't lose the rest")
+
+// pages "2" and "3" are left after page 1 was deleted
+var two = MacroPanelDoc(pages: ["2", "3"].map { n in var p = MacroPage(name: n); p[MacroPos(0, 0)] = MacroKey("P" + n); return p })
+func at(_ v: String) -> String? { two.key(at: v).flatMap { $0.page[$0.pos]?.text } }
+check(at("2/1") == "P3" && at("1/1") == "P2" && at("3/1") == "P3" && at("2/2") == nil && at("9/1") == nil && at("2") == nil, "page/key: place first, then name")
+check(two.newPageName == "4" && MacroPanelDoc.blank().newPageName == "2", "a new page never gets a name twice")
+
+var named = two; named.pages[1].name = "Regie"
+check(named.page(two.pages[1].id.uuidString, from: nil)?.name == "Regie" && named.page(UUID().uuidString, from: nil) == nil, "a page key keeps its page after a rename")
+named.pages[0].updateSteps { $0.wait = 5 }
+var steps = MacroKey("s", [MacroAction("Cut")]); steps.release = [MacroAction("Fade")]; steps.updateSteps { $0.wait = 7 }
+check(steps.press[0].wait == 7 && steps.release[0].wait == 7, "every step of a key")
+
 // functions
 check(MacroFunction.names("MasterOverlay1–2{,In,Out}") == ["MasterOverlay1", "MasterOverlay2", "MasterOverlay1In", "MasterOverlay2In", "MasterOverlay1Out", "MasterOverlay2Out"], "names: number range and choices")
 check(MacroFunction.names("Bus[A–G]Solo").count == 7 && MacroFunction.names("Cut") == ["Cut"], "names: letters")
@@ -89,7 +107,7 @@ check(!names.contains { $0.contains("–") || $0.contains("{") || $0.contains("[
 check(!names.contains("SatelliteTest") && !names.contains("TestSlowDisk"), "no test hooks")
 for f in ["Cut", "PreviewInput", "OverlayInput1", "OverlayInput1Out", "StartStopRecording", "StartStopStreaming", "FadeToBlack", "VideoCueGo", "VideoCueStop",
           "VideoCueNext", "VideoCuePrevious", "VideoCuePanic", "ReplayMarkInOut", "ReplayPlayLastEventToOutput", "ReplayStartStopRecording",
-          "TalentStartPause", "TalentReset", "TalentAddTime", "Audio", "CutDirect", "Fade", "PlayPause", "MacroPage", "MacroPress"] {
+          "TalentStartPause", "TalentReset", "TalentAddTime", "Audio", "CutDirect", "Fade", "PlayPause", "MacroPage", "MacroPress", "MacroPanelOn", "MacroPanelOff"] {
     check(names.contains(f), "starter keys use a real function: \(f)")
 }
 print(failed == 0 ? "ALL PASS" : "\(failed) FAILED"); exit(failed == 0 ? 0 : 1)

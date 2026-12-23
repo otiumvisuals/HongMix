@@ -200,7 +200,7 @@ struct MacroKeyEditor: View {
             }
             let list = key[keyPath: path]
             ForEach(Array(list.enumerated()), id: \.element.id) { i, a in
-                MacroStepEditor(index: i, count: list.count, action: a, pages: panel.doc.pages.map(\.name)) { what, new in
+                MacroStepEditor(index: i, count: list.count, action: a, doc: panel.doc) { what, new in
                     change("step\(a.id)\(what)") { if $0[keyPath: path].indices.contains(i) { $0[keyPath: path][i] = new } }
                 } move: { d in
                     change("move\(i)") { if $0[keyPath: path].indices.contains(i + d) { $0[keyPath: path].swapAt(i, i + d) } }
@@ -234,7 +234,7 @@ private struct MacroStepEditor: View {
     @Environment(SwitcherEngine.self) var engine
     let index: Int, count: Int
     let action: MacroAction
-    let pages: [String]
+    let doc: MacroPanelDoc
     let change: (String, MacroAction) -> Void
     let move: (Int) -> Void
     let remove: () -> Void
@@ -297,13 +297,13 @@ private struct MacroStepEditor: View {
             }
             .font(.system(size: 11))
         } else if action.function.lowercased() == "macropage" {
-            Picker(L("페이지"), selection: arg(a.name)) {
+            let v = action.args[a.name.lowercased()] ?? "", to = ["next", "previous"].contains(v) ? nil : doc.page(v, from: nil)
+            Picker(L("페이지"), selection: Binding(get: { to?.id.uuidString ?? v }, set: { arg(a.name).wrappedValue = $0 })) {
                 Text(L("선택…")).tag("")
                 Text(L("다음")).tag("next")
                 Text(L("이전")).tag("previous")
-                ForEach(Array(Set(pages)).sorted(), id: \.self) { Text($0).tag($0) }
-                let v = action.args[a.name.lowercased()] ?? ""
-                if !["", "next", "previous"].contains(v), !pages.contains(v) { Text(v).tag(v) }
+                ForEach(Array(doc.pages.enumerated()), id: \.element.id) { i, p in Text(p.name.isEmpty ? "\(i + 1)" : p.name).tag(p.id.uuidString) }
+                if to == nil, !["", "next", "previous"].contains(v) { Text(UUID(uuidString: v) == nil ? v : L("없어진 페이지")).tag(v) }
             }
             .font(.system(size: 11))
         } else if !a.values.isEmpty {

@@ -67,7 +67,7 @@ struct MacroPanelWindow: View {
     }
 
     private func addPage(like p: MacroPage) {
-        let new = MacroPage(name: "\(panel.doc.pages.count + 1)", columns: p.columns, rows: p.rows)
+        let new = MacroPage(name: panel.doc.newPageName, columns: p.columns, rows: p.rows)
         panel.edit("addpage") { $0.pages.append(new) }
         panel.show(new.id, in: MacroPanel.windowPanel)
     }
@@ -213,10 +213,10 @@ struct MacroGrid: View {
                         .accessibilityAction { press(place) }
                 }
                 MacroMouse(size: m, editing: editing, down: { p in
-                    if editing { panel.selected = p } else { down = p; MacroPresser.shared.down(.init(page: page.id, pos: p), panel: name) }
+                    if editing { panel.selected = p } else { down = p; panel.down(.init(page: page.id, pos: p), source: name, panel: name) }
                 }, up: {
                     down = nil
-                    if !editing { MacroPresser.shared.up() }
+                    panel.up(source: name)
                 }, drag: { drop = $0 }, dropped: { a, b in
                     drop = nil
                     guard let b else { return }
@@ -228,7 +228,7 @@ struct MacroGrid: View {
             }
         }
         .onAppear { panel.appeared(name, engine: engine) }
-        .onDisappear { panel.disappeared(name); MacroPresser.shared.up() }      // a PTZ key held down must still stop
+        .onDisappear { panel.disappeared(name); panel.up(source: name) }      // a PTZ key held down must still stop
     }
 
     private func press(_ place: MacroPanel.Place) {
@@ -267,32 +267,6 @@ struct MacroGridSize: Equatable {
         guard q.x >= x, q.y >= y else { return nil }
         let p = MacroPos(Int((q.x - x) / (side + gap)), Int((q.y - y) / (side + gap)))
         return p.column < columns && p.row < rows && rect(p).contains(q) ? p : nil
-    }
-}
-
-/// Press, hold and release of the one key the mouse is on.
-@MainActor private final class MacroPresser {
-    static let shared = MacroPresser()
-    private var current: (place: MacroPanel.Place, panel: String)?
-    private var holding: DispatchWorkItem?
-
-    func down(_ place: MacroPanel.Place, panel: String) {
-        up()
-        current = (place, panel)
-        let key = MacroPanel.shared.doc.pages.first { $0.id == place.page }?[place.pos]
-        guard let key, !key.hold.isEmpty else { MacroPanel.shared.run(place, .press, panel: panel); return }
-        let w = DispatchWorkItem { [weak self] in
-            self?.holding = nil
-            MacroPanel.shared.run(place, .hold, panel: panel)
-        }
-        holding = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
-    }
-    func up() {
-        guard let c = current else { return }
-        current = nil
-        if let w = holding { w.cancel(); holding = nil; MacroPanel.shared.run(c.place, .press, panel: c.panel) }   // short press
-        MacroPanel.shared.run(c.place, .release, panel: c.panel)
     }
 }
 

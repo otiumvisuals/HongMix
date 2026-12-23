@@ -30,20 +30,30 @@ final class MacroPanel: ObservableObject {
     private var visible: [String: Int] = [:]          // panel → views showing it
     private var timer: Timer?
     private var switchSub: AnyCancellable?
-    /// A key's waiting steps; its release steps wait apart, so letting go never cuts the press steps short.
+    /// A key's waiting steps. Release steps wait for the press steps still to come: a tap shorter than a step's wait must
+    /// not stop the camera first and start it after.
     private struct Run: Hashable { var place: Place; var release: Bool }
     private var tasks: [Run: Task<Void, Never>] = [:]
     private var starts: [Double] = []                 // uptimes of the last second (a macro that presses itself)
+    private var trips = 0                             // times the loop protection stopped everything
+    /// Keys held down now: one per panel (the mouse), and per key for MacroPanelOn. The key as it was when pressed, so
+    /// its release steps still run (a PTZ stop) when it is changed or deleted meanwhile.
+    private var held: [String: (place: Place, key: MacroKey, panel: String?, holding: DispatchWorkItem?)] = [:]
     private var undoStack: [MacroPanelDoc] = []
     private var lastEdit: (what: String, at: Double) = ("", 0)
 
     // MARK: project
 
-    func load(_ d: MacroPanelDoc?, engine e: SwitcherEngine) {
+    /// `modules` = the project's columns, which keep the page they show.
+    func load(_ d: MacroPanelDoc?, modules: [ModuleConfig], engine e: SwitcherEngine) {
         stopAll()
+        for h in held.values { h.holding?.cancel() }
+        held = [:]
         engine = e
         doc = d ?? .blank()
-        shown = [:]; failed = [:]; selected = nil; undoStack = []; canUndo = false; lastEdit = ("", 0)
+        shown = Dictionary(modules.filter { $0.kind == .macros }.compactMap { m in m.options["page"].flatMap(UUID.init(uuidString:)).map { (m.id.uuidString, $0) } },
+                           uniquingKeysWith: { a, _ in a })
+        failed = [:]; selected = nil; undoStack = []; canUndo = false; lastEdit = ("", 0)
         refresh()
     }
     var saved: MacroPanelDoc? { doc.isBlank ? nil : doc }
@@ -64,7 +74,14 @@ final class MacroPanel: ObservableObject {
     /// Adds the file's pages after the ones here (nothing is replaced).
     func importPages(from url: URL) throws {
         var new = try JSONDecoder().decode(MacroPanelDoc.self, from: Data(contentsOf: url)).pages
-        for i in new.indices { new[i].id = UUID() }
+        guard new.contains(where: { !$0.isEmpty }) else { throw CocoaError(.fileReadCorruptFile) }
+        let ids = Dictionary(uniqueKeysWithValues: new.map { ($0.id.uuidString, UUID()) })
+        for i in new.indices {                      // new ids; page keys in the file follow their page
+            new[i].id = ids[new[i].id.uuidString]!
+            new[i].updateSteps { s in
+                if s.function.lowercased() == "macropage", let id = ids[s.args["value"] ?? ""] { s.args["value"] = id.uuidString }
+            }
+        }
         edit("import") { d in
             if d.isBlank { d.pages = new } else { d.pages = Array((d.pages + new).prefix(MacroPanelLimits.pages)) }
         }
@@ -130,7 +147,7 @@ final class MacroPanel: ObservableObject {
 
     private func refresh() {
         guard let e = engine, !visible.isEmpty else { return }
-        let state = APIState.state(e, macros: false), now = Date()
+        let state = APIState.state(e), now = Date()
         var new: [UUID: [MacroPos: MacroFace]] = [:]
         for panel in visible.keys {
             let p = page(in: panel)
@@ -141,8 +158,17 @@ final class MacroPanel: ObservableObject {
 
     private func faces(of p: MacroPage, _ state: [String: Any], _ now: Date, _ e: SwitcherEngine) -> [MacroPos: MacroFace] {
         var out: [MacroPos: MacroFace] = [:]
-        for pos in p.positions { if let k = p[pos] { out[pos] = MacroFace(k, state, now: now) { Self.lookup($0, $1, e) } } }
+        for pos in p.positions {
+            guard var k = p[pos] else { continue }
+            k.updateSteps { s in if s.args["input"] != nil, let i = Self.input(s, e) { s.args["input"] = i.id.uuidString } }
+            out[pos] = MacroFace(k, state, now: now) { Self.lookup($0, $1, e) }
+        }
         return out
+    }
+
+    /// The input a step works on: by its key, or by name (an imported page, an input removed and added again).
+    private static func input(_ s: MacroAction, _ e: SwitcherEngine) -> InputSource? {
+        APIProcessor.resolveInput(s.args["input"] ?? "", e) ?? (s.inputName.isEmpty ? nil : e.inputs.first { $0.name == s.inputName })
     }
 
     /// {title:Input/Field} and {data:Source/Column}.
@@ -158,55 +184,82 @@ final class MacroPanel: ObservableObject {
         return s.value(column: c)
     }
 
-    /// For /api/state: every key with something on it, so Companion can show the same text and colour.
-    func stateList(_ state: [String: Any], _ e: SwitcherEngine) -> [[String: Any]] {
-        guard !doc.isBlank else { return [] }
-        let now = Date()
-        return doc.pages.enumerated().flatMap { n, p -> [[String: Any]] in
-            let f = faces(of: p, state, now, e)
-            return p.positions.enumerated().compactMap { k, pos in
-                f[pos].map { ["id": "\(n + 1)/\(k + 1)", "page": p.name, "name": p[pos]?.text ?? "", "text": $0.text, "color": $0.color, "textColor": $0.textColor, "lit": $0.lit] }
-            }
-        }
-    }
-
     // MARK: pressing
 
     enum Phase { case press, hold, release }
 
     /// Runs a key's steps; the ones without a wait run before this returns. An error text when a step failed at once.
     @discardableResult
-    func run(_ place: Place, _ phase: Phase, panel: String?) -> String? {
-        guard let e = engine, let k = doc.pages.first(where: { $0.id == place.page })?[place.pos] else { return "Empty key" }
+    func run(_ place: Place, _ phase: Phase, panel: String?, key: MacroKey? = nil) -> String? {
+        guard let e = engine, let k = key ?? self.key(place) else { return "Empty key" }
+        if phase != .release {                      // letting go is never refused: it may stop a camera
+            let now = ProcessInfo.processInfo.systemUptime
+            starts.removeAll { now - $0 > 1 }
+            guard starts.count < 40 else {          // a key that presses itself, two that press each other
+                trips += 1
+                stopAll()
+                return fail(place, L("매크로가 너무 자주 시작되어 멈췄습니다 (반복 실행 방지)"))
+            }
+            starts.append(now)
+        }
         let steps = phase == .press ? k.press : phase == .hold ? k.hold : k.release
         guard !steps.isEmpty else { return nil }
-        let now = ProcessInfo.processInfo.systemUptime
-        starts.removeAll { now - $0 > 1 }
-        guard starts.count < 40 else {              // a key that presses itself, two that press each other
-            stopAll()
-            return fail(place, L("매크로가 너무 자주 시작되어 멈췄습니다 (반복 실행 방지)"))
-        }
-        starts.append(now)
         if phase != .release { stop(place) }        // pressed again: starts over
         failed[place] = nil
+        if phase == .release, let pressing = tasks[Run(place: place, release: false)] {
+            later(Run(place: place, release: true), steps, panel, e, after: pressing)
+            return nil
+        }
         var firstError: String?
+        let before = trips
         for (i, s) in steps.enumerated() {
             if s.wait > 0 {
                 later(Run(place: place, release: phase == .release), Array(steps[i...]), panel, e)
                 break
             }
             if let err = step(s, panel, e) { firstError = firstError ?? fail(place, err) }
+            if trips != before { break }            // the loop's other rounds must not finish their steps on air
         }
         refresh()
         return firstError
     }
 
+    private func key(_ place: Place) -> MacroKey? { doc.pages.first { $0.id == place.page }?[place.pos] }
+
+    /// A key goes down and later up, by `source` (a panel's mouse, or a button elsewhere). With hold steps a short press
+    /// runs `press` when it is let go.
+    @discardableResult
+    func down(_ place: Place, source: String, panel: String?) -> String? {
+        up(source: source)
+        guard let k = key(place) else { return nil }
+        guard !k.hold.isEmpty else {
+            held[source] = (place, k, panel, nil)
+            return run(place, .press, panel: panel)
+        }
+        let w = DispatchWorkItem { [weak self] in
+            self?.held[source]?.holding = nil
+            self?.run(place, .hold, panel: panel, key: k)
+        }
+        held[source] = (place, k, panel, w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+        return nil
+    }
+    @discardableResult
+    func up(source: String) -> String? {
+        guard let h = held.removeValue(forKey: source) else { return nil }
+        var err: String?
+        if let w = h.holding { w.cancel(); err = run(h.place, .press, panel: h.panel, key: h.key) }
+        let r = run(h.place, .release, panel: h.panel, key: h.key)
+        return err ?? r
+    }
+
     /// The steps from the first one that waits.
-    private func later(_ run: Run, _ steps: [MacroAction], _ panel: String?, _ e: SwitcherEngine) {
+    private func later(_ run: Run, _ steps: [MacroAction], _ panel: String?, _ e: SwitcherEngine, after: Task<Void, Never>? = nil) {
         let place = run.place
         tasks[run]?.cancel()
         running.insert(place)
         tasks[run] = Task { @MainActor [weak self, weak e] in
+            await after?.value
             for s in steps {
                 if s.wait > 0 { try? await Task.sleep(for: .milliseconds(s.wait)) }
                 guard !Task.isCancelled, let self, let e else { return }
@@ -221,7 +274,7 @@ final class MacroPanel: ObservableObject {
         var q = s.args.filter { !$0.value.isEmpty }
         if let ref = q["input"] {
             // an input that is gone must not turn "cut to camera 3" into "cut to whatever is in Preview"
-            guard let i = APIProcessor.resolveInput(ref, e) ?? (s.inputName.isEmpty ? nil : e.inputs.first { $0.name == s.inputName }) else {
+            guard let i = Self.input(s, e) else {
                 return Lf("입력 '%@'이(가) 없습니다", s.inputName.isEmpty ? ref : s.inputName)
             }
             q["input"] = i.id.uuidString
@@ -262,9 +315,16 @@ final class MacroPanel: ObservableObject {
         switch fn {
         case "macropress", "macrohold":
             guard let place = place(value) else { return "No macro key \"\(value)\" (Value = page/key, e.g. 1/5, or the key's text)" }
-            if fn == "macrohold" { return run(place, .hold, panel: nil) }
-            let err = run(place, .press, panel: nil)
-            return run(place, .release, panel: nil) ?? err
+            let before = trips
+            let err = run(place, fn == "macrohold" ? .hold : .press, panel: nil)
+            if trips != before { return err }
+            let r = run(place, .release, panel: nil)
+            return err ?? r
+        case "macropanelon", "macropaneloff":           // a button elsewhere goes down / up
+            let source = "api " + value.trimmingCharacters(in: .whitespaces).lowercased()
+            if fn == "macropaneloff" { return up(source: source) }
+            guard let place = place(value) else { return "No macro key \"\(value)\" (Value = page/key, e.g. 1/5, or the key's text)" }
+            return down(place, source: source, panel: nil)
         case "macropage":
             guard let p = doc.page(value, from: page(in: Self.windowPanel).id) else { return "No macro page \"\(value)\"" }
             for panel in Set(visible.keys).union([Self.windowPanel]) { show(p.id, in: panel) }
@@ -276,8 +336,7 @@ final class MacroPanel: ObservableObject {
 
     func place(_ v: String) -> Place? {
         let s = v.trimmingCharacters(in: .whitespaces)
-        if let cut = s.lastIndex(of: "/"), let n = Int(s[s.index(after: cut)...]),
-           let p = doc.page(String(s[..<cut]), from: nil), let pos = p.position(number: n), p[pos] != nil { return Place(page: p.id, pos: pos) }
+        if let k = doc.key(at: s) { return Place(page: k.page.id, pos: k.pos) }
         for p in doc.pages {
             if let pos = p.positions.first(where: { p[$0].map { !$0.text.isEmpty && $0.text.caseInsensitiveCompare(s) == .orderedSame } ?? false }) {
                 return Place(page: p.id, pos: pos)

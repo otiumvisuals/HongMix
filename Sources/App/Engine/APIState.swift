@@ -52,8 +52,7 @@ enum APIState {
     private static func busName(_ b: Int) -> String { b == 0 ? "Master" : String(UnicodeScalar(UInt8(64 + b))) }
 
     /// /api/state: a superset of /companion.json.
-    /// `macros` = with the Macro Panel's keys (which themselves are worked out from this document).
-    static func state(_ e: SwitcherEngine, macros: Bool = true) -> [String: Any] {
+    static func state(_ e: SwitcherEngine) -> [String: Any] {
         var d = CompanionState.dict(e)
         d["apiVersion"] = apiVersion
         d["programKey"] = e.programID?.uuidString ?? ""
@@ -108,7 +107,6 @@ enum APIState {
         d["recordingSeconds"] = since(.record)
         d["streamingSeconds"] = since(.stream)
         d["scriptsRunning"] = ScriptManager.shared.items.filter { ScriptManager.shared.running[$0.id] != nil }.map(\.name)
-        if macros { d["macros"] = MacroPanel.shared.stateList(d, e) }
         d["mainHangs"] = HangWatchdog.counts()          // 2.9.6: UI hangs seen (live lag: /api/ping-bg, answered off main)
         return d
     }
