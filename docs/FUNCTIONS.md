@@ -124,7 +124,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `DelayDump` <sup>HM</sup> |  | 지연 중인 출력의 지연분을 버리고 바로 실시간으로 내보냅니다. |
 | `Snapshot` | [Value=file] | Output을 PNG로 저장합니다 (기본 위치 ~/Pictures/HongMix). 다른 기기에서는 ~/Pictures/HongMix 안의 파일 이름만 씁니다. |
 | `SnapshotInput` | Input, [Value=file] | 입력 화면을 PNG로 저장합니다 (Snapshot과 같은 규칙). |
-| `ClipMarker` <sup>HM</sup> | Value | 실행 중인 녹화(첫 녹화 출력)의 지금 위치에 Clip Studio 마커를 넣습니다: Value = 분류 1–9 또는 분류 이름, 쉼표 뒤에 메모를 붙일 수 있습니다 ("2,7번 골"). 비우면 분류 1. 시작/끝 방식으로 설정한 분류는 첫 호출이 시작, 다음 호출이 끝입니다. 파일 옆 <파일>.markers.json에 저장됩니다. |
+| `ClipMarker` <sup>HM</sup> | Value | 실행 중인 녹화(첫 녹화 출력)의 지금 위치에 Clip Studio 마커를 넣습니다: Value = Clip Studio 분류 번호(1 = 첫째) 또는 분류 이름, 쉼표 뒤에 메모를 붙일 수 있습니다 ("2,7번 골"). 비우면 첫째 분류. 시작/끝 방식으로 설정한 분류는 첫 호출이 시작, 다음 호출이 끝입니다. 파일 옆 <파일>.markers.json에 저장됩니다. |
 
 ## 송출 (Streaming)
 

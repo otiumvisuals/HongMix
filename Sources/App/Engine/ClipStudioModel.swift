@@ -3,14 +3,16 @@ import Foundation
 // MARK: - Clip Studio: markers on a recording file (pure logic, tests/clipstudio)
 //
 // While a recording runs (or afterwards) the operator scrubs the real recording file, puts markers on it
-// (category 1–9, a note), marks clips (In / Out) and exports them, or exports the markers for an editor.
+// (a category, a note), marks clips (In / Out) and exports them, or exports the markers for an editor.
 // Markers live next to the file as "<file>.markers.json", so they survive a crash and travel with the file.
 
 struct ClipMarker: Codable, Identifiable, Equatable {
     var id = UUID()
     var time: Double                // seconds into the file
     var end: Double? = nil          // a clip (In / Out); nil = a single moment
-    var category: Int               // 0…8 (keys 1–9)
+    var category: Int               // ClipCategory.id
+    var label: String? = nil        // the category's name and colour as marked: they stay when it is removed, and
+    var color: String? = nil        // another Mac (with its own categories) shows the same
     var note = ""
     var open: Bool? = nil           // an In / Out category's marker that has begun; its end is still to come
 
@@ -23,9 +25,9 @@ struct ClipMarker: Codable, Identifiable, Equatable {
 extension Array where Element == ClipMarker {
     /// An In / Out category's key: the first press begins a marker, the next one ends it. A press before the begin
     /// (scrubbed back) swaps them; one on the same frame changes nothing.
-    mutating func toggleRange(category: Int, at t: Double, note: String = "") {
+    mutating func toggleRange(category: Int, label: String? = nil, color: String? = nil, at t: Double, note: String = "") {
         guard let i = lastIndex(where: { $0.isOpen && $0.category == category }) else {
-            append(ClipMarker(time: t, category: category, note: note, open: true))
+            append(ClipMarker(time: t, category: category, label: label, color: color, note: note, open: true))
             return
         }
         let a = self[i].time
@@ -163,39 +165,74 @@ enum ClipMath {
 }
 
 /// The categories (keys 1–9). Names can be changed; an empty saved name means the default.
+struct ClipCategory: Codable, Identifiable, Equatable {
+    var id: Int                     // 0…8 = the standard ones; own ones get a random number, so two Macs' never mix up
+    var name: String
+    var color: String               // "RRGGBB"
+    var range = false               // its key marks a begin and an end instead of a moment
+}
+
+/// The operator's list of categories; a category's place in it is its number (keys 1–9, API).
 enum ClipCategories {
-    static let key = "clipStudioCategories"     // nine lines
-    static let count = 9
-    /// Categories whose key marks a begin and an end ("2,3" = the third and fourth); the others mark a moment.
-    static let rangeKey = "clipStudioRangeCategories"
+    static let key = "clipStudioCategoryList"
+    static let oldNamesKey = "clipStudioCategories", oldRangesKey = "clipStudioRangeCategories"    // up to 3.0.1: nine lines, "2,3"
+    static let max = 18             // six rows of keys: more would push the picture away
+    static let standardColors = ["FFD60A", "30D158", "0A84FF", "BF5AF2", "FF9F0A", "FF453A", "FF375F", "64D2FF", "98989D"]
+    static let colors = standardColors + ["66D4CF", "AC8E68", "FFFFFF"]
 
-    static func ranges(saved raw: String) -> Set<Int> {
-        Set(raw.split(separator: ",").compactMap { Int($0) }.filter { (0..<count).contains($0) })
-    }
-    static func togglingRange(_ i: Int, saved raw: String) -> String {
-        ranges(saved: raw).symmetricDifference([i]).sorted().map(String.init).joined(separator: ",")
+    static func standard(_ names: [String]) -> [ClipCategory] {
+        names.indices.map { ClipCategory(id: $0, name: names[$0], color: standardColors[$0]) }
     }
 
-    static func names(saved raw: String, defaults: [String]) -> [String] {
-        let lines = raw.components(separatedBy: "\n")
-        return (0..<count).map { i in
-            let s = i < lines.count ? lines[i].trimmingCharacters(in: .whitespaces) : ""
-            return s.isEmpty ? defaults[i] : s
+    /// The saved list; before the first change the standard one, with the names and begin / end of older versions.
+    static func list(saved: Data?, names: [String], oldNames: String = "", oldRanges: String = "") -> [ClipCategory] {
+        if let saved, var l = try? JSONDecoder().decode([ClipCategory].self, from: saved), !l.isEmpty {
+            for i in l.indices where l[i].name.isEmpty { l[i].name = names.indices.contains(l[i].id) ? names[l[i].id] : "?" }
+            return Array(l.prefix(max))
+        }
+        let lines = oldNames.components(separatedBy: "\n"), ranges = oldRanges.split(separator: ",").compactMap { Int($0) }
+        return standard(names).map { c in
+            var c = c
+            if c.id < lines.count, case let n = lines[c.id].trimmingCharacters(in: .whitespaces), !n.isEmpty { c.name = n }
+            c.range = ranges.contains(c.id)
+            return c
         }
     }
 
-    static func renamed(_ i: Int, to name: String, saved raw: String) -> String {
-        var lines = raw.components(separatedBy: "\n")
-        while lines.count < count { lines.append("") }
-        if (0..<count).contains(i) { lines[i] = name.replacingOccurrences(of: "\n", with: " ") }
-        return lines.prefix(count).joined(separator: "\n")
+    /// A standard name is saved empty, so it follows the app's language.
+    static func data(_ list: [ClipCategory], names: [String]) -> Data? {
+        try? JSONEncoder().encode(list.map { c in
+            var c = c
+            if names.indices.contains(c.id), names[c.id] == c.name { c.name = "" }
+            return c
+        })
     }
 
-    /// API Value: "1"…"9" or a category name (any case). nil = unknown.
-    static func index(of value: String, names: [String]) -> Int? {
+    /// The marker with its category's name and colour filled in, if it has none of its own.
+    static func labelled(_ m: ClipMarker, _ list: [ClipCategory], names: [String]) -> ClipMarker {
+        guard m.label == nil || m.color == nil else { return m }
+        let c = list.first { $0.id == m.category } ?? standard(names).first { $0.id == m.category }
+        var m = m
+        m.label = m.label ?? c?.name ?? "\(m.category + 1)"
+        m.color = m.color ?? c?.color ?? standardColors[8]
+        return m
+    }
+
+    /// `old` was renamed or got another colour: its markers follow. Markers of another Mac's category with the same id but
+    /// another name are left alone.
+    static func relabelled(_ ms: [ClipMarker], from old: ClipCategory, to new: ClipCategory) -> [ClipMarker] {
+        ms.map { m in
+            guard m.category == old.id, m.label == nil || m.label == old.name else { return m }
+            var m = m; m.label = new.name; m.color = new.color
+            return m
+        }
+    }
+
+    /// API Value: a category's number (from 1) or its name (any case). nil = unknown.
+    static func find(_ value: String, in list: [ClipCategory]) -> ClipCategory? {
         let v = value.trimmingCharacters(in: .whitespaces)
-        if let n = Int(v) { return (1...count).contains(n) ? n - 1 : nil }
-        return names.firstIndex { $0.compare(v, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        if let n = Int(v) { return list.indices.contains(n - 1) ? list[n - 1] : nil }
+        return list.first { $0.name.compare(v, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
     }
 }
 
@@ -242,12 +279,12 @@ enum EditMarkers {
             .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
 
-    private static func label(_ m: ClipMarker, _ names: [String]) -> String {
-        let cat = (0..<names.count).contains(m.category) ? names[m.category] : "\(m.category + 1)"
+    private static func label(_ m: ClipMarker) -> String {
+        let cat = m.label ?? "\(m.category + 1)"
         return m.note.isEmpty ? cat : "\(cat): \(m.note)"
     }
 
-    static func fcpxml(_ media: Media, markers: [ClipMarker], names: [String]) -> String {
+    static func fcpxml(_ media: Media, markers: [ClipMarker]) -> String {
         let name = escape(media.url.deletingPathExtension().lastPathComponent)
         let total = max(1, frames(media.duration, fps: media.fps))
         let fd = frameDuration(fps: media.fps)
@@ -272,7 +309,7 @@ enum EditMarkers {
         for m in markers.sorted(by: { $0.time < $1.time }) {
             let s = min(frames(m.time, fps: media.fps), total - 1)
             let len = m.isRange ? max(1, min(frames(m.end ?? m.time, fps: media.fps), total) - s) : 1
-            x += "              <marker start=\"\(rational(s, fps: media.fps))\" duration=\"\(rational(len, fps: media.fps))\" value=\"\(escape(label(m, names)))\"/>\n"
+            x += "              <marker start=\"\(rational(s, fps: media.fps))\" duration=\"\(rational(len, fps: media.fps))\" value=\"\(escape(label(m)))\"/>\n"
         }
         x += """
                     </asset-clip>
@@ -287,7 +324,7 @@ enum EditMarkers {
         return x
     }
 
-    static func xmeml(_ media: Media, markers: [ClipMarker], names: [String]) -> String {
+    static func xmeml(_ media: Media, markers: [ClipMarker]) -> String {
         let name = escape(media.url.deletingPathExtension().lastPathComponent)
         let total = max(1, frames(media.duration, fps: media.fps))
         let tb = timebase(fps: media.fps)
@@ -330,7 +367,7 @@ enum EditMarkers {
         for m in markers.sorted(by: { $0.time < $1.time }) {
             let s = min(frames(m.time, fps: media.fps), total - 1)
             let e = m.isRange ? min(frames(m.end ?? m.time, fps: media.fps), total) : -1
-            x += "    <marker><name>\(escape(label(m, names)))</name><comment>\(escape(m.note))</comment><in>\(s)</in><out>\(e)</out></marker>\n"
+            x += "    <marker><name>\(escape(label(m)))</name><comment>\(escape(m.note))</comment><in>\(s)</in><out>\(e)</out></marker>\n"
         }
         x += "  </sequence>\n</xmeml>\n"
         return x

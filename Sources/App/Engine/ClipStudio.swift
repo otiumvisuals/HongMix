@@ -328,23 +328,52 @@ import AppKit
 
     // MARK: markers
 
-    static var categoryNames: [String] {
-        ClipCategories.names(saved: UserDefaults.standard.string(forKey: ClipCategories.key) ?? "",
-                             defaults: [L("하이라이트"), L("득점"), L("인터뷰"), L("연설"), L("재미"), L("실수"), L("스폰서"), L("리플레이"), L("기타")])
+    private static var standardNames: [String] {
+        [L("하이라이트"), L("득점"), L("인터뷰"), L("연설"), L("재미"), L("실수"), L("스폰서"), L("리플레이"), L("기타")]
     }
 
-    private static func isRangeCategory(_ i: Int) -> Bool {
-        ClipCategories.ranges(saved: UserDefaults.standard.string(forKey: ClipCategories.rangeKey) ?? "").contains(i)
+    @Published private(set) var categories: [ClipCategory] = {
+        let d = UserDefaults.standard
+        return ClipCategories.list(saved: d.data(forKey: ClipCategories.key), names: standardNames,
+                                   oldNames: d.string(forKey: ClipCategories.oldNamesKey) ?? "",
+                                   oldRanges: d.string(forKey: ClipCategories.oldRangesKey) ?? "")
+    }() {
+        didSet { UserDefaults.standard.set(ClipCategories.data(categories, names: Self.standardNames), forKey: ClipCategories.key) }
     }
 
-    func addMarker(category: Int, inPoint: Double?) {
+    func labelled(_ m: ClipMarker) -> ClipMarker { ClipCategories.labelled(m, categories, names: Self.standardNames) }
+
+    /// Changes a category, or adds it. The open recording's markers follow a new name or colour.
+    func saveCategory(_ c: ClipCategory) {
+        if let i = categories.firstIndex(where: { $0.id == c.id }) {
+            let old = categories[i]
+            categories[i] = c
+            if old.name != c.name || old.color != c.color { markers = ClipCategories.relabelled(markers, from: old, to: c) }
+        } else if categories.count < ClipCategories.max {
+            categories.append(c)
+        }
+    }
+
+    /// Only the key goes: its markers stay, with their name and colour.
+    func deleteCategory(_ id: Int) {
+        guard categories.count > 1, categories.contains(where: { $0.id == id }) else { return }
+        markers = markers.map { $0.category == id ? labelled($0) : $0 }
+        categories.removeAll { $0.id == id }
+    }
+
+    func resetCategories() {
+        markers = markers.map(labelled)
+        categories = ClipCategories.standard(Self.standardNames)
+    }
+
+    func addMarker(_ c: ClipCategory, inPoint: Double?) {
         guard url != nil else { return }
         if let a = inPoint, abs(time - a) >= 0.04 {
-            markers.append(ClipMarker(time: min(a, time), end: max(a, time), category: category))
-        } else if Self.isRangeCategory(category) {
-            markers.toggleRange(category: category, at: time)
+            markers.append(ClipMarker(time: min(a, time), end: max(a, time), category: c.id, label: c.name, color: c.color))
+        } else if c.range {
+            markers.toggleRange(category: c.id, label: c.name, color: c.color, at: time)
         } else {
-            markers.append(ClipMarker(time: time, category: category))
+            markers.append(ClipMarker(time: time, category: c.id, label: c.name, color: c.color))
         }
         markers.sort { $0.time < $1.time }
     }
@@ -354,18 +383,16 @@ import AppKit
     func liveMarker(_ engine: SwitcherEngine, value: String) -> String? {
         self.engine = engine
         let v = value.split(separator: ",", maxSplits: 1).map { String($0) }
-        let names = Self.categoryNames
-        let cat: Int
-        if let c = v.first, !c.trimmingCharacters(in: .whitespaces).isEmpty {
-            guard let i = ClipCategories.index(of: c, names: names) else { return "Value=1…9 or a category name" }
-            cat = i
-        } else { cat = 0 }
+        let name = v.first?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard let cat = name.isEmpty ? categories.first : ClipCategories.find(name, in: categories) else {
+            return "Value=1…\(categories.count) or a category name"
+        }
         guard let rec = Self.runningRecordings(engine).first else { return "No recording running" }
-        let m = ClipMarker(time: max(0, Date().timeIntervalSince(rec.output.fileStartedAt)), category: cat,
+        let m = ClipMarker(time: max(0, Date().timeIntervalSince(rec.output.fileStartedAt)), category: cat.id, label: cat.name, color: cat.color,
                            note: v.count > 1 ? String(v[1].trimmingCharacters(in: .whitespaces).prefix(200)) : "")   // a remote caller: capped
         var f = rec.url == url ? file : ClipMarkerFile.read(rec.url) ?? ClipMarkerFile()
         var all = f.markers
-        if Self.isRangeCategory(cat) { all.toggleRange(category: cat, at: m.time, note: m.note) } else { all.append(m) }
+        if cat.range { all.toggleRange(category: cat.id, label: cat.name, color: cat.color, at: m.time, note: m.note) } else { all.append(m) }
         if rec.url == url {
             markers = all.sorted { $0.time < $1.time }
         } else {
@@ -374,7 +401,7 @@ import AppKit
             // written at the same moment as the other Mac: no window here to put it back, so once more
             io.asyncAfter(deadline: .now() + 2) { _ = ClipMarkerFile.store(f, for: rec.url) }
         }
-        AppLog.info("Clip Studio marker \(names[cat]) at \(ClipMath.clock(m.time)) in \(rec.url.lastPathComponent)")
+        AppLog.info("Clip Studio marker \(cat.name) at \(ClipMath.clock(m.time)) in \(rec.url.lastPathComponent)")
         return nil
     }
 
@@ -385,7 +412,7 @@ import AppKit
         for m in ms where !m.isOpen {
             // a moment's range is clamped later, against the file as it is then (the end may not be written yet)
             let r = m.isRange ? m.time...(m.end ?? m.time) : max(0, m.time - pre)...(m.time + post)
-            jobs.append(Job(marker: m, range: r, source: src, vertical: vertical, cropX: cropX, air: air))
+            jobs.append(Job(marker: labelled(m), range: r, source: src, vertical: vertical, cropX: cropX, air: air))
             exportStatus[m.id] = L("대기 중")
         }
         startJobs()
@@ -417,7 +444,7 @@ import AppKit
         set.left -= 1
         if let out {
             var c = VideoCue(path: out.path)
-            c.name = "\(Self.categoryNames[j.marker.category]) \(ClipMath.clock(j.marker.time))"
+            c.name = "\(j.marker.label ?? "") \(ClipMath.clock(j.marker.time))"
             c.note = markers.first { $0.id == j.marker.id }?.note ?? j.marker.note    // typed while it was exporting
             set.clips.append(c)
         } else { set.failed += 1 }
@@ -467,9 +494,8 @@ import AppKit
         jobs.remove(at: i)
         exporting = true
         exportStatus[j.marker.id] = L("내보내는 중…")
-        let names = Self.categoryNames
         Task.detached(priority: .utility) { [weak self] in
-            let result = await Self.run(j, names: names)
+            let result = await Self.run(j)
             await MainActor.run {
                 guard let self else { return }
                 self.exporting = false
@@ -506,9 +532,13 @@ import AppKit
         receiver = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.receive() } }
     }
 
+    /// Items that lie ready while "Receive items" is off, for the window to say so.
+    @Published private(set) var waitingItems: [String] = []
+
     private var receiving = false
     private func receive() {
-        guard UserDefaults.standard.bool(forKey: Self.receiveKey), !receiving, let engine else { return }
+        // off: only look, and only for an open window
+        guard UserDefaults.standard.bool(forKey: Self.receiveKey) || poll != nil, !receiving, let engine else { return }
         let recs = engine.outputs.filter { $0.config.kind == .record }
         let folders = Set(recs.map { ($0.config.recordFolder as NSString).expandingTildeInPath + "/Clips" }
             + recs.filter { !$0.lastFile.isEmpty }.map { Self.clips(of: URL(fileURLWithPath: $0.lastFile)).path })
@@ -528,7 +558,10 @@ import AppKit
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.receiving = false
-                for (u, item) in found { self.take(item, from: u) }
+                let on = UserDefaults.standard.bool(forKey: Self.receiveKey)
+                let names = on ? [] : found.compactMap { $0.1?.item }
+                if self.waitingItems != names { self.waitingItems = names }
+                if on { for (u, item) in found { self.take(item, from: u) } }
             }
         }
     }
@@ -562,7 +595,7 @@ import AppKit
         taken.insert(u.lastPathComponent)
         message = L("보내는 중…")
         Task.detached(priority: .utility) { [weak self] in
-            var text = L("다른 맥이 아직 받지 않았습니다. 그 맥의 Clip Studio에서 '다른 맥에서 항목 받기'를 켜세요.")
+            var text = L("다른 맥이 아직 받지 않았습니다. 그 맥의 Clip Studio에서 '다른 맥에서 받기'를 켜세요.")
             do {
                 try JSONEncoder().encode(item).write(to: u, options: .atomic)
                 for _ in 0..<60 {       // a network drive can show new files up to a minute late
@@ -581,7 +614,7 @@ import AppKit
 
     struct ExportError: LocalizedError { let errorDescription: String? }
 
-    nonisolated private static func run(_ j: Job, names: [String]) async -> Result<URL, Error> {
+    nonisolated private static func run(_ j: Job) async -> Result<URL, Error> {
         let a = AVFragmentedAsset(url: j.source, options: nil)
         do {
             let d = try await a.load(.duration).seconds
@@ -592,8 +625,7 @@ import AppKit
             let folder = clips(of: j.source)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let ext = j.vertical ? "mp4" : (j.source.pathExtension.lowercased() == "mp4" ? "mp4" : "mov")
-            let cat = (0..<names.count).contains(m.category) ? names[m.category] : "\(m.category + 1)"
-            let name = ClipMath.fileName(recording: j.source.deletingPathExtension().lastPathComponent, category: cat,
+            let name = ClipMath.fileName(recording: j.source.deletingPathExtension().lastPathComponent, category: m.label ?? "",
                                          time: m.time, note: m.note, ext: ext)
             var out = folder.appendingPathComponent(name)
             var n = 2
@@ -642,8 +674,8 @@ import AppKit
     func exportEditMarkers(premiere: Bool, reveal: Bool = true) {
         guard let u = url else { return }
         let media = EditMarkers.Media(url: u, duration: duration, fps: fps, width: Int(videoSize.width), height: Int(videoSize.height))
-        let names = Self.categoryNames
-        let text = premiere ? EditMarkers.xmeml(media, markers: markers, names: names) : EditMarkers.fcpxml(media, markers: markers, names: names)
+        let ms = markers.map(labelled)
+        let text = premiere ? EditMarkers.xmeml(media, markers: ms) : EditMarkers.fcpxml(media, markers: ms)
         let out = u.deletingLastPathComponent().appendingPathComponent(u.deletingPathExtension().lastPathComponent + " markers." + (premiere ? "xml" : "fcpxml"))
         do {
             try text.write(to: out, atomically: true, encoding: .utf8)
@@ -654,7 +686,7 @@ import AppKit
         }
     }
 
-    /// Test hook (ClipStudioTest): Value=state|live|play|seek:<s>|mark:<1-9>|playall|open:<file>|away:<item>|air[:<item>]|item[:play,restart,next,previous,<s>]|export|export916|fcpxml|xmeml — the answer is the state.
+    /// Test hook (ClipStudioTest): Value=state|live|play|seek:<s>|mark:<category>|cat:<name>[,<colour>[,range]]|playall|open:<file>|away:<item>|air[:<item>]|item[:play,restart,next,previous,<s>]|export|export916|fcpxml|xmeml — the answer is the state.
     func test(_ value: String) -> String? {
         let v = value.lowercased()
         if v == "live" { toLive() }
@@ -662,7 +694,13 @@ import AppKit
         else if v.hasPrefix("away:") { sendToItem(markers, name: String(value.dropFirst(5)), startOnAir: true, away: true, pre: 1, post: 1) }
         else if v == "play" { playPause() }
         else if v.hasPrefix("seek:"), let t = Double(v.dropFirst(5)) { seek(t) }
-        else if v.hasPrefix("mark:"), let c = Int(v.dropFirst(5)), (1...9).contains(c) { addMarker(category: c - 1, inPoint: nil) }
+        else if v.hasPrefix("mark:"), let c = ClipCategories.find(String(value.dropFirst(5)), in: categories) { addMarker(c, inPoint: nil) }
+        else if v.hasPrefix("cat:") {                   // cat:<name>,<colour>[,range] = add or change, cat:<name> = delete, cat:reset
+            let a = value.dropFirst(4).split(separator: ",").map(String.init), old = a.first.flatMap { ClipCategories.find($0, in: categories) }
+            if v == "cat:reset" { resetCategories() }
+            else if a.count == 1, let old { deleteCategory(old.id) }
+            else if a.count > 1 { saveCategory(ClipCategory(id: old?.id ?? Int.random(in: 1_000...999_999_999), name: a[0], color: a[1], range: a.count > 2)) }
+        }
         else if v == "playall" { playSequence(markers, pre: 1, post: 1) }
         else if v == "air" || v.hasPrefix("air:") {     // an item with that name: added to it
             let name = v == "air" ? "Test" : String(value.dropFirst(4))
@@ -684,7 +722,8 @@ import AppKit
         else if v == "export" || v == "export916" { export(markers, pre: 2, post: 2, vertical: v == "export916", cropX: 0.5) }
         else if v == "fcpxml" || v == "xmeml" { exportEditMarkers(premiere: v == "xmeml", reveal: false) }
         let st = markers.map { exportStatus[$0.id] ?? "-" }.joined(separator: "|")
-        return String(format: "time=%.2f dur=%.2f rate=%.1f growing=%@ part=%d/%d msg=%@ export=%@", time, duration, player.rate, "\(growing)",
+        return "categories=\(categories.map { "\($0.name)/\($0.color)\($0.range ? "/range" : "")" }.joined(separator: "|")) markers=\(markers.map { "\(labelled($0).label ?? "")@\(ClipMath.clock($0.time))" }.joined(separator: "|")) "
+            + String(format: "time=%.2f dur=%.2f rate=%.1f growing=%@ part=%d/%d msg=%@ export=%@", time, duration, player.rate, "\(growing)",
                       sequence.isEmpty ? 0 : sequenceIndex + 1, sequence.count, message, st)
     }
 }

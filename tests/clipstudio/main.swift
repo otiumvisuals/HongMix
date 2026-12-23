@@ -30,12 +30,23 @@ check(ClipMath.verticalCrop(width: 3840, height: 2160, x: 0.5).width == 1216, "9
 
 // categories
 let defs = (1...9).map { "C\($0)" }
-check(ClipCategories.names(saved: "", defaults: defs) == defs, "no saved names: defaults")
-let raw = ClipCategories.renamed(2, to: "Goal", saved: "")
-check(ClipCategories.names(saved: raw, defaults: defs)[2] == "Goal" && ClipCategories.names(saved: raw, defaults: defs)[0] == "C1", "rename one, others stay")
-let names = ClipCategories.names(saved: raw, defaults: defs)
-check(ClipCategories.index(of: "3", names: names) == 2 && ClipCategories.index(of: "goal", names: names) == 2, "API value: number or name")
-check(ClipCategories.index(of: "10", names: names) == nil && ClipCategories.index(of: "nope", names: names) == nil, "API value: unknown")
+let std = ClipCategories.list(saved: nil, names: defs)
+check(std.map(\.name) == defs && std.map(\.id) == Array(0..<9) && !std.contains(where: \.range), "nothing saved: the standard nine")
+let old = ClipCategories.list(saved: nil, names: defs, oldNames: "\n\nGoal", oldRanges: "2,x,12")
+check(old[2].name == "Goal" && old[0].name == "C1" && old.filter(\.range).map(\.id) == [2], "names and begin / end of older versions stay")
+var own = std; own.remove(at: 0); own.append(ClipCategory(id: 5000, name: "Jump", color: "66D4CF", range: true)); own[0].color = "FFFFFF"
+let saved = ClipCategories.data(own, names: defs)
+check(ClipCategories.list(saved: saved, names: defs) == own, "removed, added, recoloured: saved and back")
+check(ClipCategories.list(saved: saved, names: defs.map { "K" + $0 })[0].name == "KC2", "a standard name follows the language")
+check(ClipCategories.list(saved: Data("x".utf8), names: defs) == std && ClipCategories.list(saved: Data("[]".utf8), names: defs) == std, "damaged or empty list: standard")
+check(ClipCategories.find("1", in: own)?.id == 1 && ClipCategories.find(" jump", in: own)?.id == 5000, "API value: place in the list or name")
+check(["0", "10", "-1", "nope", "C1"].allSatisfy { ClipCategories.find($0, in: own) == nil }, "API value: unknown or removed")
+let plain = ClipMarker(time: 1, category: 0), foreign = ClipMarker(time: 1, category: 777, label: "Polo", color: "112233")
+check(ClipCategories.labelled(plain, own, names: defs).label == "C1", "older marker of a removed category keeps its name")
+check(ClipCategories.labelled(foreign, own, names: defs) == foreign, "another Mac's own category shows as it was marked")
+let ren = ClipCategories.relabelled([plain, ClipMarker(time: 2, category: 0, label: "C1", color: "FFD60A"), ClipMarker(time: 3, category: 0, label: "Theirs", color: "000000"), foreign],
+                                    from: std[0], to: ClipCategory(id: 0, name: "New", color: "ABCDEF"))
+check(ren.map(\.label) == ["New", "New", "Theirs", "Polo"] && ren[0].color == "ABCDEF", "rename: its markers follow, others stay")
 
 // sidecar round trip
 let dir = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : NSTemporaryDirectory())
@@ -63,8 +74,6 @@ check(tg.count == 3 && tg[2].isOpen, "third press: a new one")
 check(ClipMarkerFile.store(ClipMarkerFile(markers: tg), for: dir.appendingPathComponent("rec2.mov")).saved && ClipMarkerFile.read(dir.appendingPathComponent("rec2.mov"))?.markers.filter(\.isOpen).count == 1, "an open marker survives a restart")
 let oldFile = Data(#"{"markers":[{"id":"78F6AED6-3CDC-4AF5-BEFA-6471BA7C4E7C","time":3,"category":1,"note":""}]}"#.utf8)
 check((try? JSONDecoder().decode(ClipMarkerFile.self, from: oldFile))?.markers.first?.isOpen == false, "marker files from before still load")
-check(ClipCategories.ranges(saved: "").isEmpty && ClipCategories.ranges(saved: "2,x,12") == [2], "saved In / Out categories")
-check(ClipCategories.togglingRange(2, saved: "") == "2" && ClipCategories.togglingRange(2, saved: "2,3") == "3", "In / Out on and off")
 let sq = ClipMath.sequence([ClipMarker(time: 50, category: 0), ClipMarker(time: 5, end: 9, category: 1), ClipMarker(time: 20, category: 2, open: true), ClipMarker(time: 500, category: 0)],
                            pre: 5, post: 5, duration: 52)
 check(sq.map(\.range) == [5...9, 45...52], "play all: time order, clamped, open and outside left out")
@@ -103,12 +112,12 @@ check(EditMarkers.frameDuration(fps: 29.97) == (1001, 30000) && EditMarkers.fram
 check(EditMarkers.timebase(fps: 59.94) == (60, true) && EditMarkers.timebase(fps: 50) == (50, false), "xmeml timebase")
 check(EditMarkers.frames(10, fps: 29.97) == 300 && EditMarkers.frames(1, fps: 25) == 25, "seconds → frames")
 let media = EditMarkers.Media(url: URL(fileURLWithPath: "/Volumes/Rec/Show & Co.mov"), duration: 60, fps: 25, width: 1920, height: 1080)
-let mk = [ClipMarker(time: 2, category: 0, note: "<goal>"), ClipMarker(time: 10, end: 14, category: 1)]
-let fx = EditMarkers.fcpxml(media, markers: mk, names: defs)
+let mk = [ClipMarker(time: 2, category: 0, label: "C1", note: "<goal>"), ClipMarker(time: 10, end: 14, category: 1, label: "C2")]
+let fx = EditMarkers.fcpxml(media, markers: mk)
 check(fx.contains("<marker start=\"50/25s\" duration=\"1/25s\" value=\"C1: &lt;goal&gt;\"/>"), "FCPXML moment marker at frame 50, escaped")
 check(fx.contains("<marker start=\"250/25s\" duration=\"100/25s\" value=\"C2\"/>"), "FCPXML clip marker with its length")
 check(fx.contains("src=\"file:///Volumes/Rec/Show%20&amp;%20Co.mov\""), "FCPXML media path")
-let xm = EditMarkers.xmeml(media, markers: mk, names: defs)
+let xm = EditMarkers.xmeml(media, markers: mk)
 check(xm.contains("<in>50</in><out>-1</out>") && xm.contains("<in>250</in><out>350</out>"), "xmeml markers in / out")
 check(xm.contains("<pathurl>file://localhost/Volumes/Rec/Show%20&amp;%20Co.mov</pathurl>"), "xmeml path")
 for (n, s) in [("fcpxml", fx), ("xml", xm)] {

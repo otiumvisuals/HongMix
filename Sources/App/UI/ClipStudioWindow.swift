@@ -9,18 +9,17 @@ import AppKit
 struct ClipStudioWindow: View {
     @Environment(SwitcherEngine.self) private var engine
     @ObservedObject private var cs = ClipStudio.shared
-    @AppStorage(ClipCategories.key) private var categoriesRaw = ""
-    @AppStorage(ClipCategories.rangeKey) private var rangesRaw = ""
     @AppStorage("clipStudioPre") private var pre = 5.0
     @AppStorage("clipStudioPost") private var post = 5.0
     @AppStorage("clipStudioVertical") private var vertical = false
     @AppStorage("clipStudioCropX") private var cropX = 0.5
     @ViewState private var inPoint: Double? = nil
     @ViewState private var zoom = 0            // 0 = whole file, 1 = 10 min, 2 = 1 min
-    @ViewState private var filter: Int? = nil
+    @ViewState private var filter: String? = nil        // a category's name
     @ViewState private var selected: Set<UUID> = []
-    @ViewState private var renaming: Int? = nil
-    @ViewState private var renameText = ""
+    @ViewState private var editKeys: Bool                 // a click on a category key changes it
+    @ViewState private var draft: ClipCategory? = nil       // the category in the popover
+    @ViewState private var askReset = false
     @ViewState private var itemOpen = false
     @ViewState private var itemName = ""
     @AppStorage("clipStudioItemOnAir") private var itemOnAir = true
@@ -28,7 +27,8 @@ struct ClipStudioWindow: View {
     @AppStorage(ClipStudio.receiveKey) private var receive = false
 
     private var hw: Bool { AppLook.hardware }
-    private var names: [String] { let _ = categoriesRaw; return ClipStudio.categoryNames }
+
+    init(editKeys: Bool = false) { _editKeys = ViewState(wrappedValue: editKeys) }      // true: for the snapshot
 
     var body: some View {
         HStack(spacing: 0) {
@@ -49,7 +49,7 @@ struct ClipStudioWindow: View {
                 .background { if hw { ClipWell(radius: 9) } }      // hardware look: the monitor sits in a bezel
                 transport
                 ClipTimeline(duration: cs.duration, time: cs.time, markers: cs.markers, inPoint: inPoint, zoom: zoom,
-                             color: Self.color) { cs.seek($0) }
+                             color: { Self.color(cs.labelled($0).color) }) { cs.seek($0) }
                     .frame(height: 46)
                 categoryKeys
                 Spacer(minLength: 0)
@@ -67,9 +67,9 @@ struct ClipStudioWindow: View {
         .onDisappear { cs.detach() }
     }
 
-    static func color(_ i: Int) -> Color {
-        let c: [Color] = [.yellow, .green, .blue, .purple, .orange, .red, .pink, .cyan, .gray]
-        return c[max(0, min(c.count - 1, i))]
+    static func color(_ hex: String?) -> Color {
+        guard let hex, hex.count == 6, let v = Int(hex, radix: 16) else { return .gray }
+        return Color(red: Double(v >> 16) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
     }
 
     // MARK: header
@@ -83,8 +83,6 @@ struct ClipStudioWindow: View {
                     }
                 }
                 Button(L("녹화 파일 열기…")) { cs.openFile() }
-                Divider()
-                Toggle(L("다른 맥에서 항목 받기"), isOn: $receive)
             } label: {
                 Text(cs.url?.lastPathComponent ?? L("파일 선택"))
             }
@@ -102,6 +100,7 @@ struct ClipStudioWindow: View {
                 Text(L("녹화 끝남")).font(.system(size: 11)).foregroundColor(.secondary)
             }
             Spacer()
+            receiveKey
             Group {
                 let icon = Image(systemName: cs.listen ? "headphones" : "speaker.slash")
                 if hw {
@@ -112,6 +111,31 @@ struct ClipStudioWindow: View {
                 }
             }
                 .help(L("헤드폰 출력으로 듣기 (Program이나 시스템 출력으로는 나가지 않습니다)"))
+        }
+    }
+
+    /// On for the Mac that records: items clipped on another Mac go into Video Cue here.
+    private var receiveKey: some View {
+        Group {
+            let label = Label(L("다른 맥에서 받기"), systemImage: "tray.and.arrow.down")
+            if hw {
+                Button { receive.toggle() } label: { label }.cueKey(receive ? Theme.quickPlay : nil)
+                    .accessibilityAddTraits(receive ? .isSelected : [])
+            } else {
+                Toggle(isOn: $receive) { label }.toggleStyle(.button)
+            }
+        }
+        .fixedSize()
+        .help(L("다른 맥의 Clip Studio에서 보낸 항목을 이 맥의 Video Cue로 받습니다. 녹화하는 맥에서 켜세요."))
+    }
+
+    /// Another Mac sent items but receiving is off here.
+    private var waitingBar: some View {
+        HStack(spacing: 8) {
+            Label(Lf("다른 맥의 항목이 기다리는 중: %@", cs.waitingItems.joined(separator: ", ")), systemImage: "tray.full")
+                .font(.system(size: 11, weight: .semibold)).foregroundColor(.orange).lineLimit(2)
+            Spacer(minLength: 0)
+            Button(L("지금 받기")) { receive = true }.cueKey(Theme.quickPlay)
         }
     }
 
@@ -152,58 +176,127 @@ struct ClipStudioWindow: View {
     private var categoryKeys: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Button(inPoint == nil ? L("I · 클립 시작") : Lf("I · 시작 %@", ClipMath.clock(inPoint ?? 0))) { inPoint = cs.time }
-                    .cueKey(inPoint == nil ? nil : Theme.quickPlay)
-                if inPoint != nil { Button(L("취소")) { inPoint = nil }.cueKey() }
-                Text(inPoint == nil ? L("숫자 키 = 지금 위치에 마커") : L("숫자 키 = 시작부터 지금까지 클립"))
-                    .font(.system(size: 11)).foregroundColor(.secondary)
+                if editKeys {
+                    Text(L("바꿀 분류를 클릭하세요.")).font(.system(size: 11)).foregroundColor(.secondary)
+                    Spacer()
+                    Button(L("기본값으로")) { askReset = true }.cueKey()
+                        .confirmationDialog(L("분류를 기본값으로 되돌릴까요?"), isPresented: $askReset) {
+                            Button(L("기본값으로"), role: .destructive) { filter = nil; cs.resetCategories() }
+                        } message: { Text(L("마커는 이름과 색 그대로 남습니다.")) }
+                    Button(L("완료")) { editKeys = false }.cueKey(Theme.quickPlay)
+                } else {
+                    Group {
+                        Button(inPoint == nil ? L("I · 클립 시작") : Lf("I · 시작 %@", ClipMath.clock(inPoint ?? 0))) { inPoint = cs.time }
+                            .cueKey(inPoint == nil ? nil : Theme.quickPlay)
+                        if inPoint != nil { Button(L("취소")) { inPoint = nil }.cueKey() }
+                        Text(inPoint == nil ? L("숫자 키 = 지금 위치에 마커") : L("숫자 키 = 시작부터 지금까지 클립"))
+                            .font(.system(size: 11)).foregroundColor(.secondary)
+                    }
+                    .disabled(cs.url == nil)
+                    Spacer()
+                    Button { editKeys = true } label: { Label(L("분류 편집"), systemImage: "pencil") }.cueKey()
+                        .help(L("분류 추가, 이름과 색 바꾸기, 삭제"))
+                }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                ForEach(0..<ClipCategories.count, id: \.self) { i in
-                    let range = ClipCategories.ranges(saved: rangesRaw).contains(i)
-                    let open = range && cs.markers.contains { $0.isOpen && $0.category == i }
-                    Button { mark(i) } label: {
-                        HStack(spacing: 6) {
-                            Text("\(i + 1)").font(.system(size: 11, weight: .heavy, design: .monospaced))
-                            Circle().fill(Self.color(i)).frame(width: 8, height: 8)
-                            Text(names[i]).lineLimit(1)
-                            Spacer(minLength: 0)
-                            if open { Text(L("끝?")).font(.system(size: 10, weight: .heavy)) }
-                            else if range { Image(systemName: "arrow.left.and.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary) }
-                        }
-                        .padding(.horizontal, 8).frame(height: hw ? 32 : 26)
-                        .overlay(alignment: .bottom) {             // hardware look: the category's lamp along the key
-                            if hw { Capsule().fill(Self.color(i)).frame(height: 2.5).padding(.horizontal, 7).padding(.bottom, 3) }
-                        }
-                        .replayKey(hw ? HWLook.key : Color.white.opacity(0.07), radius: 5)
-                        .overlay { if open { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Self.color(i), lineWidth: 2) } }
+                ForEach(Array(cs.categories.enumerated()), id: \.element.id) { i, c in categoryKey(i, c) }
+                if editKeys && cs.categories.count < ClipCategories.max {
+                    let isNew = draft.map { d in !cs.categories.contains { $0.id == d.id } } ?? false
+                    Button { draft = newCategory() } label: {
+                        Label(L("분류 추가"), systemImage: "plus")
+                            .frame(maxWidth: .infinity).frame(height: hw ? 32 : 26)
+                            .overlay { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1, dash: [4])) }
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(range ? L("한 번 = 시작, 다시 한 번 = 끝 (우클릭으로 바꾸기)") : L("지금 위치에 마커 (우클릭: 시작/끝 방식, 이름)"))
-                    .contextMenu {
-                        Toggle(L("시작과 끝 표시 (두 번 누르기)"), isOn: Binding(get: { range }, set: { _ in rangesRaw = ClipCategories.togglingRange(i, saved: rangesRaw) }))
-                        Button(L("이름 바꾸기…")) { renameText = names[i]; renaming = i }
-                    }
-                    .popover(isPresented: Binding(get: { renaming == i }, set: { if !$0 { renaming = nil } })) {
-                        HStack {
-                            TextField(L("분류 이름"), text: $renameText).frame(width: 180)
-                                .onSubmit { rename(i) }
-                            Button(L("확인")) { rename(i) }
-                        }.padding(10)
-                    }
+                    .popover(isPresented: Binding(get: { isNew }, set: { if !$0 { draft = nil } })) { categoryEditor(new: true) }
                 }
             }
         }
-        .disabled(cs.url == nil)
     }
 
-    private func rename(_ i: Int) {
-        categoriesRaw = ClipCategories.renamed(i, to: renameText, saved: categoriesRaw)
-        renaming = nil
+    private func categoryKey(_ i: Int, _ c: ClipCategory) -> some View {
+        let open = c.range && cs.markers.contains { $0.isOpen && $0.category == c.id }
+        let tint = Self.color(c.color)
+        return Button { if editKeys { draft = c } else { mark(c) } } label: {
+            HStack(spacing: 6) {
+                if i < 9 { Text("\(i + 1)").font(.system(size: 11, weight: .heavy, design: .monospaced)) }
+                Circle().fill(tint).frame(width: 8, height: 8)
+                Text(c.name).lineLimit(1)
+                Spacer(minLength: 0)
+                if editKeys { Image(systemName: "pencil").font(.system(size: 10, weight: .bold)).foregroundColor(.secondary) }
+                else if open { Text(L("끝?")).font(.system(size: 10, weight: .heavy)) }
+                else if c.range { Image(systemName: "arrow.left.and.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary) }
+            }
+            .padding(.horizontal, 8).frame(height: hw ? 32 : 26)
+            .overlay(alignment: .bottom) {             // hardware look: the category's lamp along the key
+                if hw { Capsule().fill(tint).frame(height: 2.5).padding(.horizontal, 7).padding(.bottom, 3) }
+            }
+            .replayKey(hw ? HWLook.key : Color.white.opacity(0.07), radius: 5)
+            .overlay { if open { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(tint, lineWidth: 2) } }
+        }
+        .buttonStyle(.plain)
+        .disabled(cs.url == nil && !editKeys)
+        .help(editKeys ? L("이 분류 바꾸기") : c.range ? L("한 번 = 시작, 다시 한 번 = 끝 (우클릭으로 바꾸기)") : L("지금 위치에 마커 (우클릭: 시작/끝 방식, 이름)"))
+        .contextMenu {
+            Toggle(L("시작과 끝 표시 (두 번 누르기)"), isOn: Binding(get: { c.range }, set: { v in var n = c; n.range = v; cs.saveCategory(n) }))
+            Button(L("이름과 색 바꾸기…")) { draft = c }
+            Button(L("삭제")) { remove(c) }.disabled(cs.categories.count < 2)
+        }
+        .popover(isPresented: Binding(get: { draft?.id == c.id }, set: { if !$0, draft?.id == c.id { draft = nil } })) { categoryEditor(new: false) }
     }
 
-    private func mark(_ i: Int) {
-        cs.addMarker(category: i, inPoint: inPoint)
+    /// Name, colour and begin / end of a new or existing category.
+    func categoryEditor(new: Bool) -> some View {
+        let d = Binding(get: { draft ?? newCategory() }, set: { draft = $0 })
+        let c = d.wrappedValue
+        return VStack(alignment: .leading, spacing: 10) {
+            TextField(L("분류 이름"), text: d.name).textFieldStyle(.roundedBorder).onSubmit { save(c) }
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 8), count: 6), alignment: .leading, spacing: 8) {
+                ForEach(Array(ClipCategories.colors.enumerated()), id: \.element) { i, hex in
+                    Button { draft?.color = hex } label: {
+                        Circle().fill(Self.color(hex)).frame(width: 20, height: 20)
+                            .padding(3).overlay { if c.color == hex { Circle().strokeBorder(Color.primary, lineWidth: 2) } }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(L("색")) \(i + 1)").accessibilityAddTraits(c.color == hex ? .isSelected : [])
+                }
+            }
+            Toggle(L("시작과 끝 표시 (두 번 누르기)"), isOn: d.range)
+            HStack {
+                if !new {
+                    Button(L("삭제"), role: .destructive) { remove(c) }.disabled(cs.categories.count < 2)
+                        .help(L("이미 넣은 마커는 이름과 색 그대로 남습니다"))
+                }
+                Spacer()
+                Button(L("취소")) { draft = nil }
+                Button(new ? L("추가") : L("확인")) { save(c) }.disabled(c.name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(12).frame(width: 260)
+    }
+
+    private func newCategory() -> ClipCategory {
+        let used = Set(cs.categories.map(\.color))
+        return ClipCategory(id: Int.random(in: 1_000...999_999_999), name: "",
+                            color: ClipCategories.colors.first { !used.contains($0) } ?? ClipCategories.colors[0])
+    }
+
+    private func save(_ c: ClipCategory) {
+        var c = c
+        c.name = c.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !c.name.isEmpty else { return }
+        filter = nil; draft = nil
+        cs.saveCategory(c)
+    }
+
+    private func remove(_ c: ClipCategory) {
+        filter = nil; draft = nil
+        cs.deleteCategory(c.id)
+    }
+
+    private func mark(_ c: ClipCategory) {
+        cs.addMarker(c, inPoint: inPoint)
         inPoint = nil
     }
 
@@ -211,7 +304,7 @@ struct ClipStudioWindow: View {
 
     // MARK: list
 
-    private var shown: [ClipMarker] { cs.markers.filter { filter == nil || $0.category == filter } }
+    private var shown: [ClipMarker] { cs.markers.filter { filter == nil || cs.labelled($0).label == filter } }
 
     /// What the list's actions work on: the ticked markers, else everything the filter shows.
     private var chosen: [ClipMarker] {
@@ -220,7 +313,7 @@ struct ClipStudioWindow: View {
     }
     private var chosenName: String {
         if shown.contains(where: { selected.contains($0.id) }) { return L("선택한 클립") }
-        return filter.map { names[$0] } ?? L("전체")
+        return filter ?? L("전체")
     }
 
     /// Play the chosen markers one after another here, or hand them to the director.
@@ -277,7 +370,7 @@ struct ClipStudioWindow: View {
             }
             .pickerStyle(.radioGroup).font(.system(size: 11))
             if away {
-                Text(L("그 맥에 같은 이름의 항목이 있으면 거기에 추가됩니다. 그 맥의 Clip Studio 파일 메뉴에서 '다른 맥에서 항목 받기'가 켜져 있어야 합니다."))
+                Text(L("그 맥에 같은 이름의 항목이 있으면 거기에 추가됩니다. 그 맥의 Clip Studio에서 '다른 맥에서 받기'가 켜져 있어야 합니다."))
                     .font(.system(size: 10)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if !items.isEmpty {
@@ -308,12 +401,14 @@ struct ClipStudioWindow: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     chip(nil, L("전체"), cs.markers.count)
-                    ForEach(0..<ClipCategories.count, id: \.self) { i in
-                        let n = cs.markers.filter { $0.category == i }.count
-                        if n > 0 { chip(i, names[i], n) }
-                    }
+                    // the list's order, then the names only the markers have (removed here, or another Mac's)
+                    let ms = cs.markers.map(cs.labelled), order = cs.categories.map(\.name)
+                    let groups = Dictionary(grouping: ms) { $0.label ?? "" }
+                    let names = groups.keys.sorted { (order.firstIndex(of: $0) ?? order.count, $0) < (order.firstIndex(of: $1) ?? order.count, $1) }
+                    ForEach(names, id: \.self) { n in chip(n, n, groups[n]?.count ?? 0, groups[n]?.first?.color) }
                 }.padding(8)
             }
+            if !receive && !cs.waitingItems.isEmpty { waitingBar.padding(.horizontal, 8).padding(.bottom, 8) }
             playBar.padding(.horizontal, 8).padding(.bottom, 8)
             Divider()
             if cs.markers.isEmpty {
@@ -332,10 +427,10 @@ struct ClipStudioWindow: View {
         }
     }
 
-    private func chip(_ cat: Int?, _ title: String, _ n: Int) -> some View {
+    private func chip(_ cat: String?, _ title: String, _ n: Int, _ color: String? = nil) -> some View {
         Button { filter = cat; selected = [] } label: {
             HStack(spacing: 4) {
-                if let cat { Circle().fill(Self.color(cat)).frame(width: 7, height: 7) }
+                if color != nil { Circle().fill(Self.color(color)).frame(width: 7, height: 7) }
                 Text("\(title) \(n)").font(.system(size: 11, weight: filter == cat ? .bold : .regular))
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
@@ -345,11 +440,11 @@ struct ClipStudioWindow: View {
     }
 
     private func row(_ m: ClipMarker) -> some View {
-        let idx = cs.markers.firstIndex { $0.id == m.id }
+        let idx = cs.markers.firstIndex { $0.id == m.id }, look = cs.labelled(m)
         return HStack(spacing: 6) {
             Toggle("", isOn: Binding(get: { selected.contains(m.id) },
                                      set: { if $0 { selected.insert(m.id) } else { selected.remove(m.id) } })).labelsHidden()
-            Circle().fill(Self.color(m.category)).frame(width: 9, height: 9)
+            Circle().fill(Self.color(look.color)).frame(width: 9, height: 9)
             Button {
                 cs.seek(m.time)
             } label: {
@@ -357,7 +452,7 @@ struct ClipStudioWindow: View {
                     Text(m.isRange ? "\(ClipMath.clock(m.time))–\(ClipMath.clock(m.end ?? m.time))" : ClipMath.clock(m.time) + (m.isOpen ? "–…" : ""))
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundColor(cs.playingMarker == m.id ? BC.amber : m.isOpen ? .orange : .primary)
-                    Text(names[max(0, min(names.count - 1, m.category))]).font(.system(size: 10)).foregroundColor(.secondary)
+                    Text(look.label ?? "").lineLimit(1).font(.system(size: 10)).foregroundColor(.secondary)
                 }
                 .frame(width: 110, alignment: .leading)
             }
@@ -439,7 +534,8 @@ struct ClipStudioWindow: View {
             case "l": cs.toLive()
             case ",": cs.step(-1 / cs.fps)
             case ".": cs.step(1 / cs.fps)
-            case let c? where Int(c).map({ (1...9).contains($0) }) == true: mark(Int(c)! - 1)
+            case let c? where Int(c).map({ (1...9).contains($0) }) == true:
+                if cs.categories.indices.contains(Int(c)! - 1) { mark(cs.categories[Int(c)! - 1]) }
             default: return false
             }
         }
@@ -506,7 +602,7 @@ private struct ClipTimeline: View {
     let markers: [ClipMarker]
     let inPoint: Double?
     let zoom: Int
-    let color: (Int) -> Color
+    let color: (ClipMarker) -> Color
     let seek: (Double) -> Void
 
     private var window: ClosedRange<Double> {
@@ -527,11 +623,11 @@ private struct ClipTimeline: View {
                 }
                 ForEach(markers) { m in
                     if m.isRange, let e = m.end, e > w.lowerBound, m.time < w.upperBound {
-                        Rectangle().fill(color(m.category).opacity(0.45))
+                        Rectangle().fill(color(m).opacity(0.45))
                             .frame(width: max(2, x(min(e, w.upperBound)) - max(0, x(m.time))), height: H * 0.45)
                             .offset(x: max(0, x(m.time)), y: H * 0.3)
                     } else if w.contains(m.time) {
-                        Rectangle().fill(color(m.category)).frame(width: 2, height: H * 0.7).offset(x: x(m.time) - 1, y: H * 0.15)
+                        Rectangle().fill(color(m)).frame(width: 2, height: H * 0.7).offset(x: x(m.time) - 1, y: H * 0.15)
                     }
                 }
                 if let i = inPoint, w.contains(i) {
