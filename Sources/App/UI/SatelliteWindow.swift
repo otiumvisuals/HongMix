@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// The main window of a satellite (SatelliteMode): the main Mac's Program and status on top, the tool, and what was
+/// The main window of a satellite (SatelliteMode): the main Mac's Program and status on top, its tools, and what was
 /// sent below. No inputs, CUT, outputs or settings of the show.
 struct SatelliteWindow: View {
     @Environment(SwitcherEngine.self) private var engine
@@ -14,14 +14,42 @@ struct SatelliteWindow: View {
             VStack(spacing: 0) {
                 top(p)
                 Divider()
-                ClipStudioWindow()
-                Divider()
-                sent
+                if tabbed { tabs }
+                if tool == .clip {
+                    ClipStudioWindow()
+                    Divider()
+                    sent
+                } else if let t = tool, let u = sat.page(t) {
+                    SatellitePage(url: u, look: sat.state.operate != true).id("\(u)\(sat.state.operate == true)")
+                } else {
+                    Text(tool == nil ? L("진행 맥이 이 위성에 아직 도구를 주지 않았습니다.") : L("진행 맥을 기다리는 중…"))
+                        .foregroundColor(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             .background(Theme.window)
         } else {
             SatellitePairView()
         }
+    }
+
+    /// The chosen tool, or the first one when it was taken away.
+    private var tool: SatTool? { sat.tools.contains(sat.tool) ? sat.tool : sat.tools.first }
+
+    private var tabbed: Bool { sat.tools != [.clip] }
+    private var tabs: some View {
+        HStack(spacing: 6) {
+            ForEach(sat.tools, id: \.self) { t in
+                Button(t.title) { sat.tool = t }.cueKey(tool == t ? Theme.quickPlay : nil)
+                    .accessibilityAddTraits(tool == t ? .isSelected : [])
+            }
+            Spacer()
+            if let t = tool, t != .clip, t != .stats {
+                if sat.state.operate == true { Label(L("조작 가능"), systemImage: "hand.tap.fill").foregroundColor(.green) }
+                else { Label(sat.state.paused ? L("일시정지: 보기만") : L("보기만"), systemImage: "eye").foregroundColor(.orange) }
+            }
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .padding(.horizontal, 10).frame(height: 40)
     }
 
     private func top(_ p: SatelliteClient.Paired) -> some View {
@@ -44,7 +72,7 @@ struct SatelliteWindow: View {
                       systemImage: sat.connected ? "checkmark.circle.fill" : "wifi.exclamationmark")
                     .foregroundColor(sat.connected ? .green : .orange)
                 if !sat.message.isEmpty { Text(sat.message).foregroundColor(.orange).lineLimit(2) }
-                folder
+                if sat.tools.contains(.clip) { folder }
             }
             .font(.system(size: 11, weight: .semibold))
             Spacer(minLength: 0)
@@ -67,7 +95,7 @@ struct SatelliteWindow: View {
             }
         }
         .padding(10)
-        .frame(height: 132)
+        .frame(height: tabbed ? 92 : 132)       // Clip Studio needs its height, also in the smallest window
     }
 
     private var picture: some View {
@@ -81,7 +109,7 @@ struct SatelliteWindow: View {
                     .font(.system(size: 10)).foregroundColor(.secondary)
             }
         }
-        .frame(width: 199, height: 112)
+        .frame(width: tabbed ? 128 : 199, height: tabbed ? 72 : 112)
         .overlay(alignment: .topLeading) { badge("PROGRAM", Theme.live).padding(4) }
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .contentShape(Rectangle())
@@ -215,13 +243,12 @@ struct SatellitesWindow: View {
             if host.enabled {
                 pairing
                 if !host.problem.isEmpty { Text(host.problem).foregroundColor(.orange) }
-                ForEach(host.book.list) { row($0) }
+                ScrollView { VStack(spacing: 8) { ForEach(host.book.list) { row($0) } } }
                 if host.book.list.isEmpty { Text(L("아직 위성이 없습니다.")).foregroundColor(.secondary) }
-                Spacer(minLength: 0)
                 Text(Lf("녹화 폴더를 macOS 파일 공유로 함께 쓰세요. 이 맥의 주소: %@. 방송 전용 네트워크에서만 쓰세요: 연결은 암호화되지 않습니다.", address))
                     .font(.system(size: 11)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(L("위성은 HongMix가 있는 다른 맥입니다. 녹화를 되감아 클립을 만들고 이 맥의 Video Cue로 보냅니다. 전환이나 출력은 건드릴 수 없습니다."))
+                Text(L("위성은 HongMix가 있는 다른 맥입니다. 클립을 만들어 이 맥의 Video Cue로 보내고, 허용하면 Talent Cue, 텔레프롬프터, Video Cue, 믹서를 보거나 조작합니다. 전환이나 출력은 건드릴 수 없습니다."))
                     .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button(L("이 맥을 위성으로 쓰기…")) { askSatellite = true }.cueKey()
@@ -231,7 +258,7 @@ struct SatellitesWindow: View {
             }
         }
         .padding(18)
-        .frame(minWidth: 560, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: 680, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity, alignment: .topLeading)
         .background(BrushedMetal(base: Theme.window))
         .toolWindow("satellites")
         .onAppear { address = HTTPAPIServer.localIPAddress() ?? "–" }
@@ -257,17 +284,31 @@ struct SatellitesWindow: View {
 
     private func row(_ s: Satellite) -> some View {
         let on = host.online.contains(s.id)
-        return HStack(spacing: 10) {
+        return VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 10) {
             Circle().fill(s.paused ? Color.orange : on ? .green : .gray).frame(width: 10, height: 10)
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.name).font(.system(size: 13, weight: .bold)).lineLimit(1)
-                Text(s.paused ? L("일시정지: 보낸 항목이 기다립니다") : on ? L("연결됨 · Clip Studio · 준비만 가능")
+                Text(s.paused ? L("일시정지: 보낸 항목이 기다립니다") : on ? L("연결됨")
                      : host.gone[s.id].map { Lf("%@부터 연결 없음", $0.formatted(date: .omitted, time: .shortened)) } ?? L("연결 없음"))
                     .font(.system(size: 11)).foregroundColor(.secondary)
             }
             Spacer()
             Button(s.paused ? L("계속") : L("일시정지")) { host.setPaused(s.id, !s.paused) }.cueKey(s.paused ? Theme.quickPlay : nil)
             Button(L("삭제")) { removing = s }.cueKey()
+        }
+        HStack(spacing: 5) {
+            ForEach(SatTool.allCases, id: \.self) { t in
+                let has = s.can.contains(t)
+                Button(t.title) { host.set(s.id, t, !has) }.cueKey(has ? Theme.quickPlay : nil)
+                    .disabled(!has && s.can.count >= SatelliteLink.maxTools)
+                    .accessibilityAddTraits(has ? .isSelected : [])
+            }
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .help(Lf("이 위성의 도구 (%@개까지)", "\(SatelliteLink.maxTools)"))
+        Toggle(L("조작 허용"), isOn: Binding(get: { s.operate == true }, set: { host.setOperate(s.id, $0) })).toggleStyle(.switch).controlSize(.small)
+            .help(L("끔: 보기만. 켬: Talent Cue, 텔레프롬프터, Video Cue(GO 포함), Audio Mixer를 이 위성에서 조작할 수 있습니다. 전환과 출력은 항상 이 맥에서만."))
         }
         .padding(10)
         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))

@@ -1,15 +1,18 @@
 import Foundation
 import CryptoKit
 
-/// A satellite: a second Mac with HongMix that does one job (Clip Studio) for the Mac that runs the show (the "host").
+/// A satellite: a second Mac with HongMix that does a few jobs for the Mac that runs the show (the "host").
 /// This file is the part without app types (tests/satellite): the messages, pairing with a code, who may do what.
-/// The link carries status only; clips go through the shared recording folder, Program comes over NDI.
+/// The link carries status only; clips go through the shared recording folder, Program comes over NDI, and the other
+/// tools are the host's own web pages on `webPort` (SatelliteWeb).
 enum SatelliteLink {
     static let port: UInt16 = 8097
+    static let webPort: UInt16 = 8096
     static let service = "_hongmix-sat._tcp"
     /// Raised when the messages change: both Macs need the same.
     static let version = 1
     static let maxSatellites = 4
+    static let maxTools = 4
     static let maxLine = 64 * 1024
 
     static func random(_ n: Int) -> String { Data((0..<n).map { _ in UInt8.random(in: 0...255) }).base64EncodedString() }
@@ -56,6 +59,42 @@ struct SatHostState: Codable, Equatable {
     var files: [String] = []                // names of the recordings running now
     var items: [String: Bool] = [:]         // this satellite's item files: true = in Video Cue, false = refused
     var paused = false
+    // step 2; nil from a host that doesn't have them
+    var tools: [String]? = nil              // SatTool, what this satellite may open
+    var operate: Bool? = nil                // its pages may change things
+    var web: String? = nil                  // "address:port" of the pages, as seen from this satellite
+}
+
+/// What a satellite can do. Switching is not among them: CUT, inputs and outputs stay on the host.
+enum SatTool: String, CaseIterable {
+    case clip, stats, talent, prompter, videocue, mixer
+
+    /// The page to open; clip is the app's own window.
+    var page: String? {
+        switch self {
+        case .clip: nil
+        case .stats: "/stats"
+        case .talent: "/talent"
+        case .prompter: "/prompter/control"
+        case .videocue: "/videocue"
+        case .mixer: "/mixer"
+        }
+    }
+    /// Which tool a request belongs to, and whether it changes something. nil = not for satellites.
+    static func of(_ path: String) -> (tool: SatTool, changes: Bool)? {
+        switch path {
+        case "/stats", "/stats.json": (.stats, false)
+        case "/talent", "/talent.json": (.talent, false)
+        case "/talent/cmd": (.talent, true)
+        case "/prompter/control", "/prompter/state": (.prompter, false)
+        case "/prompter/cmd", "/prompter/edit": (.prompter, true)
+        case "/videocue", "/videocue.json", "/videocue/thumb": (.videocue, false)
+        case "/videocue/cmd": (.videocue, true)
+        case "/mixer", "/mixer.json": (.mixer, false)
+        case "/mixer/cmd": (.mixer, true)
+        default: nil
+        }
+    }
 }
 
 enum SatRefusal: String { case version, code, expired, full, unknown }
@@ -66,6 +105,23 @@ struct Satellite: Codable, Equatable, Identifiable {
     var name: String
     var key: String
     var paused = false
+    /// nil: paired before there was a choice, or never chosen
+    var tools: [String]? = nil
+    var operate: Bool? = nil
+
+    var can: [SatTool] { tools.map { t in SatTool.allCases.filter { t.contains($0.rawValue) } } ?? [.clip] }
+    var operates: Bool { operate == true && !paused }
+
+    /// On or off; at most `maxTools`.
+    mutating func set(_ t: SatTool, _ on: Bool) {
+        var c = can.filter { $0 != t }
+        if on, c.count < SatelliteLink.maxTools { c.append(t) }
+        tools = c.map(\.rawValue)
+    }
+    func may(_ path: String) -> Bool {
+        guard let (t, changes) = SatTool.of(path) else { return false }
+        return can.contains(t) && (operates || !changes)
+    }
 }
 
 /// The code on the host's screen: 6 digits, 10 minutes, one satellite, 5 wrong tries.
@@ -94,6 +150,11 @@ enum SatAuth {
     }
     static func proof(_ key: String, _ text: String) -> String {
         Data(HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: SymmetricKey(data: Data(key.utf8)))).base64EncodedString()
+    }
+    /// Opens the host's pages for as long as this connection lives; both sides know it, it is not sent on the link.
+    static func webKey(_ key: String, _ nonces: String) -> String {
+        HMAC<SHA256>.authenticationCode(for: Data(("web" + nonces).utf8), using: SymmetricKey(data: Data(key.utf8)))
+            .map { String(format: "%02x", $0) }.joined()
     }
     static func check(_ mac: String?, _ key: String, _ text: String) -> Bool {
         guard let mac, let d = Data(base64Encoded: mac) else { return false }
@@ -144,7 +205,8 @@ struct SatBook: Equatable {
     /// "Receive from Other Mac" key, so a removed satellite can't get anything in.
     func decide(_ item: ClipItemFile, receiveOn: Bool) -> Decision {
         guard let from = item.from else { return receiveOn ? .take : .wait }
-        guard let s = list.first(where: { $0.id == from }), SatAuth.check(item.mac, s.key, item.signedText) else { return .refuse }
+        guard let s = list.first(where: { $0.id == from }), SatAuth.check(item.mac, s.key, item.signedText),
+              s.can.contains(.clip) else { return .refuse }
         return s.paused ? .wait : .take
     }
 }
