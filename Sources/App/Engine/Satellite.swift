@@ -26,6 +26,7 @@ enum SatelliteMode {
     let opened = Date()
     var nonces = ""                   // host's + satellite's
     var satellite: String?            // signed in as
+    var webKey = ""                   // opens the pages (SatelliteWeb) while this connection lives
     private(set) var heard = Date()
     private var buffer = Data()
     private var closed = false
@@ -86,6 +87,26 @@ enum SatelliteMode {
         f?()
     }
 
+    /// This Mac's IPv4 address on the network the other side came in on: a page address can't have the "%en0" of a
+    /// link-local IPv6 one, which is what Bonjour often picks.
+    lazy var myIPv4: String? = {
+        guard case .hostPort(let h, _)? = c.currentPath?.localEndpoint else { return nil }
+        if case .ipv4(let a) = h { return "\(a)".split(separator: "%").first.map(String.init) }
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return nil }
+        defer { freeifaddrs(list) }
+        func text(_ p: ifaddrs) -> String? {
+            guard let sa = p.ifa_addr else { return nil }
+            var b = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            return getnameinfo(sa, socklen_t(sa.pointee.sa_len), &b, socklen_t(b.count), nil, 0, NI_NUMERICHOST) == 0 ? String(cString: b) : nil
+        }
+        let all = Array(sequence(first: list, next: { $0?.pointee.ifa_next }).compactMap { $0?.pointee })
+        let mine = "\(h)".replacingOccurrences(of: "::ffff:", with: "")
+        guard let on = all.first(where: { text($0) == mine }) ?? all.first(where: { text($0)?.split(separator: "%").first == mine.split(separator: "%").first }) else { return nil }
+        let name = String(cString: on.ifa_name)
+        return all.first { $0.ifa_addr?.pointee.sa_family == UInt8(AF_INET) && String(cString: $0.ifa_name) == name }.flatMap(text)
+    }()
+
     /// Other side's IP address, without the interface ("fe80::1%en0").
     var address: String? {
         guard case .hostPort(let h, _)? = c.currentPath?.remoteEndpoint else { return nil }
@@ -115,6 +136,8 @@ enum SatelliteMode {
     private var connections: [SatConnection] = []
     private var timer: Timer?
     private var program: OutputChannel?
+    private let web: HTTPAPIServer = { let s = HTTPAPIServer(); s.satellites = true; return s }()
+    private var webPort: UInt16 = SatelliteLink.webPort
     /// Item files dealt with (name → in Video Cue), kept so that one is never taken in twice.
     private var items = UserDefaults.standard.dictionary(forKey: itemsKey) as? [String: Bool] ?? [:]
 
@@ -156,6 +179,9 @@ enum SatelliteMode {
         }
         listener = l
         l.start(queue: .main)
+        web.engine = engine
+        webPort = nw.rawValue - 1
+        if !web.isRunning, !web.start(port: webPort) { AppLog.error("Satellites: port \(webPort) for the pages could not be opened") }
         if timer == nil {
             let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
             RunLoop.main.add(t, forMode: .common)
@@ -166,6 +192,7 @@ enum SatelliteMode {
     private func shut() {
         timer?.invalidate(); timer = nil
         listener?.cancel(); listener = nil
+        web.stop()
         for c in connections { c.close() }
         book.code = nil
         problem = ""
@@ -178,6 +205,20 @@ enum SatelliteMode {
         guard let i = book.list.firstIndex(where: { $0.id == id }) else { return }
         book.list[i].paused = on
         tick()
+    }
+
+    func set(_ id: String, _ t: SatTool, _ on: Bool) { change(id) { $0.set(t, on) } }
+    func setOperate(_ id: String, _ on: Bool) { change(id) { $0.operate = on } }
+    private func change(_ id: String, _ f: (inout Satellite) -> Void) {
+        guard let i = book.list.firstIndex(where: { $0.id == id }) else { return }
+        f(&book.list[i])
+        tick()
+    }
+
+    /// Who opens a page: only a satellite that is signed in now.
+    func satellite(webKey k: String?) -> Satellite? {
+        guard enabled, let c = connections.first(where: { $0.satellite != nil && TalentAccess.keyMatches(k, token: $0.webKey) }) else { return nil }
+        return book.list.first { $0.id == c.satellite }
     }
 
     func remove(_ id: String) {
@@ -220,6 +261,7 @@ enum SatelliteMode {
         case .yes(let s, let ok):
             for old in connections where old.satellite == s.id { old.satellite = nil; old.close() }     // came back before we saw it leave
             c.satellite = s.id
+            c.webKey = SatAuth.webKey(s.key, c.nonces)
             online.insert(s.id); gone[s.id] = nil
             c.send(ok)
             AppLog.info("Satellite \(s.name): connected")
@@ -262,6 +304,9 @@ enum SatelliteMode {
             guard let id = c.satellite, let s = book.list.first(where: { $0.id == id }) else { continue }
             var mine = st
             mine.paused = s.paused
+            mine.tools = s.can.map(\.rawValue)
+            mine.operate = s.operates
+            mine.web = (c.myIPv4 ?? HTTPAPIServer.localIPAddress()).map { "\($0):\(webPort)" }
             mine.items = Dictionary(uniqueKeysWithValues: items.filter { $0.key.contains(Self.tag(id)) }.sorted { $0.key > $1.key }.prefix(50).map { ($0.key, $0.value) })
             c.send(SatMessage(t: "state", name: s.name, state: mine))
         }
@@ -305,6 +350,16 @@ enum SatelliteMode {
     var name: String {
         get { UserDefaults.standard.string(forKey: Self.nameKey) ?? SatelliteMode.computerName }
         set { objectWillChange.send(); UserDefaults.standard.set(newValue, forKey: Self.nameKey) }
+    }
+
+    /// The tool on screen.
+    @Published var tool = SatTool.clip
+    @Published private(set) var webKey = ""
+    var tools: [SatTool] { state.tools.map { t in SatTool.allCases.filter { t.contains($0.rawValue) } } ?? [.clip] }
+    /// The host's page for a tool. Changes with every connection and with the rights, so that the page loads again.
+    func page(_ t: SatTool) -> URL? {
+        guard let p = t.page, let w = state.web, !webKey.isEmpty else { return nil }
+        return URL(string: "http://\(w)\(p)?key=\(webKey)")
     }
 
     private weak var engine: SwitcherEngine?
@@ -413,6 +468,7 @@ enum SatelliteMode {
         case "ok" where !signedIn:
             guard let id = m.id, !key.isEmpty, SatAuth.check(m.mac, key, "ok" + c.nonces) else { c.close(); return }
             signedIn = true
+            webKey = SatAuth.webKey(key, c.nonces)
             if let t = target {
                 paired = Paired(address: t.address, bonjour: t.bonjour, host: hostName, id: id, key: key)
                 UserDefaults.standard.set(try? JSONEncoder().encode(paired), forKey: Self.savedKey)
@@ -560,11 +616,13 @@ enum SatelliteMode {
         case "folder": UserDefaults.standard.set(a.last, forKey: Self.folderKey); findRecording()
         case "listen": engine?.monitorOn.toggle()
         case "drop": connection?.close()
+        case "tool": if let t = SatTool(rawValue: a.last ?? "") { tool = t }
         default: break
         }
     }
     var summary: String {
         "satellite paired=\(paired != nil) connected=\(connected) msg=\(message) hosts=\(hosts.joined(separator: "|")) rec=\(state.recording.map { "\(Int($0))" } ?? "-") paused=\(state.paused) "
+            + "tools=\(tools.map(\.rawValue).joined(separator: "+")) operate=\(state.operate ?? false) page=\(page(tool)?.absoluteString ?? "-") "
             + "ndi=\(state.program ?? "-") program=\(program.map { "\($0.name)/\($0.video.frameCount)" } ?? "-") listen=\(engine?.monitorOn ?? false) file=\(recording?.path ?? "-") items=\(items.map { "\($0.name):\($0.state)" }.joined(separator: "|"))"
     }
 }
@@ -580,10 +638,15 @@ extension SatelliteHost {
         case "pause": setPaused(id, true)
         case "resume": setPaused(id, false)
         case "remove": remove(id)
+        case "tools":           // name:stats+mixer
+            let p = (a.last ?? "").split(separator: ":").map(String.init)
+            if p.count == 2, let s = book.list.first(where: { $0.name == p[0] }) { change(s.id) { $0.tools = p[1].split(separator: "+").map(String.init) } }
+        case "operate": setOperate(id, true)
+        case "look": setOperate(id, false)
         default: break
         }
     }
     var summary: String {
-        "host on=\(enabled) code=\(book.code?.code ?? "-") problem=\(problem) list=\(book.list.map { "\($0.name):\(online.contains($0.id) ? "online" : "gone")\($0.paused ? ":paused" : "")" }.joined(separator: "|"))"
+        "host on=\(enabled) code=\(book.code?.code ?? "-") problem=\(problem) list=\(book.list.map { "\($0.name):\(online.contains($0.id) ? "online" : "gone")\($0.paused ? ":paused" : ""):\($0.can.map(\.rawValue).joined(separator: "+"))\($0.operates ? ":operate" : "")" }.joined(separator: "|"))"
     }
 }

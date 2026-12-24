@@ -4573,7 +4573,6 @@
   "위성 허용": "Allow satellites",
   "아직 위성이 없습니다.": "No satellites yet.",
   "녹화 폴더를 macOS 파일 공유로 함께 쓰세요. 이 맥의 주소: %@. 방송 전용 네트워크에서만 쓰세요: 연결은 암호화되지 않습니다.": "Share the recording folder with macOS File Sharing. This Mac's address: %@. Only use this on the show's own network: the connection is not encrypted.",
-  "위성은 HongMix가 있는 다른 맥입니다. 녹화를 되감아 클립을 만들고 이 맥의 Video Cue로 보냅니다. 전환이나 출력은 건드릴 수 없습니다.": "A satellite is another Mac with HongMix. It reviews the recording, makes clips and sends them to Video Cue on this Mac. It can't touch switching or outputs.",
   "이 맥을 위성으로 쓰기…": "Use This Mac as a Satellite…",
   "이 맥을 위성으로 쓸까요?": "Use this Mac as a satellite?",
   "위성으로 다시 시작": "Restart as a Satellite",
@@ -4585,7 +4584,6 @@
   "위성은 4대까지입니다.": "Four satellites at most.",
   "위성을 추가하려면 코드를 만드세요.": "Make a code to add a satellite.",
   "일시정지: 보낸 항목이 기다립니다": "Paused: what it sends waits",
-  "연결됨 · Clip Studio · 준비만 가능": "Connected · Clip Studio · can only prepare",
   "%@부터 연결 없음": "Not connected since %@",
   "페이지": "Page",
   "페이지 삭제": "Delete Page",
@@ -4669,5 +4667,16 @@
   "입력 → Program (바로 Cut)": "Inputs → Program (cut)",
   "녹화 · 송출": "Recording · Streaming",
   "오버레이 1–4 끄기": "Overlays 1–4 Out",
-  "정보 (시계 · Program · Preview)": "Info (clock · Program · Preview)"
+  "정보 (시계 · Program · Preview)": "Info (clock · Program · Preview)",
+  "위성은 HongMix가 있는 다른 맥입니다. 클립을 만들어 이 맥의 Video Cue로 보내고, 허용하면 Talent Cue, 텔레프롬프터, Video Cue, 믹서를 보거나 조작합니다. 전환이나 출력은 건드릴 수 없습니다.": "A satellite is another Mac with HongMix. It makes clips for Video Cue on this Mac and, if you allow it, shows or operates Talent Cue, the Teleprompter, Video Cue and the mixer. It can't touch switching or outputs.",
+  "작동 중": "Running",
+  "연결 중": "Connecting",
+  "진행 맥이 이 위성에 아직 도구를 주지 않았습니다.": "The main Mac hasn't given this satellite any tools yet.",
+  "진행 맥을 기다리는 중…": "Waiting for the main Mac…",
+  "조작 가능": "Can operate",
+  "일시정지: 보기만": "Paused: view only",
+  "보기만": "View only",
+  "이 위성의 도구 (%@개까지)": "This satellite's tools (up to %@)",
+  "조작 허용": "Allow operating",
+  "끔: 보기만. 켬: Talent Cue, 텔레프롬프터, Video Cue(GO 포함), Audio Mixer를 이 위성에서 조작할 수 있습니다. 전환과 출력은 항상 이 맥에서만.": "Off: view only. On: this satellite can operate Talent Cue, the Teleprompter, Video Cue (including GO) and the Audio Mixer. Switching and outputs always stay on this Mac."
 }
