@@ -47,19 +47,26 @@ final class TeleReader {
         }
         guard !t.isEmpty else { throw TeleError(L("영상 트랙 없음")) }
         times = t; spots = s
-        let want: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA, kCVPixelBufferMetalCompatibilityKey: true,
-                                     kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any]()]
-        VTDecompressionSessionCreate(allocator: nil, formatDescription: f, decoderSpecification: nil,
-                                     imageBufferAttributes: want as CFDictionary, outputCallback: nil, decompressionSessionOut: &session)
-        guard let session else { throw TeleError(L("영상을 열 수 없습니다")) }
-        VTSessionSetProperty(session, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
     }
 
-    deinit { if let session { VTDecompressionSessionInvalidate(session) } }
+    /// A decoder only while the clip is used: a Mac has a limited number of them, a show can have many clips.
+    private func wake() -> VTDecompressionSession? {
+        if session == nil {
+            let want: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA, kCVPixelBufferMetalCompatibilityKey: true,
+                                         kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any]()]
+            VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
+                                         imageBufferAttributes: want as CFDictionary, outputCallback: nil, decompressionSessionOut: &session)
+            if let session { VTSessionSetProperty(session, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue) }
+        }
+        return session
+    }
+    func rest() { if let session { VTDecompressionSessionInvalidate(session) }; session = nil; last = nil }
+
+    deinit { rest() }
 
     func frame(_ i: Int) -> CVPixelBuffer? {
         if let last, last.0 == i { return last.1 }
-        guard let session, spots.indices.contains(i) else { return nil }
+        guard let session = wake(), spots.indices.contains(i) else { return nil }
         let (at, size) = spots[i]
         var block: CMBlockBuffer?, sample: CMSampleBuffer?
         CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: size, blockAllocator: nil, customBlockSource: nil,

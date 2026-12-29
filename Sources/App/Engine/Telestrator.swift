@@ -21,7 +21,10 @@ import AVFoundation
     weak var engine: SwitcherEngine?
     private var loaded = false, timer: Timer?
     private var socket: TeleSocket?
-    private var lastStatus = "", listed = false
+    private var lastStatus = "", listed = false, marked = false, greeting = false
+    private var lastPage: String?
+    private var recorded: (url: URL, at: Date)?, before: (url: URL, length: Double)?       // the running file and the one it was split from
+    private var remade: Set<UUID> = []
     private var live: Set<UUID> = []                                 // cut from a recording that still runs
     private var making = false, smoothing = false
     private var model: AIInterpolator?
@@ -82,10 +85,22 @@ import AVFoundation
         guard let rec = ClipStudio.runningRecordings(engine).first else { message = L("녹화가 실행 중이 아닙니다"); return "No recording running" }
         message = ""
         let now = Date().timeIntervalSince(rec.output.fileStartedAt), r = TeleMath.moment(now: now, back: seconds, after: 3)
+        follow(rec)
+        // the recording just went on in a new file: what came before is in the old one
+        if now < seconds, let b = before {
+            var p = TeleFragment(name: name.isEmpty ? ClipMath.clock(b.length) : String(name.prefix(80)), source: b.url.path, start: max(0, b.length - (min(120, seconds) - now)), end: b.length)
+            p.name = String(p.name.prefix(76)) + " (1)"; fragments.append(p)
+        }
         let f = TeleFragment(name: name.isEmpty ? ClipMath.clock(now) : String(name.prefix(80)), source: rec.url.path, start: r.lowerBound, end: r.upperBound)
         live.insert(f.id); fragments.append(f); next()
         AppLog.info("Telestrator moment at \(ClipMath.clock(now)) in \(rec.url.lastPathComponent)")
         return nil
+    }
+
+    private func follow(_ rec: (name: String, url: URL, output: OutputChannel)) {
+        guard recorded?.url != rec.url else { return }
+        before = recorded.map { ($0.url, rec.output.fileStartedAt.timeIntervalSince($0.at)) }
+        recorded = (rec.url, rec.output.fileStartedAt)
     }
 
     func remove(_ id: UUID) {
@@ -97,7 +112,7 @@ import AVFoundation
     }
     func removeAll() { for f in fragments { remove(f.id) } }
     func rename(_ id: UUID, _ n: String) { let n = n.trimmingCharacters(in: .whitespacesAndNewlines); if !n.isEmpty { change(id) { $0.name = String(n.prefix(80)) } } }
-    func retry(_ id: UUID) { change(id) { $0.error = nil }; next() }
+    func retry(_ id: UUID) { remade.remove(id); change(id) { $0.error = nil }; next() }
     func order(_ ids: [UUID]) {
         let known = ids.filter { id in fragments.contains { $0.id == id } }
         let rank = Dictionary(known.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
@@ -113,7 +128,13 @@ import AVFoundation
                 let w = try await TeleReader.open(files.work), a = try? Data(contentsOf: files.audio, options: .alwaysMapped)
                 let s = f.smooth ? try? await TeleReader.open(files.smooth) : nil
                 TelePlayer.shared.set(f.id, .init(work: w, smooth: s, audio: a, fps: f.fps, end: f.last))
-            } catch { await MainActor.run { self.change(f.id) { $0.ready = false; $0.smooth = false }; self.next() } }      // files gone: make them again
+            } catch {
+                await MainActor.run {       // files gone: make them again, once
+                    let again = self.remade.insert(f.id).inserted
+                    self.change(f.id) { $0.ready = false; $0.smooth = false; if !again { $0.error = error.localizedDescription } }
+                    self.next()
+                }
+            }
         }
     }
 
@@ -121,8 +142,9 @@ import AVFoundation
     private func next() {
         guard loaded, !making, let f = fragments.first(where: { !$0.ready && $0.error == nil }) else { smoothNext(); return }
         making = true
-        let fmt = engine?.format ?? .defaultFormat, files = Self.files(f.id), src = URL(fileURLWithPath: f.source), growing = live.contains(f.id)
-        Task.detached(priority: .userInitiated) {
+        let fmt = engine?.format ?? .defaultFormat, files = Self.files(f.id), src = URL(fileURLWithPath: f.source), growing = live.contains(f.id), e = engine
+        Task.detached(priority: .utility) {
+            for _ in 0..<50 where e?.programStressed(within: 2) == true { try? await Task.sleep(nanoseconds: 200_000_000) }      // the program first, 10 s at most
             let r: Result<(duration: Double, fps: Double), Error>
             do {
                 if growing, let end = f.end {       // until the recording has written this far
@@ -189,11 +211,18 @@ import AVFoundation
 
     func take(_ s: TeleSocket) {
         begin()
-        if let old = socket, old !== s { old.send(#"{"op":"taken"}"#); old.active = false }
+        if let old = socket, old !== s {
+            // a tablet that wakes up does not take the screen from the one in use
+            if s.auto, old.page != s.page { s.active = false; s.send(#"{"op":"taken"}"#); return }
+            old.active = false; old.send(#"{"op":"taken"}"#)
+        }
+        let same = lastPage == nil || lastPage == s.page
+        lastPage = s.page; marked = false; greeting = true
         socket = s; connected = true; lastStatus = ""; listed = false
-        TelePlayer.shared.now { j in s.send(j); DispatchQueue.main.async { MainActor.assumeIsolated { self.tell() } } }
+        TelePlayer.shared.pointerOff()
+        TelePlayer.shared.now(same: same) { j in s.send(j); DispatchQueue.main.async { MainActor.assumeIsolated { self.greeting = false; self.tell() } } }
     }
-    func gone(_ s: TeleSocket) { if socket === s { socket = nil; connected = false } }
+    func gone(_ s: TeleSocket) { if socket === s { socket = nil; connected = false; TelePlayer.shared.pointerOff() } }
 
     func handle(_ m: TeleMessage) {
         guard !locked || ["marks", "moment", "name"].contains(m.op) else { return }
@@ -218,19 +247,22 @@ import AVFoundation
 
     private func beat() {
         if let e = engine { TelePlayer.shared.set(format: e.format) }
-        if socket != nil { tell() }
+        // a split keeps the same output running; after a stop the next file is a new recording
+        if let r = ClipStudio.runningRecordings(engine).first { follow(r) } else { recorded = nil; before = nil }
+        if let s = socket { if s.allowed { tell() } else { s.close() } }
     }
 
     private func tell() {
-        guard let socket else { return }
+        guard let socket, !greeting else { return }
         if !listed, loaded {
             listed = true
             socket.send(WebRemote.json(["op": "list", "fragments": fragments.map { f -> [String: Any] in
-                var d: [String: Any] = ["id": f.id.uuidString, "name": f.name, "dur": f.duration, "fps": f.fps, "in": f.trimIn, "out": f.last, "ready": f.ready, "smooth": f.smooth,
-                                        "marks": f.marks.map { ["t": $0.t, "strokes": $0.strokes.map { ["tool": $0.tool.rawValue, "color": $0.color, "pts": $0.pts] as [String: Any] }] as [String: Any] }]
+                var d: [String: Any] = ["id": f.id.uuidString, "name": f.name, "dur": f.duration, "fps": f.fps, "in": f.trimIn, "out": f.last, "ready": f.ready, "smooth": f.smooth]
+                if !marked { d["marks"] = f.marks.map { ["t": $0.t, "strokes": $0.strokes.map { ["tool": $0.tool.rawValue, "color": $0.color, "pts": $0.pts] as [String: Any] }] as [String: Any] } }     // later the page is the one that knows
                 if let e = f.error { d["error"] = e }
                 return d
             }]))
+            marked = true
         }
         let air = engine.map { e in e.inputs.contains { $0.kind == .telestrator && e.isOnAir($0.id) } } ?? false
         let s = WebRemote.json(["op": "status", "onAir": air, "locked": locked, "rec": !ClipStudio.runningRecordings(engine).isEmpty,

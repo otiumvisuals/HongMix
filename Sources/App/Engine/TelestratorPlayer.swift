@@ -125,6 +125,7 @@ final class TelePlayer: @unchecked Sendable {
     private var revealAt: Double?
     private var trail: [(p: [Double], at: Double)] = [], laserOn = false, laserColor = "white"
     private var locked = false
+    private var asked: TeleMessage?                     // the last "play": a clip that opens later still gets shown
     private var shown = ""
     private var soundAt: Int?                           // next sample to write, nil = silent
     private var soundRest = 0.0
@@ -146,19 +147,28 @@ final class TelePlayer: @unchecked Sendable {
     func set(format f: VideoFormat) {
         q.async { if f != self.format { self.format = f; self.pool = nil; self.blendPool = nil; self.inkPool = nil; self.ink = nil; self.inkKey = ""; self.old = nil; self.shown = "" } }
     }
-    func set(_ id: UUID, _ c: Clip?) { q.async { self.clips[id] = c; if c == nil { self.transport.drop(id) }; self.shown = "" } }
+    func set(_ id: UUID, _ c: Clip?) { q.async { 
+            self.clips[id] = c; self.shown = ""
+            if c == nil { self.transport.drop(id) } else if let m = self.asked, m.panes?.contains(where: { $0.id == id }) == true, !self.transport.panes.contains(where: { $0.id == id }) {
+                _ = self.transport.apply(m.panes ?? [], playing: m.playing ?? false, rate: m.rate ?? 1, clips: self.info)
+            }
+        }
+    }
     func set(_ id: UUID, end: Double) { q.async { self.clips[id]?.end = end } }
-    func set(_ id: UUID, smooth: TeleReader) { q.async { self.clips[id]?.smooth = smooth } }
-    func set(locked on: Bool) { q.async { self.locked = on } }
-    func clearInk() { q.async { self.setInk([]) } }
+    func set(_ id: UUID, smooth: TeleReader) { q.async { self.clips[id]?.smooth = smooth; self.warm([id]) } }
+    func set(locked on: Bool) { q.async { self.locked = on; self.laserOff() } }
+    func clearInk() { q.async { self.setInk([]); self.laserOff() } }
+    /// The presenter's connection is gone: the last picture stays, a pointer nobody holds does not.
+    func pointerOff() { q.async { self.laserOff() } }
+    private func laserOff() { laserOn = false; trail = [] }
     /// Moving on screen right now (background work waits).
     var busy: Bool { q.sync { transport.playing } }
 
     /// What is on now, for a page that opens (reloaded, or another tablet): it goes on from here instead of starting over.
-    func now(_ send: @escaping (String) -> Void) {
+    func now(same: Bool, _ send: @escaping (String) -> Void) {
         q.async {
-            struct Now: Encodable { var op = "now"; var panes: [TeleMessage.Pane]; var playing: Bool; var rate: Double; var strokes: [TeleStroke] }
-            let n = Now(panes: self.transport.panes.map { .init(id: $0.id, t: $0.pos) }, playing: self.transport.playing, rate: self.transport.rate, strokes: self.strokes)
+            struct Now: Encodable { var op = "now"; var same: Bool; var panes: [TeleMessage.Pane]; var playing: Bool; var rate: Double; var strokes: [TeleStroke] }
+            let n = Now(same: same, panes: self.transport.panes.map { .init(id: $0.id, t: $0.pos) }, playing: self.transport.playing, rate: self.transport.rate, strokes: self.strokes)
             if let d = try? JSONEncoder().encode(n) { send(String(decoding: d, as: UTF8.self)) }
         }
     }
@@ -171,8 +181,11 @@ final class TelePlayer: @unchecked Sendable {
             guard !self.locked else { return }
             switch m.op {
             case "play":
-                let was = self.transport.playing
+                self.asked = m
+                let was = self.transport.playing, had = Set(self.transport.panes.map(\.id))
                 if self.transport.apply(m.panes ?? [], playing: m.playing ?? false, rate: m.rate ?? 1, clips: self.info) { hold(self.transport.panes.map(\.pos)) }
+                let on = Set(self.transport.panes.map(\.id))
+                if on != had { for (id, c) in self.clips where !on.contains(id) { c.work.rest(); c.smooth?.rest() }; self.warm(on.subtracting(had)) }
                 if !was || !self.transport.playing || self.transport.rate != 1 { self.silence() }
             case "ink":
                 self.setInk(TeleStroke.clean(m.strokes ?? []))
@@ -189,6 +202,11 @@ final class TelePlayer: @unchecked Sendable {
             default: break
             }
         }
+    }
+
+    /// Opens the slow-motion frames of a clip that is on, so pressing play at half speed does not wait for a decoder.
+    private func warm(_ ids: Set<UUID>) {
+        for p in transport.panes where ids.contains(p.id) { if let s = clips[p.id]?.smooth, let i = TeleMath.index(s.times, at: p.pos) { _ = s.frame(i) } }
     }
 
     private func info(_ id: UUID) -> TeleTransport.Clip? { clips[id].map { .init(fps: $0.fps, end: max(0, $0.end - 0.5 / max(1, $0.fps))) } }
@@ -304,6 +322,7 @@ final class TelePlayer: @unchecked Sendable {
 final class TelestratorInput: InputSource {
     override init(config: InputConfig) {
         super.init(config: config)
+        _ = TelePlayer.shared       // made here, not by the render thread's first tick
         video.followsProgramRate = true
     }
     override func start() {

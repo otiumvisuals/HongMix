@@ -66,7 +66,7 @@ struct TeleMessage: Codable {
     var a: Double?, b: Double?
     var marks: [TeleMark]?
 
-    static let limit = 1_000_000        // bytes: a page full of drawings, not a file
+    static let limit = 8_000_000        // bytes: a clip with all its drawings, not a file
     static func read(_ d: Data) -> TeleMessage? { d.count > limit ? nil : try? JSONDecoder().decode(TeleMessage.self, from: d) }
 }
 

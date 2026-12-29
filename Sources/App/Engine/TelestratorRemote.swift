@@ -33,7 +33,7 @@ enum TelestratorRemote {
             reply("200 OK", "text/html; charset=utf-8", Data(TelestratorPage.html().utf8), "Cache-Control: no-store\r\n")
         case "/telestrator/ws":
             guard headers["upgrade"]?.lowercased() == "websocket", let k = headers["sec-websocket-key"] else { return say("426 Upgrade Required", "WebSocket only") }
-            TeleSocket(conn, queue: queue).start(k)
+            TeleSocket(conn, queue: queue, page: q["page"] ?? "", auto: q["auto"] == "1").start(k)
         case "/telestrator/clip", "/telestrator/thumb":
             guard let id = q["id"].flatMap(UUID.init(uuidString:)) else { return say("404 Not Found", "no such fragment") }
             let f = Telestrator.files(id), clip = path.hasSuffix("clip")
@@ -50,12 +50,17 @@ enum TelestratorRemote {
 /// The page's connection. Drawings and positions go straight to the player, not over the main thread.
 final class TeleSocket: @unchecked Sendable {
     private let conn: NWConnection, queue: DispatchQueue
+    let page: String, auto: Bool        // which page; auto: it came back by itself (nobody asked for this screen)
+    private let key = TelestratorRemote.token
     private var buffer = Data()
     private let state = OSAllocatedUnfairLock(initialState: (active: true, closed: false, flying: 0))
     /// false: another tablet took over.
     var active: Bool { get { state.withLock { $0.active } } set { state.withLock { $0.active = newValue } } }
 
-    init(_ c: NWConnection, queue q: DispatchQueue) { conn = c; queue = q }
+    init(_ c: NWConnection, queue q: DispatchQueue, page p: String, auto a: Bool) { conn = c; queue = q; page = p; auto = a }
+
+    /// A new link, the page or remote control switched off: also for a screen that is already connected.
+    var allowed: Bool { key == TelestratorRemote.token && WebFeature.telestrator.isOn && APIAccess.permits(conn) }
 
     func start(_ key: String) {
         conn.send(content: Data(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
@@ -103,7 +108,7 @@ final class TeleSocket: @unchecked Sendable {
         }
     }
 
-    private func close() {
+    func close() {
         guard state.withLock({ let was = $0.closed; $0.closed = true; return !was }) else { return }
         conn.cancel()
         DispatchQueue.main.async { MainActor.assumeIsolated { Telestrator.shared.gone(self) } }

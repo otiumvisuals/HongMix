@@ -149,9 +149,11 @@ function paint(){const now=performance.now(),r=$('stage').getBoundingClientRect(
 
 /* ---- the page plays its own small copies: scrubbing never waits for the network ---- */
 let F=[];const by=id=>F.find(f=>f.id==id),blobs={},vids={},used=[];
-function fetchClip(id){if(blobs[id])return blobs[id].p;const b=blobs[id]={n:0};return b.p=(async()=>{const r=await fetch(`/telestrator/clip?key=${K}&id=${id}`);if(!r.ok)throw 0;const total=+r.headers.get('content-length')||1,rd=r.body.getReader(),parts=[];let n=0;
- for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;b.n=n/total;loading()}b.n=1;loading();return b.url=URL.createObjectURL(new Blob(parts,{type:'video/mp4'}))})().catch(()=>{delete blobs[id];setTimeout(preload,1500)})}
-let pre=false;async function preload(){if(pre)return;pre=true;for(;;){const f=F.find(f=>f.ready&&!blobs[f.id]);if(!f)break;if(!await fetchClip(f.id))break}pre=false}
+function fetchClip(id){if(blobs[id])return blobs[id].p;const b=blobs[id]={n:0,size:0};return b.p=(async()=>{const r=await fetch(`/telestrator/clip?key=${K}&id=${id}`);if(!r.ok)throw 0;const total=+r.headers.get('content-length')||1,rd=r.body.getReader(),parts=[];let n=0;
+ for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;b.size=n;b.n=n/total;loading()}b.n=1;loading();tidy(id);return b.url=URL.createObjectURL(new Blob(parts,{type:'video/mp4'}))})().catch(()=>{delete blobs[id];setTimeout(preload,1500)})}
+/* a tablet's memory: the clips not in use for longest make room, they load again when picked */
+const evicted=new Set(),held=()=>Object.values(blobs).reduce((n,b)=>n+b.size,0);function tidy(keep){for(const id of Object.keys(blobs)){if(held()<35e7)break;if(id==keep||vids[id]||!blobs[id].url||S.panes.some(p=>p.id==id))continue;URL.revokeObjectURL(blobs[id].url);delete blobs[id];evicted.add(id)}}
+let pre=false;async function preload(){if(pre)return;pre=true;for(;;){const f=F.find(f=>f.ready&&!blobs[f.id]&&!evicted.has(f.id));if(!f||held()>25e7)break;if(!await fetchClip(f.id))break}pre=false}
 async function vid(id){if(vids[id])return vids[id];const u=await fetchClip(id);if(!u||!by(id))return;if(vids[id])return vids[id];const v=vids[id]=document.createElement('video');v.muted=v.playsInline=true;v.preload='auto';v.style.visibility='hidden';
  v.addEventListener('seeked',()=>{if(v.want!=null){const x=v.want;v.want=null;v.currentTime=x}});v.src=u;$('stage').insertBefore(v,cv);v.load();
  used.push(id);while(used.length>4){const o=used.findIndex(x=>!S.panes.some(p=>p.id==x));if(o<0)break;const x=used.splice(o,1)[0];vids[x].removeAttribute('src');vids[x].load();vids[x].remove();delete vids[x]}return v}
@@ -162,7 +164,7 @@ async function place(){const two=S.panes.length>1;$('stage').classList.toggle('t
  for(const p of S.panes)if(by(p.id)?.ready&&!vids[p.id]){await vid(p.id);if(S.panes.includes(p)){seek(p.id,p.t);if(S.playing)run(p)}return place()}}
 
 /* ---- state ---- */
-const S={panes:[],playing:false,rate:1,keep:false,tool:'pen',color:'yellow',strokes:[],laser:null},marks={},lastT={};let act=0,inkT=0,inkV=0,reveal=false,live=null;
+const unsent=new Set();const S={panes:[],playing:false,rate:1,keep:false,tool:'pen',color:'yellow',strokes:[],laser:null},marks={},lastT={};let act=0,inkT=0,inkV=0,reveal=false,live=null;
 const r4=x=>Math.round(x*1e4)/1e4,copy=l=>l.map(s=>({tool:s.tool,color:s.color,pts:s.pts.map(p=>p.slice())})),fr=p=>1/(by(p.id)?.fps||25),lo=p=>by(p.id)?.in||0,hi=p=>Math.max(lo(p),(by(p.id)?.out||0)-fr(p)/2);
 /* ---- to HongMix: always the newest state, never a queue ---- */
 let ws=null,open=false,listed=false,sent={};
@@ -173,18 +175,19 @@ function flush(){if(!open||!listed||ws.bufferedAmount>4096)return;
  else if(live&&live!='laser'&&live.pts.length>sent.n){tx({op:'pts',from:sent.n,pts:live.pts.slice(sent.n)});sent.n=live.pts.length}
  const l=S.laser?S.laser.join():'';if(l!=sent.l){sent.l=l;tx({op:'laser',p:S.laser,color:S.color})}}
 (function loop(){requestAnimationFrame(loop);clock();flush();paint()})();
-let seen=0;function connect(){veil();ws=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/telestrator/ws?key=${K}`);const me=ws;
- me.onopen=()=>{open=true;listed=false;seen=performance.now();sent={};$('net').hidden=true};me.onmessage=e=>{seen=performance.now();got(JSON.parse(e.data))};
- me.onclose=()=>{if(me!=ws)return;open=false;if(taken)return;$('net').hidden=false;$('net').textContent=t('lost');setTimeout(connect,700)}}
+const PAGE=(()=>{let p;try{p=sessionStorage.getItem('telePage')}catch(e){}p||=Math.random().toString(36).slice(2);try{sessionStorage.setItem('telePage',p)}catch(e){}return p})();
+let seen=0;function connect(auto){veil();ws=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/telestrator/ws?key=${K}&page=${PAGE}&auto=${auto?1:0}`);const me=ws;
+ me.onopen=()=>{open=true;listed=false;seen=performance.now();sent={};$('net').hidden=true;save()};me.onmessage=e=>{seen=performance.now();got(JSON.parse(e.data))};
+ me.onclose=()=>{if(me!=ws)return;open=false;if(taken)return;$('net').hidden=false;$('net').textContent=t('lost');save();setTimeout(()=>connect(true),700)}}
 setInterval(()=>{if(!open)return;tx({op:'ping'});if(performance.now()-seen>4000)ws.close()},1000);
 let taken=false,locked=false,rec=false,ai={},labels=[];
 function got(m){
  if(m.op=='hold'){if(!S.playing&&m.t.length==S.panes.length){S.panes.forEach((p,i)=>{if(Math.abs(inkT-p.t)<.001)inkT=m.t[i];p.t=lastT[p.id]=m.t[i];seek(p.id,p.t)});heads()}}
  else if(m.op=='clear'){S.strokes=[];live=null;inkV++;dirty=true;ui()}
- else if(m.op=='now'){if(!S.panes.length){S.panes=m.panes;S.rate=m.rate;S.strokes=m.strokes;for(const p of m.panes)lastT[p.id]=p.t;inkT=m.panes[0]?.t||0;S.keep=m.playing&&m.strokes.length>0;inkV++;dirty=true}} /* reloaded or another tablet: go on with what is on air */
+ else if(m.op=='now'){if(!m.same)for(const id in marks)delete marks[id];if(!m.same)unsent.clear();if(!S.panes.length||!m.same&&m.panes.length){for(const id in vids)vids[id].pause();S.panes=m.panes;S.rate=m.rate;S.playing=m.playing;at=performance.now();live=null;S.strokes=m.strokes;for(const p of m.panes)lastT[p.id]=p.t;inkT=m.panes[0]?.t||0;S.keep=m.playing&&m.strokes.length>0;inkV++;dirty=true}} /* reloaded or another tablet: go on with what is on air */
  else if(m.op=='taken'){taken=true;veil()}
  else if(m.op=='status'){if(locked&&!m.locked)sent={};locked=m.locked;rec=m.rec;ai=m.ai;$('air').className=m.onAir?'on':'';$('air').textContent=t(m.onAir?'onAir':'offAir');if(labels.join()!=m.labels.join()){labels=m.labels}save();veil();clips()}
- else if(m.op=='list'){F=m.fragments;for(const f of F)marks[f.id]??=f.marks;
+ else if(m.op=='list'){F=m.fragments;for(const f of F)marks[f.id]??=f.marks||[];for(const id of unsent)if(by(id))tx({op:'marks',id,marks:marks[id]});unsent.clear();
   for(const id in blobs)if(!by(id)){if(blobs[id].url)URL.revokeObjectURL(blobs[id].url);delete blobs[id];vids[id]?.remove();delete vids[id];const i=used.indexOf(id);if(i>=0)used.splice(i,1)}
   const n=S.panes.filter(p=>by(p.id));if(n.length!=S.panes.length){S.panes=n;act=0;S.playing=false;S.strokes=[];inkV++;dirty=true}
   if(!S.panes.length){const f=F.find(f=>f.ready);if(f)S.panes=[{id:f.id,t:f.in}]}
@@ -194,13 +197,13 @@ $('mine').onclick=()=>{taken=false;connect()};
 
 /* ---- play ---- */
 let at=0;function run(p){const v=vids[p.id];if(!v)return;v.playbackRate=S.rate;v.currentTime=p.t+.0015;if(p.t<hi(p))v.play().catch(()=>{})}
-function clock(){if(!S.playing)return;const now=performance.now(),d=(now-at)/1000*S.rate;at=now;for(const p of S.panes){p.t=Math.min(hi(p),p.t+d);lastT[p.id]=p.t;if(p.t>=hi(p))vids[p.id]?.pause()}heads();if(S.panes.every(p=>p.t>=hi(p)))pause()}
+function clock(){if(!S.playing||!F.length)return;const now=performance.now(),d=(now-at)/1000*S.rate;at=now;for(const p of S.panes){p.t=Math.min(hi(p),p.t+d);lastT[p.id]=p.t;if(p.t>=hi(p))vids[p.id]?.pause()}heads();if(S.panes.every(p=>p.t>=hi(p)))pause()}
 function pause(){if(!S.playing)return;S.playing=false;for(const p of S.panes){vids[p.id]?.pause();seek(p.id,p.t)}heads();ui()}
 function play(){if(!S.panes.length)return;leave();if(S.panes.every(p=>p.t>=hi(p)-fr(p)))for(const p of S.panes)p.t=lo(p);S.playing=true;at=performance.now();S.panes.forEach(run);ui()}
 function to(i,x){pause();const p=S.panes[i];if(!p)return;x=Math.max(lo(p),Math.min(hi(p),x));const f=by(p.id)?.fps||25;x=Math.floor((x+.0015)*f)/f;if(Math.abs(x-p.t)<.0005)return;leave();p.t=lastT[p.id]=x;seek(p.id,x);heads()}
 /* a drawing belongs to its frame: it is kept as a pin on the bar */
 function stash(){if(S.panes.length!=1||!S.strokes.length)return;const id=S.panes[0].id,l=marks[id]??=[],m=l.find(m=>Math.abs(m.t-inkT)<.01);if(m)m.strokes=copy(S.strokes);else if(l.length<40)l.push({t:inkT,strokes:copy(S.strokes)});keepMarks(id)}
-function keepMarks(id){pins();tx({op:'marks',id,marks:marks[id]})}
+function keepMarks(id){pins();if(!open||!listed)unsent.add(id);else tx({op:'marks',id,marks:marks[id]})}
 function setInk(l){if(!l.length&&S.strokes.length)fade={l:S.strokes,at:performance.now()};S.strokes=l;live=null;inkV++;dirty=true;ui()}
 function leave(){if(S.keep||!S.strokes.length)return;stash();setInk([])}
 function recall(m){pause();leave();const p=S.panes[0];p.t=lastT[p.id]=inkT=m.t;seek(p.id,m.t);setInk(copy(m.strokes));reveal=true;drawAt=performance.now();heads()}
@@ -262,7 +265,7 @@ let secs=10,newest=null,lk='';for(const s of[10,20,30,60])el(`<button data-sec="
 function mode(on){$('live').hidden=!on;$('tLive').setAttribute('aria-pressed',on);$('tRev').setAttribute('aria-pressed',!on);const i=$('live').querySelector('img');if(on){pause();i.src=`/telestrator/live?key=${K}&n=${Date.now()}`}else i.src='data:,';save()}
 $('tLive').onclick=()=>mode(true);$('tRev').onclick=()=>mode(false);$('live').querySelector('img').onerror=()=>{if(!$('live').hidden)setTimeout(()=>{if(!$('live').hidden)mode(true)},1500)};
 let fresh=null;$('save').onclick=()=>{fresh=new Set(F.map(f=>f.id));tx({op:'moment',seconds:secs});$('save').style.filter='brightness(1.3)';setTimeout(()=>$('save').style.filter='',250)};
-function save(){$('save').textContent=t('save');$('save').disabled=!rec;if(fresh){const f=F.find(f=>!fresh.has(f.id));if(f){newest=f.id;fresh=null}}const f=newest&&by(newest);$('say').textContent=!rec?t('noRec'):f?t('saved'):'';
+function save(){$('save').textContent=t('save');$('save').disabled=!rec||!open;if(fresh){const f=F.find(f=>!fresh.has(f.id));if(f){newest=f.id;fresh=null}}const f=newest&&by(newest);$('say').textContent=!open?t('lost'):!rec?t('noRec'):f?t('saved'):'';
  const k=(f?f.id:'')+labels.join();if(k!=lk){lk=k;$('labels').replaceChildren();if(f)for(const n of labels){const b=el('<button></button>',$('labels'));b.textContent=n;b.onclick=()=>{tx({op:'name',id:f.id,name:n+' '+f.name.replace(/^.* (?=\d+:)/,'')});newest=null;save()}}}}
 /* tablet or large screen */
 function layout(v){B.dataset.v=v;dirty=true}layout(store('teleV')||(innerWidth/innerHeight>1.7&&innerWidth>1500?'B':'A'));if(store('teleLeft'))B.classList.add('left');$('size').onclick=()=>{const v=B.dataset.v=='A'?'B':'A';store('teleV',v);layout(v)};
