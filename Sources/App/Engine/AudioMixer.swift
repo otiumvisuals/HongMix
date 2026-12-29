@@ -645,7 +645,7 @@ final class AudioMixer: ObservableObject {
             // priming requirement exceeds that lookahead and can make file inputs starve.
             // Use 50 ms for files while preserving the larger live-device safety margin.
             // Video Cue: its ring gets exactly one block right before each mix, so no cushion (no added delay)
-            let cushion = input.kind == .media ? fileInputCushion : input.kind == .videoCue ? 0
+            let cushion = input.kind == .media || input.kind == .telestrator ? fileInputCushion : input.kind == .videoCue ? 0
                 : input.kind == .browser ? Self.browserInputCushion : Self.liveInputCushion
             let sourceBuffer = ring.mixSnapshot
             if input.mixBufferGeneration != sourceBuffer.generation {
@@ -1089,7 +1089,7 @@ final class AudioMixer: ObservableObject {
     private static func isLiveClocked(_ kind: InputKind) -> Bool {
         switch kind {
         case .camera, .stream, .ndi, .omt, .decklink, .screen, .browser, .videoCall, .audio: return true
-        case .media, .replay, .videoCue, .audioPlayer, .color, .image, .title, .photos, .pdfSlides, .virtualSet, .multiLayout, .clock, .prompter: return false
+        case .media, .replay, .videoCue, .audioPlayer, .color, .image, .title, .photos, .pdfSlides, .virtualSet, .multiLayout, .clock, .prompter, .telestrator: return false
         }
     }
 

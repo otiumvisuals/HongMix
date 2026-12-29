@@ -50,7 +50,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | [Input](#input) | 39 | 53 | 24 |
 | [Input Layers & Position](#input-layers--position) | 22 | 31 | 11 |
 | [Titles, Data, Clocks & Captions](#titles-data-clocks--captions) | 84 | 86 | 54 |
-| [Lists, Media & Video Cue](#lists-media--video-cue) | 54 | 55 | 25 |
+| [Lists, Media & Video Cue](#lists-media--video-cue) | 58 | 59 | 29 |
 | [Browser](#browser) | 9 | 9 | 1 |
 | [NDI / SRT / OMT](#ndi--srt--omt) | 4 | 4 | 2 |
 | [MultiView, Monitors & MultiLayout](#multiview-monitors--multilayout) | 15 | 17 | 12 |
@@ -61,8 +61,8 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | [Rundown, Schedule & Scripts](#rundown-schedule--scripts) | 15 | 15 | 12 |
 | [Windows & UI](#windows--ui) | 22 | 23 | 23 |
 | [Remote Guests, Remote Studio & Devices (PTZ, HyperDeck, Videohub, MIDI)](#remote-guests-remote-studio--devices-ptz-hyperdeck-videohub-midi) | 87 | 96 | 74 |
-| [Test hooks](#appendix-test-hooks) | 56 | 56 | 56 |
-| **Total** | **595** | **789** | **384** |
+| [Test hooks](#appendix-test-hooks) | 57 | 57 | 57 |
+| **Total** | **600** | **794** | **389** |
 
 ## Transition
 
@@ -219,7 +219,7 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 
 | Function | Parameters | What it does |
 |---|---|---|
-| `AddInput` | Value=Type\|path | Adds an input. Types: Video (AudioFile, Media), Image, Photos (folder), PDF (Slides, PowerPoint), Colour, TestSignal[\|json], NDI, OMT, Stream (SRT, RTMP), Browser, DesktopCapture, Audio, Title\|template, Clock[\|mode], VirtualSet, VideoCue, MultiLayout, VideoCall\|slot. |
+| `AddInput` | Value=Type\|path | Adds an input. Types: Video (AudioFile, Media), Image, Photos (folder), PDF (Slides, PowerPoint), Colour, TestSignal[\|json], NDI, OMT, Stream (SRT, RTMP), Browser, DesktopCapture, Audio, Title\|template, Clock[\|mode], VirtualSet, VideoCue, Telestrator, MultiLayout, VideoCall\|slot. |
 | `RemoveInput` | Input | Removes the input. |
 | `MoveInput` | Input, Value=new number | Moves the input to that position. |
 | `SetInputName` | Input, Value=name | Renames the input. |
@@ -408,6 +408,10 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | `ListShuffle` | Input=list | Shuffles the list. |
 | `NextPicture` | [Input] | Next photo or slide; without Input the Photos / PDF input on Program, else in Preview. |
 | `PreviousPicture` | [Input] | Previous photo or slide (Input as NextPicture). |
+| `TelestratorAdd` <sup>HM</sup> | Value=file | Adds a video file to the clips the Telestrator presenter can call up. |
+| `TelestratorMoment` <sup>HM</sup> | Value=seconds[,name] | Saves the last seconds of the running recording (default 10, and 3 s of what follows) as a Telestrator clip. |
+| `TelestratorClear` <sup>HM</sup> |  | Clears the Telestrator drawing. |
+| `TelestratorLock` <sup>HM</sup> | Value=on\|off\|toggle | Locks the Telestrator presenter: no drawing or playing, the picture stays. |
 | `AudioPlayerAdd` <sup>HM</sup> | Value=file or folder | Adds an audio file, or a folder's audio files (by name), to the end of the Audio Player list. |
 | `AudioPlayerPlay` <sup>HM</sup> | Value | Value = track number in the shown playlist (1 = first): plays it now (crossfades). Empty: plays the selected (or first) track; resumes when paused. |
 | `AudioPlayerPause` <sup>HM</sup> |  | Pauses the Audio Player (short fade). |
@@ -796,6 +800,7 @@ For development and screenshots; don't use them on air. Functions marked “this
 | `ColorMatchTest` <sup>HM</sup> | Input=reference, Value=targets[;chart\|scene\|face[;parade\|vector\|wave]] | Opens Color Match with that reference and targets (test hook). | this Mac only |
 | `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|mark:<1-9>\|playall\|open:<file>\|away:<item>\|air[:<item>]\|item[:play,restart,next,previous,<s>]\|export\|export916\|fcpxml\|xmeml | Drives Clip Studio and answers with its state (test hook). | this Mac only |
 | `SatelliteTest` <sup>HM</sup> | Value=state\|on\|off\|code\|pause=<name>\|resume=<name>\|remove=<name>\|tools=<name>:<tool>+<tool>\|operate=<name>\|look=<name> · satellite: state\|pair=<address>,<code>\|unpair\|folder=<path>\|listen\|drop\|tool=<tool> | Drives Satellites (on the host or on the satellite itself) and answers with the state (test hook). | this Mac only |
+| `TelestratorTest` <sup>HM</sup> | Value=state\|reset | Answers with the state of the Telestrator (test hook). | this Mac only |
 | `StingerSettingsTab` <sup>HM</sup> | Value=1–4 | Opens Stinger settings on that tab (test hook). | this Mac only |
 | `DismissModal` <sup>HM</sup> | Value=1\|2 | Answers an app-modal alert (button 1 or 2). | this Mac only |
 | `TestCloseButton` <sup>HM</sup> |  | Clicks the switcher window's red close button. | this Mac only |

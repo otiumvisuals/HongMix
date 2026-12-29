@@ -343,6 +343,12 @@ struct ClipStudioWindow: View {
             .help(L("이 클립들을 Video Cue 입력 'Clip Studio'의 항목으로 만들거나 기존 항목에 추가합니다. 메모도 함께 갑니다."))
             .disabled(n == 0 || (cs.sending && !SatelliteMode.active))      // a satellite's item can wait long for the network
             .popover(isPresented: Binding(get: { itemOpen }, set: { itemOpen = $0 }), arrowEdge: .bottom) { itemPopover }
+            if !SatelliteMode.active {
+                Button { cs.sendToTelestrator(chosen, pre: pre, post: post) } label: { Label(Lf("Telestrator로 (%@)", "\(n)"), systemImage: "hand.draw") }
+                    .cueKey()
+                    .help(L("이 클립들을 발표자의 태블릿에 조각으로 추가합니다"))
+                    .disabled(n == 0)
+            }
             Spacer(minLength: 0)
         }
     }
