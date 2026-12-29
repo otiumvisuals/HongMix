@@ -101,7 +101,7 @@ import AppKit
         poll?.invalidate(); poll = nil
     }
 
-    private static func runningRecordings(_ engine: SwitcherEngine?) -> [(name: String, url: URL, output: OutputChannel)] {
+    static func runningRecordings(_ engine: SwitcherEngine?) -> [(name: String, url: URL, output: OutputChannel)] {
         (engine?.outputs ?? []).filter { $0.config.kind == .record && $0.running && !$0.lastFile.isEmpty }
             .map { ($0.config.name, URL(fileURLWithPath: $0.lastFile), $0) }
     }
@@ -431,6 +431,16 @@ import AppKit
     /// Clips for the director: exported as recorded, then a new item in the Video Cue input "Clip Studio", or added to
     /// the item `group`. Nothing goes on air by itself: an item plays when that input is put on Program, or
     /// (`startOnAir` off) waits there on its first frame for GO. `away`: in the Video Cue of the Mac that records.
+    /// The chosen clips as fragments for the presenter (Telestrator).
+    func sendToTelestrator(_ ms: [ClipMarker], pre: Double, post: Double) {
+        guard let url else { return }
+        for m in ms where !m.isOpen {
+            let r = m.isRange ? m.time...(m.end ?? m.time) : max(0, m.time - pre)...(m.time + post)
+            Telestrator.shared.add(url, from: r.lowerBound, to: r.upperBound, name: (m.note.isEmpty ? m.label ?? "" : m.note) + " " + ClipMath.clock(m.time), growing: growing)
+        }
+        message = L("Telestrator로 보냈습니다")
+    }
+
     func sendToItem(_ ms: [ClipMarker], name: String, group: UUID? = nil, startOnAir: Bool, away: Bool = false, pre: Double, post: Double) {
         let ms = ms.filter { !$0.isOpen }
         guard url != nil, engine != nil, !ms.isEmpty else { return }
