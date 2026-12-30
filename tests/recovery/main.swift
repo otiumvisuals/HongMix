@@ -105,6 +105,10 @@ do {
     check(dec?.program == nil && dec?.me2Program == nil, "a file without Program: none (the project's own stays)")
     var only = LiveState(); only.program = i
     check(!only.hasLive, "Program alone is nothing to restore")
+    var rec = a; rec.recordings = [o: ["/r/show.mov"]]
+    check(!a.sameLive(as: rec), "a new recording file is written at once")
+    check((try? JSONDecoder().decode(LiveState.self, from: JSONEncoder().encode(rec))) == rec, "recording files survive JSON")
+    check(dec?.recordings.isEmpty == true, "a file without recordings: none")
     var c = a; c.clean = true
     check(!a.sameLive(as: c), "clean flag counts as a change")
 }

@@ -48,7 +48,7 @@ run i18n python3 -I scripts/check-i18n.py
 run audio_ring cc_run audio_ring tests/audio_ring_test.c Sources/Core/mc_audio_ring.c -lpthread
 run audio_drift cc_run audio_drift tests/audio_drift_test.c Sources/Core/mc_audio_ring.c -lm
 run cc608 cc_run cc608 tests/cc608_test.c Sources/Core/mc_cc608.c -lpthread   # 3.0.2 (#143): caption ring + 608 rate
-run shared_frame cc_run shared_frame tests/shared_frame_test.c Sources/Core/mc_failover.c -lpthread
+run shared_frame cc_run shared_frame tests/shared_frame_test.c Sources/Core/mc_shared_frame.c -lpthread
 run concat bash tests/concat_test.sh
 # replay_store measures timing (no drops with a big queue): plain -O2, sanitizers slow it into false failures
 [ $TIMED = 1 ] && run replay_store cc_plain replay_store $(pkg-config --cflags libavcodec) tests/replay_store_test.c Sources/Core/mc_replay.c \

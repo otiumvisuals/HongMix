@@ -3449,7 +3449,6 @@ final class SwitcherEngine {
             mc_stall_begin()
             autoreleasepool { renderTick(tick) }
             mc_stall_end()
-            FailoverChannel.frame(UInt64(bitPattern: tick) &+ 1)    // the Output Helper watches this count
             SwitcherEngine.renderFrames &+= 1           // heartbeat for Backstage's frozen check (Recovery.swift)
             while SwitcherEngine.testFreezeRender { usleep(100_000) }    // SnapshotView "freezetest" only
             let t1 = CACurrentMediaTime()
@@ -4626,8 +4625,7 @@ final class SwitcherEngine {
     private func monitorTick(droppedTotal: Int) {
         srtMonitor.sample(self, blackbox: blackbox)
         let onAir = outputs.contains { $0.running } || multiCorderOn
-        FailoverChannel.outputs(onAir)
-        CrashResume.note(self)
+        RecordingParts.tick(self)
         if onAir { blackbox.tick(program: programSlot.latest()) }
         if onAir && droppedTotal > lastDropForBlackbox {
             blackbox.record(.frameDrop, Lf("렌더러 프레임 드롭 %@개", "\(droppedTotal - lastDropForBlackbox)"))
@@ -4744,10 +4742,6 @@ final class SwitcherEngine {
 
     func load(project: ProjectFile) {
         projectGeneration &+= 1
-        // outputs stop and the render loop may pause: tell the Output Helper first, so it raises no alarm
-        FailoverChannel.outputs(false)
-        FailoverChannel.pause(seconds: 15)
-        defer { FailoverChannel.endPause() }
         EncodeWarning.shared.drop()
         AVSyncTap.shared.abortMeasure(L("프로젝트를 열어 측정을 멈췄습니다."))   // B1: never carry a test signal over
         snapshotForceBus2 = false          // SnapshotMultiView test hook never carries over

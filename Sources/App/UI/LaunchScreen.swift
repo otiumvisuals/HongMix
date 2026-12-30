@@ -47,7 +47,7 @@ final class LaunchModel: ObservableObject {
         // deliberate boot cadence; full sequence is at least 5 seconds — but not after a crash: the stage screens
         // hold the last picture (Backstage) until the monitor outputs open, so get there as soon as the live
         // sources are back (that wait stays: no "no signal" on stage)
-        let quick = FailoverChannel.previousRunCrashed
+        let quick = CommandLine.arguments.contains(RecoverySettings.relaunchedFlag)
         let pace = quick ? 0.05 : 0.55
 
         func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f) }

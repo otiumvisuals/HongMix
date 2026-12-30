@@ -98,6 +98,7 @@ final class RecoveryWriter {
         var s = LiveState()
         s.pid = getpid()
         s.outputs = e.outputs.filter { $0.running }.map(\.id)
+        for o in e.outputs { s.recordings[o.id] = RecordingParts.files(of: o) }
         s.multiCorder = e.multiCorderOn
         s.replay = ReplayEngine.shared.recording
         for c in 0..<SwitcherEngine.overlayCount where e.overlayOn[c] {
@@ -219,7 +220,9 @@ final class RecoveryModel: ObservableObject {
         for id in s.outputs {
             guard let o = e.outputs.first(where: { $0.id == id }) else { continue }
             if o.running { continue }
+            o.resumeChain = s.recordings[id]                 // a recording goes on as the next part of its file
             if let err = e.startOutput(o) {
+                o.resumeChain = nil                          // never a part of a later recording
                 failed.append("\(o.config.name): \(err)")
             } else {
                 started.append(id)
@@ -271,6 +274,7 @@ final class RecoveryModel: ObservableObject {
         }
         // also those that only wait for their disk
         for o in engine.outputs where o.waitsForDisk { engine.stopOutput(o) }
+        for o in engine.outputs { o.resumeChain = nil }
         if startedMultiCorder || !engine.multiCorderOn { engine.stopMultiCorder() }
         if startedReplay || !ReplayEngine.shared.recording { ReplayEngine.shared.stopRecording() }
         startedReplay = false

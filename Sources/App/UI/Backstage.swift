@@ -66,12 +66,9 @@ private final class BackstageController {
     private var crashLoop = CrashLoopGuard()
     private let freeze = FreezeWatch()           // 2.8.4: a frozen HongMix is restarted too (option)
     private var tick: Timer?
-    private let failover = FailoverWatch()
     private let underlays = UnderlayWindows()
 
     func start() {
-        failover.onTakeover = { [weak self] in self?.underlays.refresh() }
-        failover.start()
         try? "\(getpid())".write(to: Backstage.pidURL, atomically: true, encoding: .utf8)
         signal(SIGTERM, SIG_DFL)
         let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.reconcile() }
@@ -115,7 +112,6 @@ private final class BackstageController {
 
     private func watch(_ pid: Int32) {
         watchedPID = pid
-        failover.watchedPID = pid
         exitSource?.cancel()
         guard kill(pid, 0) == 0 else { mainGone(); return }
         let src = DispatchSource.makeProcessSource(identifier: pid_t(pid), eventMask: .exit, queue: .main)
@@ -128,6 +124,7 @@ private final class BackstageController {
     private func mainGone() {
         exitSource?.cancel()
         exitSource = nil
+        underlays.refresh()                                   // the monitors show the newest frame at once
         let looping = crashLoop.noteExit(at: Date())          // 2.9.5: twice within 30 s → careful start
         guard budget.allow(at: Date()) else { return }       // keep the Talent screen; stop restarting
         // HongMix.app is three folders up: …/HongMix.app/Contents/Helpers/HongMix Backstage.app

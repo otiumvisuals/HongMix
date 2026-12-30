@@ -579,7 +579,7 @@ final class OutputChannel: ObservableObject, Identifiable {
         }
     }
     @Published private(set) var running = false
-    /// Set before a start after a crash: continue this recording in a "_partN" file (CrashResume).
+    /// Set before a start after a crash: continue this recording in a "_partN" file (RecoveryModel).
     var resumeChain: [String]?
     /// This recording's files since a crash resume (first + parts); empty for a normal recording.
     private(set) var crashChain: [String] = []
@@ -1370,7 +1370,7 @@ final class OutputChannel: ObservableObject, Identifiable {
             return .failure(RecordFileError(message: SlowDisk.noAnswer(folder, startsLate: starts)))
         }
         if !made { return .failure(RecordFileError(message: Lf("녹화 폴더를 만들 수 없음: %@", "\(folder)"))) }
-        if other == nil, let chain = resumeChain, let firstFile = chain.first {
+        if other == nil, let chain = resumeChain, let firstFile = chain.first, FileManager.default.fileExists(atPath: firstFile) {
             // after a crash: "<first>_part2.<ext>" next to the first file, joined to it when this recording stops
             resumeChain = nil
             let ext = (firstFile as NSString).pathExtension
@@ -1381,6 +1381,7 @@ final class OutputChannel: ObservableObject, Identifiable {
             crashChain = chain + [path]
             return .success((path, ext == "ts" ? "mpegts" : (ext == "mp4" ? "mp4" : "mov")))
         }
+        if other == nil { resumeChain = nil }
         crashChain = []
         let df = DateFormatter()
         df.dateFormat = "yyyyMMdd_HHmmss"
@@ -1483,7 +1484,7 @@ final class OutputChannel: ObservableObject, Identifiable {
                 EncoderLoss.close(lossKind, f, name: lossName)
                 box?.release()
             }
-            if !chain.isEmpty { CrashResume.recordingStopped(chain) }
+            if !chain.isEmpty { RecordingParts.stopped(chain) }
         } else if let f = f {
             let run = generation, say = !failedBefore, file = config.kind == .record && !lastFile.isEmpty
             if file {
@@ -1493,7 +1494,7 @@ final class OutputChannel: ObservableObject, Identifiable {
             EncoderLoss.closeLater {
                 let st = EncoderLoss.close(lossKind, f, name: lossName)   // joins the output thread → no more callbacks
                 box?.release()
-                if !chain.isEmpty { DispatchQueue.main.async { CrashResume.recordingStopped(chain) } }
+                if !chain.isEmpty { DispatchQueue.main.async { RecordingParts.stopped(chain) } }
                 if file { DispatchQueue.main.async { self.finished(f, st, run: run, say: say) } }
             }
         } else {

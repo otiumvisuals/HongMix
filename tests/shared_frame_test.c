@@ -1,7 +1,7 @@
 // Shared monitor frame (mc_shared_frame): a reader never gets half a frame while a writer keeps writing.
-//   cc -std=gnu11 -O2 -ISources/Core tests/shared_frame_test.c Sources/Core/mc_failover.c -lpthread \
+//   cc -std=gnu11 -O2 -ISources/Core tests/shared_frame_test.c Sources/Core/mc_shared_frame.c -lpthread \
 //      -o /tmp/shared_frame_test && /tmp/shared_frame_test
-#include "mc_failover.h"
+#include "mc_shared_frame.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -50,19 +50,9 @@ int main(void) {
     int again = g && mc_shared_frame_read(g, dst, (size_t)H * STRIDE, &w, &h, &st, &seq) && dst[0] == (N & 0xFF);
     if (g) mc_shared_frame_close(g);
     mc_shared_unlink(path);
-    // the failover header too: opened twice (HongMix + helper), one sees what the other wrote
-    char hp[32]; snprintf(hp, sizeof hp, "/hmx-test-fo-%d", (int)getpid());
-    mc_failover *a = mc_failover_open(hp), *b = mc_failover_open(hp);
-    int header = 0;
-    if (a && b) {
-        mc_failover_hello(a, 4242, "build-x");
-        mc_failover_snapshot snap; mc_failover_read(b, &snap);
-        header = snap.pid == 4242;
-    }
-    mc_shared_unlink(hp);
-    printf("reads %d, torn %d, last frame after writer stopped: %s, second open: %s, header shared: %s\n",
-           reads, torn, ok ? "ok" : "WRONG", again ? "ok" : "WRONG", header ? "ok" : "WRONG");
-    if (torn || !ok || !again || !header || reads < 10) { printf("FAIL\n"); return 1; }
+    printf("reads %d, torn %d, last frame after writer stopped: %s, second open: %s\n",
+           reads, torn, ok ? "ok" : "WRONG", again ? "ok" : "WRONG");
+    if (torn || !ok || !again || reads < 10) { printf("FAIL\n"); return 1; }
     printf("PASS\n");
     return 0;
 }
