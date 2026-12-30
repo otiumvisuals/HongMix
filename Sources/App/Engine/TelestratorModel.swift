@@ -155,6 +155,13 @@ enum TeleMath {
         return abs(near - f) < f * 0.01 ? near : f
     }
 
+    /// The pointer's tail disappears after 0.38 s; the point under a finger that holds still stays.
+    /// `last` is read before removeAll: reading the trail inside it is a crash.
+    static func fade(_ trail: inout [(p: [Double], at: Double)], now: Double, held: Bool) {
+        let last = held ? trail.last?.at : nil
+        trail.removeAll { now - $0.at > 0.38 && $0.at != last }
+    }
+
     /// "Save moment": the part of the recording, seconds from its start.
     static func moment(now: Double, back: Double, after: Double) -> ClosedRange<Double> {
         let b = min(120, max(3, back.isFinite ? back : 10))

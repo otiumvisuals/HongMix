@@ -52,6 +52,10 @@ do {
     var t = (0..<60).map { Double($0) / 30 }; t.removeSubrange(10..<14)
     check(TeleMath.rate(t) == 30 && TeleMath.rate((0..<60).map { (Double($0) * 1001 / 60000 * 90000).rounded() / 90000 }) == 60000.0 / 1001 && TeleMath.rate([1]) == nil, "frame rate, also with a gap")
     check(TeleMath.index([0, 0.02, 0.04], at: 0.0399) == 2 && TeleMath.index([0, 0.02, 0.04], at: 0.03) == 1 && TeleMath.index([0, 1], at: -1) == 0 && TeleMath.index([], at: 0) == nil, "frame at a time")
+    var tail: [(p: [Double], at: Double)] = [([0, 0], 1), ([0.1, 0], 1.3), ([0.2, 0], 1.4)]
+    TeleMath.fade(&tail, now: 1.5, held: true); check(tail.map(\.at) == [1.3, 1.4], "pointer: the tail fades")
+    TeleMath.fade(&tail, now: 9, held: true); check(tail.map(\.at) == [1.4], "pointer held still: stays")
+    TeleMath.fade(&tail, now: 9, held: false); check(tail.isEmpty, "pointer let go: gone")
     check(TeleMath.fit(3840, 2160, in: 1920, 1080) == (1920, 1080) && TeleMath.fit(1080, 1920, in: 1920, 1080) == (608, 1080) && TeleMath.fit(640, 360, in: 1920, 1080) == (640, 360), "working size")
 }
 if CommandLine.arguments.count > 2 {

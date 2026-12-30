@@ -225,7 +225,7 @@ final class TelePlayer: @unchecked Sendable {
         transport.advance(dt, clips: info)
         if was && !transport.playing { silence() }
         sound(dt)
-        trail.removeAll { t0 - $0.at > 0.38 && !(laserOn && $0.at == trail.last?.at) }
+        TeleMath.fade(&trail, now: t0, held: laserOn)
         if let o = old, t0 - o.at > 0.26 { old = nil }
         var part = 1.0
         if let r = revealAt { part = (t0 - r) / (0.38 * Double(max(1, strokes.count))); if part >= 1 { part = 1; revealAt = nil } }
