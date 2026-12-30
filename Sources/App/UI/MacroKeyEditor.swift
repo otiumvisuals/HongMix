@@ -15,8 +15,8 @@ struct MacroPageEditor: View {
             MacroSection(L("페이지")) {
                 TextField(L("이름"), text: bind("pagename", \.name)).textFieldStyle(.roundedBorder)
                 HStack(spacing: 6) {
-                    Button { move(-1) } label: { Image(systemName: "arrow.left") }.disabled(index == 0).help(L("왼쪽으로"))
-                    Button { move(1) } label: { Image(systemName: "arrow.right") }.disabled(index >= panel.doc.pages.count - 1).help(L("오른쪽으로"))
+                    Button { move(-1) } label: { Image(systemName: "arrow.left") }.disabled(index == 0).help(L("왼쪽으로")).accessibilityLabel(L("왼쪽으로"))
+                    Button { move(1) } label: { Image(systemName: "arrow.right") }.disabled(index >= panel.doc.pages.count - 1).help(L("오른쪽으로")).accessibilityLabel(L("오른쪽으로"))
                     Spacer()
                     Button(L("페이지 삭제"), role: .destructive) { remove() }.disabled(panel.doc.pages.count < 2)
                 }
@@ -246,13 +246,13 @@ struct MacroKeyEditor: View {
 
     private var steps: some View {
         MacroSection(L("버튼 동작")) {
-            KeyPicker(selection: $phase, items: [tab(.press, L("누름"), key.press.count), tab(.hold, L("길게"), key.hold.count),
-                                                 tab(.release, L("뗌"), key.release.count)])
+            KeyPicker(selection: $phase, items: [tab(.press, L("누를 때"), key.press.count), tab(.hold, L("길게 누를 때"), key.hold.count),
+                                                 tab(.release, L("손 뗄 때"), key.release.count)])
             if phase == .hold {
                 Text(L("0.5초 누르고 있으면 실행됩니다. 녹화 정지처럼 실수로 누르면 안 되는 동작에 좋습니다.")).font(.caption).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else if phase == .release {
-                Text(L("버튼에서 손을 뗄 때 실행됩니다. 예: 누름 = PTZ 이동, 뗌 = 정지.")).font(.caption).foregroundColor(.secondary)
+                Text(L("버튼에서 손을 뗄 때 실행됩니다. 예: 누를 때 = PTZ 이동, 손 뗄 때 = 정지.")).font(.caption).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             let list = key[keyPath: path]
@@ -324,7 +324,7 @@ private struct MacroStepEditor: View {
                 Text(L("먼저 기다리기")).font(.system(size: 11))
                 Spacer()
                 TextField("0", value: Binding(get: { action.wait }, set: { v in set("wait") { $0.wait = MacroPanelLimits.wait(v) } }), format: .number.grouping(.never))
-                    .textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 70)
+                    .textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 70).accessibilityLabel(L("먼저 기다리기"))
                 Text("ms").font(.system(size: 11)).foregroundColor(.secondary)
             }
         }
@@ -341,7 +341,7 @@ private struct MacroStepEditor: View {
         let label = a.name + (a.optional ? "" : " *")
         if a.type == "input" {
             let v = action.args[a.name.lowercased()] ?? ""
-            let found = APIProcessor.resolveInput(v, engine) ?? (action.inputName.isEmpty ? nil : engine.inputs.first { $0.name == action.inputName })
+            let found = APIProcessor.resolveInput(v, engine) ?? MacroPanel.only(action.inputName, engine)
             Picker(label, selection: Binding(get: { found?.id.uuidString ?? v }, set: { id in
                 set(a.name) {
                     $0.args[a.name.lowercased()] = id.isEmpty ? nil : id
@@ -525,10 +525,10 @@ private struct MacroConditionMenu: View {
         .fixedSize()
     }
     @ViewBuilder private func inputs(_ field: String, _ op: MacroRule.Op, _ v: String, _ color: String) -> some View {
-        ForEach(engine.inputs) { i in item("\(engine.number(of: i)). \(i.name)", "input:\(i.id.uuidString).\(field)", op, v, color: color) }
+        ForEach(engine.inputs) { i in item("\(engine.number(of: i)). \(i.name)", "input:\(i.id.uuidString).\(field)", op, v, color: color, name: i.name) }
     }
-    private func item(_ t: String, _ path: String, _ op: MacroRule.Op = .on, _ v: String = "", color: String = "#D21F1F") -> some View {
-        Button(t) { var r = MacroRule(); r.path = path; r.op = op; r.value = v; r.color = color; pick(r) }
+    private func item(_ t: String, _ path: String, _ op: MacroRule.Op = .on, _ v: String = "", color: String = "#D21F1F", name: String = "") -> some View {
+        Button(t) { var r = MacroRule(); r.path = path; r.inputName = name; r.op = op; r.value = v; r.color = color; pick(r) }
     }
 }
 
@@ -543,9 +543,8 @@ private struct MacroRuleEditor: View {
     }
     /// "input:<key>.tally" → "Cam 1 · tally"; nil = show the path itself.
     private var inputLabel: String? {
-        guard rule.path.hasPrefix("input:"), let dot = rule.path.lastIndex(of: ".") else { return nil }
-        let ref = String(rule.path[rule.path.index(rule.path.startIndex, offsetBy: 6)..<dot])
-        return "\(APIProcessor.resolveInput(ref, engine)?.name ?? L("없어진 입력")) · \(rule.path[rule.path.index(after: dot)...])"
+        guard let ref = rule.inputRef, let dot = rule.path.lastIndex(of: ".") else { return nil }
+        return "\((APIProcessor.resolveInput(ref, engine) ?? MacroPanel.only(rule.inputName, engine))?.name ?? L("없어진 입력")) · \(rule.path[rule.path.index(after: dot)...])"
     }
 
     var body: some View {

@@ -89,6 +89,7 @@ struct OutputsSheet: View {
                             OutputRow(output: o).tag(o.id)
                         }
                     }
+                    if focusKind == .record { Divider(); EncodeLoadSection().padding(10) }
                     if focusKind == nil || focusKind == .stream {
                         Divider()
                         UploadTotal(outputs: scopedOutputs)
@@ -119,6 +120,7 @@ struct OutputsSheet: View {
             .padding()
         }
         .frame(minWidth: 1030, idealWidth: 1060, minHeight: 700, idealHeight: 760)   // 2.9.6: wider list (U11)
+        .encodeWarningHost()
         .onAppear {
             guard selection == nil else { return }
             if let k = focusKind {
@@ -150,6 +152,8 @@ struct BusSourcesBar: View {
         }
     }
 
+    private func pick(_ b: Int, _ src: BusSource) { DelaySourceConfirm.pick(bus: b, src, engine: engine) }
+
     private var bar: some View {
         HStack(spacing: 12) {
             Text(L("Output 1 = 프로그램")).font(.caption).foregroundColor(.secondary).fixedSize()
@@ -159,22 +163,22 @@ struct BusSourcesBar: View {
                         .lineLimit(1)
                         .fixedSize()
                     Menu {
-                        Button(L("Output (프로그램)")) { engine.setBusSource(b, .program) }
-                        Button(L("Clean (오버레이 제외)")) { engine.setBusSource(b, .clean) }
+                        Button(L("Output (프로그램)")) { pick(b, .program) }
+                        Button(L("Clean (오버레이 제외)")) { pick(b, .clean) }
                         Section(L("Fill & Key (투명 배경, 오버레이만)")) {
-                            Button(L("Overlay 알파 (Premultiplied)")) { engine.setBusSource(b, .overlaysAlpha) }
-                            Button(L("Overlay 알파 (Straight)")) { engine.setBusSource(b, .overlaysAlphaStraight) }
+                            Button(L("Overlay 알파 (Premultiplied)")) { pick(b, .overlaysAlpha) }
+                            Button(L("Overlay 알파 (Straight)")) { pick(b, .overlaysAlphaStraight) }
                         }
-                        Button(L("미리보기")) { engine.setBusSource(b, .preview) }
-                        if engine.me2 != nil { Button("ME 2") { engine.setBusSource(b, .me(2)) } }
+                        Button(L("미리보기")) { pick(b, .preview) }
+                        if engine.me2 != nil { Button("ME 2") { pick(b, .me(2)) } }
                         Section("MultiView") {
                             ForEach(Array(engine.multiViews.enumerated()), id: \.element.id) { (k, mv) in
-                                Button(mv.name) { engine.setBusSource(b, engine.multiViewSource(k)) }
+                                Button(mv.name) { pick(b, engine.multiViewSource(k)) }
                             }
                         }
                         Section(L("입력")) {
                             ForEach(engine.inputs) { i in
-                                Button("\(engine.number(of: i)). \(i.name)") { engine.setBusSource(b, .input(i.id)) }
+                                Button("\(engine.number(of: i)). \(i.name)") { pick(b, .input(i.id)) }
                             }
                         }
                     } label: {
@@ -254,7 +258,7 @@ struct OutputRow: View {
                      : String(output.message.split(separator: "\n", maxSplits: 1).first ?? ""))
                     .font(.system(size: 11))
                     // 2.9.6: `health` keeps a reconnecting stream in error colour between tries (was green-ish "연결 중…")
-                    .foregroundColor(output.health == .failing ? .red : (output.health == .connecting ? .orange : .secondary))
+                    .foregroundColor(output.health == .failing ? .red : (output.health == .connecting || (output.running && output.lineSlow) ? .orange : .secondary))
                     .lineLimit(output.health == .failing ? 3 : 2)
                     .fixedSize(horizontal: false, vertical: true)
                     .help(output.message)
@@ -264,10 +268,14 @@ struct OutputRow: View {
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                         .foregroundColor(.secondary)
                 }
+                ForEach(output.finishing.filter(\.told)) { f in
+                    Text(f.text).font(.system(size: 11).monospacedDigit()).foregroundColor(.orange)
+                        .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer()
             Button {
-                if output.running { engine.stopOutput(output) } else { _ = engine.startOutput(output) }
+                if output.running { engine.stopOutput(output) } else { engine.clickStart(output) }
             } label: {
                 Text(output.running ? L("중지") : L("시작"))
                     .font(.system(size: 12, weight: .semibold))
@@ -288,10 +296,11 @@ struct OutputRow: View {
                     }
             }
             .buttonStyle(.plain)
+            .encodeWarning(at: .output(output.id), radius: 5)
         }
         .padding(.vertical, 3)
         .contextMenu {
-            Button(L("삭제"), role: .destructive) { engine.removeOutput(output) }
+            Button(L("삭제"), role: .destructive) { engine.removeOutput(output) }.disabled(output.running)      // stop it first
         }
     }
 }
@@ -300,12 +309,31 @@ struct OutputEditor: View {
     @Environment(SwitcherEngine.self) var engine
     @ObservedObject var output: OutputChannel
     @ViewState private var deckLinkNames: [String]? = nil   // 2.9.5: nil until read (off main)
+    @ViewState private var deckLinkAt = -1      // the saved device's place in it (-1 = not connected)
 
     /// Video Source as one choice: an Output bus ("bus:n") or a source picked directly ("src:…").
     /// The output shows Program (Output 1, possibly with some overlays left off).
     var showsProgram: Bool {
         if let s = output.config.source { return s.isProgram }
         return output.config.bus == 1
+    }
+
+    /// Fill & Key sets the whole Output bus to the overlays' alpha: every other output on that bus changes with it.
+    private func pickKeyMode(_ mode: String) {
+        func set(bus: Int) {
+            var c = output.config
+            c.deckLinkAlphaMode = mode; c.deckLinkKey = mode != "none"; c.bus = bus
+            output.config = c
+        }
+        guard mode != output.config.deckLinkAlphaMode else { return }
+        guard mode != "none" else { return set(bus: output.config.bus) }
+        let bus = output.config.bus == 1 ? 2 : output.config.bus, new: BusSource = mode == "straight" ? .overlaysAlphaStraight : .overlaysAlpha
+        let own = output.running && output.config.source == nil && output.config.bus == 1       // it leaves Program itself
+        DelaySourceConfirm.ask("Output \(bus)", leaves: (engine.busGoesOut(bus) && engine.leavesDelay(.output(bus), new)) || (own && engine.leavesDelay(.program, new)),
+                               to: new, engine: engine, kept: { output.objectWillChange.send() }) {
+            set(bus: bus)
+            engine.setBusSource(bus, new)
+        }
     }
 
     var sourceChoice: Binding<String> {
@@ -320,13 +348,14 @@ struct OutputEditor: View {
             default: return "bus:\(output.config.bus)"
             }
         }, set: { v in
-            if v.hasPrefix("bus:"), let b = Int(v.dropFirst(4)) { output.config.bus = b; output.config.source = nil }
-            else if v == "src:preview" { output.config.source = .preview }
-            else if v.hasPrefix("src:me"), let n = Int(v.dropFirst(6)) { output.config.source = .me(n) }
-            else if v == "src:clean" { output.config.source = .clean }
-            else if v == "src:mv" { output.config.source = .multiview }
-            else if v.hasPrefix("src:mv:"), let id = UUID(uuidString: String(v.dropFirst(7))) { output.config.source = .multiviewID(id) }
-            else if v.hasPrefix("src:in:"), let id = UUID(uuidString: String(v.dropFirst(7))) { output.config.source = .input(id) }
+            func pick(_ s: BusSource?, bus: Int? = nil) { output.pick(s, bus: bus ?? output.config.bus, engine: engine) }
+            if v.hasPrefix("bus:"), let b = Int(v.dropFirst(4)) { pick(nil, bus: b) }
+            else if v == "src:preview" { pick(.preview) }
+            else if v.hasPrefix("src:me"), let n = Int(v.dropFirst(6)) { pick(.me(n)) }
+            else if v == "src:clean" { pick(.clean) }
+            else if v == "src:mv" { pick(.multiview) }
+            else if v.hasPrefix("src:mv:"), let id = UUID(uuidString: String(v.dropFirst(7))) { pick(.multiviewID(id)) }
+            else if v.hasPrefix("src:in:"), let id = UUID(uuidString: String(v.dropFirst(7))) { pick(.input(id)) }
         })
     }
 
@@ -372,6 +401,9 @@ struct OutputEditor: View {
                         Text(b == "M" ? "Master" : "Bus \(b)").tag(b)
                     }
                 }
+                if let note = engine.delayNote(output) {
+                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 if output.config.kind == .stream {
                     // the return to a remote studio: everything on Master except what that studio sends
                     Picker(L("믹스마이너스"), selection: $output.config.audioMinusInput) {
@@ -398,12 +430,14 @@ struct OutputEditor: View {
                 if !OutputEditor.snapshotLower { Group { streamFields }.disabled(output.running) }
                 ReframeSection(output: output)
                 streamQualitySection
+                ClosedCaptionSection(output: output, captions: engine.captions, feed: engine.closedCaptions)   // 3.0.2 (#143)
                 Section { delayRows }.disabled(output.running)
                 backupSection.disabled(output.running)
             case .record:
                 Group { recordFields }.disabled(output.running)
                 ReframeSection(output: output)
                 Group { encoderFields }.disabled(output.running)
+                ClosedCaptionSection(output: output, captions: engine.captions, feed: engine.closedCaptions)   // 3.0.2 (#143)
             case .ndi:
                 Section("NDI") {
                     TextField(L("NDI 소스 이름"), text: $output.config.ndiName)
@@ -422,28 +456,40 @@ struct OutputEditor: View {
                         Label(L("감지된 DeckLink 장치 없음"), systemImage: "exclamationmark.triangle.fill")
                             .foregroundColor(.orange)
                     } else {
-                        Picker(L("출력 장치"), selection: $output.config.deckLinkIndex) {
+                        Picker(L("출력 장치"), selection: Binding(get: { deckLinkAt }, set: { i in
+                            guard i >= 0 else { return }
+                            let dev = DeckLinkDevice.locate(index: i)
+                            var c = output.config
+                            (c.deckLinkIndex, c.deckLinkName, c.deckLinkID) = (i, dev?.name ?? "", dev?.id ?? 0)
+                            output.config = c
+                            deckLinkAt = i
+                        })) {
+                            if deckLinkAt < 0 { Text(output.config.deckLinkName).tag(-1) }
                             ForEach(Array((deckLinkNames ?? []).enumerated()), id: \.offset) { index, name in
                                 Text("\(index + 1). \(name)").tag(index)
                             }
                         }
                     }
+                    if deckLinkNames != nil, deckLinkAt < 0, !output.config.deckLinkName.isEmpty {
+                        Text(DeckLinkDevice.missing(output.config.deckLinkName))
+                            .font(.caption).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(L("기본은 프로그램 포맷과 같은 해상도/프레임레이트입니다. 아래 출력 포맷에서 따로 정할 수 있습니다 (8-bit YUV, 48kHz 2ch)."))
                         // 2.9.5: the driver is asked once when the section shows, off the main thread (was every redraw)
-                        .task { deckLinkNames = await Task.detached(priority: .utility) { Self.deckLinkDevices() }.value }
+                        .task(id: output.id) {
+                            let c = output.config, name = c.deckLinkName, id = c.deckLinkID, index = c.deckLinkIndex
+                            let (names, at) = await Task.detached(priority: .utility) {
+                                (Self.deckLinkDevices(), DeckLinkDevice.locate(name: name, id: id, index: index)?.index ?? -1)
+                            }.value
+                            (deckLinkNames, deckLinkAt) = (names, at)
+                            if at >= 0, at != output.config.deckLinkIndex, !output.running { output.config.deckLinkIndex = at }     // the formats below are this device's
+                        }
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    Picker(L("출력 방식"), selection: $output.config.deckLinkAlphaMode) {
+                    Picker(L("출력 방식"), selection: Binding(get: { output.config.deckLinkAlphaMode }, set: { pickKeyMode($0) })) {
                         Text(L("일반 영상 (알파 없음)")).tag("none")
                         Text("Fill & Key — Straight").tag("straight")
                         Text("Fill & Key — Premultiplied").tag("premultiplied")
-                    }
-                    .onChange(of: output.config.deckLinkAlphaMode) { _, mode in
-                        output.config.deckLinkKey = mode != "none"
-                        guard mode != "none" else { return }
-                        if output.config.bus == 1 { output.config.bus = 2 }
-                        engine.setBusSource(output.config.bus,
-                                            mode == "straight" ? .overlaysAlphaStraight : .overlaysAlpha)
                     }
                     if output.config.deckLinkAlphaMode != "none" {
                         LabeledContent(L("포트 매핑"), value: "SDI 1/A = Fill · SDI 2/B = Key")
@@ -558,6 +604,7 @@ struct OutputEditor: View {
                 NumberField(L("포트"), value: $output.config.srtPort, in: 1...65535)
                 NumberField(L("지연 (latency)"), value: $output.config.srtLatencyMs, in: 20...8000, unit: "ms")
                 SecureField(L("암호 (선택, 10자 이상)"), text: $output.config.srtPassphrase)
+                if output.config.srtPassphraseBad { Text(L("SRT 암호는 10–79자여야 합니다")).font(.caption).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true) }
                 TextField(L("Stream ID (선택)"), text: $output.config.srtStreamID)
             case .custom:
                 TextField("URL", text: $output.config.customURL)
@@ -608,7 +655,7 @@ struct OutputEditor: View {
                 }
             }
             DiskTestRow(folder: output.config.recordFolder)
-            Picker(L("컨테이너"), selection: $output.config.recordContainer) {
+            Picker(L("컨테이너"), selection: output.config.videoCodec == "prores" ? .constant("mov") : $output.config.recordContainer) {   // ProRes is always MOV
                 Text("MOV").tag("mov")
                 Text("MP4").tag("mp4")
                 Text(L("MPEG-TS (중단에 강함)")).tag("ts")
@@ -658,6 +705,10 @@ struct OutputEditor: View {
                 Text(L("버스(마이크만, 음악만 …)를 각각 별도 트랙으로 녹화해 편집에서 다시 믹스할 수 있습니다. MOV/MP4/TS 모두 지원."))
                     .font(.caption).foregroundColor(.secondary)
             }
+            if output.config.audioBus == "M", !output.config.extraBusIndices.isEmpty, engine.showsDelay(output) {
+                Text(L("이 녹화는 리플레이 지연 화면입니다. 버스는 실시간이라, 추가 트랙에도 트랙 1과 같은 소리가 들어갑니다."))
+                    .font(.caption).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -677,8 +728,8 @@ struct OutputEditor: View {
                     }
                     .pickerStyle(.segmented)
                     Text(output.config.cbr
-                         ? L("항상 설정한 비트레이트로 보냅니다. SRT는 빈 데이터를 채워 전송량을 일정하게 맞춥니다.")
-                         : L("설정한 비트레이트를 넘지 않게 보냅니다. 단순한 화면에서는 더 적게 나갑니다."))
+                         ? L("설정한 비트레이트를 지킵니다. 인터넷이 느려져도 낮추지 않습니다.")
+                         : L("설정한 비트레이트에 맞춰 보냅니다. 인터넷이 느려지면 화질을 낮출 수 있습니다."))
                         .font(.caption).foregroundColor(.secondary)
                 }
                 DecimalField(L("키프레임 간격"), value: $output.config.keyintSeconds, in: 1...10, unit: L("초"), step: 1)
@@ -727,7 +778,7 @@ struct OutputEditor: View {
             Text(output.config.delaySummary(format: engine.format))
                 .font(.caption).monospacedDigit()
                 .foregroundColor(output.config.delaySummary(format: engine.format).hasSuffix(L("공간 부족!")) ? .orange : .secondary)
-            Text(L("인코딩된 영상을 그만큼 늦게 내보냅니다 (화질 손실 없음). 디스크 방식은 1분 단위 조각 파일에 쌓고 내보낸 조각은 바로 지웁니다. 방송 중 디스크가 차면 이후 구간은 메모리로 이어 가고, 위쪽 DUMP 버튼으로 지연분을 버리고 즉시 실시간으로 넘어갈 수 있습니다."))
+            Text(L("인코딩된 영상을 그만큼 늦게 내보냅니다 (화질 손실 없음). 디스크 방식은 1분 단위 조각 파일에 쌓고 내보낸 조각은 바로 지웁니다. 방송 중 디스크가 차면 이후 구간은 메모리로 이어 가고, 위쪽 DUMP 버튼으로 딜레이 구간을 버리고 즉시 실시간으로 넘어갈 수 있습니다."))
                 .font(.caption).foregroundColor(.secondary)
         }
     }
@@ -756,6 +807,7 @@ struct OutputEditor: View {
 struct SettingsView: View {
     @Environment(SwitcherEngine.self) var engine
     @AppStorage("ndiExtraIPs") private var ndiExtraIPs = ""
+    @AppStorage(NDITransport.key) private var ndiConnection = "auto"
     @ViewState private var formatMessage = ""
 
     var body: some View {
@@ -779,9 +831,16 @@ struct SettingsView: View {
                 Text(L("다른 서브넷/원격지의 NDI 장비 IP를 입력하면 mDNS 없이도 소스를 찾습니다."))
                     .font(.caption)
                     .foregroundColor(.secondary)
+                Picker(L("NDI 연결 방식"), selection: $ndiConnection) {
+                    Text(L("자동 선택")).tag("auto")
+                    Text(L("TCP만")).tag("tcp")
+                }
+                Text(L("수신 장비가 HongMix를 찾는데 화면이 검으면 ‘TCP만’을 고르세요. HongMix를 다음에 켤 때부터 적용됩니다."))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
                 LabeledContent(L("NDI 런타임"), value: String(cString: mc_ndi_version()))
                 LabeledContent(L("웹 브라우저 엔진"), value: mc_web_available() == 0 ? L("Safari/WebKit (내장 엔진 없음)")
-                               : ChromiumLoad.loaded ? String(cString: mc_web_version()) : L("Chromium (다시 시작하면 사용)"))
+                               : ChromiumLoad.afterRestart ? L("Chromium (다시 시작하면 사용)") : String(cString: mc_web_version()))
                 LabeledContent("DeckLink", value: mc_decklink_available() != 0 ? L("사용 가능") : L("없음"))
                 LabeledContent(L("웹 리모트 / API"), value: engine.apiStatus)
                 Text(L("원격 제어·웹 링크·포트는 설정 › 웹 서버에 있습니다.")).font(.caption).foregroundColor(.secondary)
@@ -802,8 +861,6 @@ struct SettingsView: View {
             AppearanceSettings()
                 .tabItem { Label(L("화면 모양"), systemImage: "paintbrush") }
 
-            ME2Settings()
-                .tabItem { Label("ME 2", systemImage: "rectangle.2.swap") }
             StorageSettings()
                 .tabItem { Label(L("저장 공간"), systemImage: "internaldrive") }
 
@@ -834,6 +891,7 @@ struct RemoteControlSection: View {
     @AppStorage(APIAccess.passwordKey) private var apiPassword = ""
     @AppStorage(APIAccess.allowKey) private var apiAllowed = ""
     @AppStorage(APIAccess.webPagesKey) private var webPages = false
+    @AppStorage(APIAccess.typedCommandsKey) private var typedCommands = false
     @ViewState private var apiEnabled = APIAccess.enabled
 
     var body: some View {
@@ -894,6 +952,9 @@ struct RemoteControlSection: View {
                          : L("이 맥의 브라우저에서 연 웹페이지(예: 웨비나 플랫폼)가 이 비밀번호를 X-HongMix-Key 헤더로 보내면 HongMix를 조작할 수 있습니다. 다른 기기의 브라우저는 안 됩니다. 비밀번호가 5번 틀리면 1분 동안 막습니다."))
                         .font(.caption).foregroundColor(apiPassword.isEmpty ? .orange : .secondary)
                 }
+                Toggle(L("브라우저 주소창·즐겨찾기로 보낸 명령 허용"), isOn: $typedCommands)
+                Text(L("끄면 브라우저에서는 웹 리모트로만 명령을 보낼 수 있습니다. Companion·Stream Deck·스크립트는 그대로 됩니다. 명령 주소를 즐겨찾기로 쓸 때만 켜세요."))
+                    .font(.caption).foregroundColor(.secondary)
                 LabeledContent(L("상태"), value: engine.apiStatus)
             }
         }
@@ -946,10 +1007,44 @@ private struct TCPWarning: View {
                     .font(.caption2).foregroundColor(.secondary)
             }
             .padding(.vertical, 2)
-        } else if APIAccess.tcpNeedsList && !APIAccess.tcpAllowed.isEmpty {
-            Text(Lf("TCP 8099만 허용한 기기: %@", SnapshotPrivacy.text(APIAccess.tcpAllowed.joined(separator: ", "))))
-                .font(.caption).foregroundColor(.secondary)
+        } else if APIAccess.tcpNeedsList {
+            VStack(alignment: .leading, spacing: 6) {
+                if !APIAccess.tcpAllowed.isEmpty {
+                    Text(Lf("TCP 8099만 허용한 기기: %@", SnapshotPrivacy.text(APIAccess.tcpAllowed.joined(separator: ", "))))
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                // after 3.0.2: the rule is on by itself once a password is set: a tool that is connected now would not
+                // get in again, so it is offered here before that happens in a show
+                if APIAccess.enabled && apiMode == "lan" && !apiPassword.isEmpty {
+                    Ticker(every: 2) { _ in
+                        let ok = Set(APIAccess.allowed + APIAccess.tcpAllowed)
+                        let left = engine.tcpAPI.remotePeers.filter { !ok.contains($0) }
+                        if !left.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(Lf("⚠︎ TCP 8099로 연결된 %@은(는) 허용 목록에 없어, 끊기면 다시 연결되지 않습니다.",
+                                        SnapshotPrivacy.text(left.joined(separator: ", "))))
+                                    .font(.caption).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
+                                Button(L("이 기기 허용")) {
+                                    let all = Array(Set(APIAccess.tcpAllowed + left)).sorted()
+                                    UserDefaults.standard.set(all.joined(separator: ", "), forKey: APIAccess.tcpAllowKey)
+                                    tick += 1
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+/// after 3.0.2: under every "turn remote control on" button next to a link: what other devices will be able to open.
+struct LinkButtonNote: View {
+    var body: some View {
+        Text(APIAccess.linkButtonOpensLinksOnly
+             ? L("켜면 다른 기기는 링크와 탤리만 열 수 있습니다. Companion·웹 리모트도 쓰려면 설정 › 웹 서버에서 바꾸세요.")
+             : L("켜면 전에 정한 범위대로 열립니다 (설정 › 웹 서버)."))
+            .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -1143,11 +1238,12 @@ struct DiskTestRow: View {
         let iso = engine.multiCorderSettings
         let isoRate = iso.bytesPerSecond(files: engine.inputs.filter(\.multiCorder).count, format: engine.format)
         let format = engine.format
+        let instant = replay.diskNeed        // Replay with cameras writes at the same time, the most of all
         DispatchQueue.global(qos: .userInitiated).async {
             let r = DiskSpeed.measure(folder: f, stop: { flag.isSet })
             // volume lookups (slow on a network disk) stay off the main thread and out of the view body
             let needed = r == nil ? 0 : RecordDisk.neededBytesPerSecond(onVolumeOf: f, configs: configs, format: format,
-                                                                             extra: [(iso.folder, isoRate)])
+                                                                             extra: [(iso.folder, isoRate), instant])
             DispatchQueue.main.async {
                 running = false
                 if let r { result = (f, r, needed) } else if !flag.isSet { failedFolder = f }
@@ -1171,8 +1267,8 @@ struct DiskTestRow: View {
         if fat32 { Text(L("FAT32: 파일이 4GB에서 끊겨 녹화가 멈춥니다. APFS 또는 exFAT으로 포맷하세요.")).font(.caption).foregroundColor(.red) }
         if r.fileSystem == "exfat" { Text(L("exFAT는 저널이 없어 녹화 중 분리나 정전 시 디스크가 손상될 수 있습니다. Mac 전용이면 APFS가 더 안전합니다.")).font(.caption).foregroundColor(.secondary) }
         if r.medium == nil { Text(L("디스크 종류를 알 수 없음 (네트워크 디스크는 속도가 네트워크에 따라 달라집니다)")).font(.caption).foregroundColor(.secondary) }
-        Text(r.rotational ? L("짧은 테스트입니다: HDD는 찰수록 느려집니다 (그래서 3배 여유를 요구합니다). 필요량에는 이 디스크로 가는 녹화·백업과 체크된 MultiCorder 입력이 모두 들어갑니다.")
-                          : L("짧은 테스트입니다: 일부 SSD는 수십 GB를 쓴 뒤 느려집니다. 필요량에는 이 디스크로 가는 녹화·백업과 체크된 MultiCorder 입력이 모두 들어갑니다.")).font(.caption2).foregroundColor(.secondary)
+        Text(r.rotational ? L("짧은 테스트입니다: HDD는 찰수록 느려집니다 (그래서 3배 여유를 요구합니다). 필요량에는 이 디스크로 가는 녹화·백업, 체크된 MultiCorder 입력, 카메라를 고른 리플레이가 모두 들어갑니다.")
+                          : L("짧은 테스트입니다: 일부 SSD는 수십 GB를 쓴 뒤 느려집니다. 필요량에는 이 디스크로 가는 녹화·백업, 체크된 MultiCorder 입력, 카메라를 고른 리플레이가 모두 들어갑니다.")).font(.caption2).foregroundColor(.secondary)
     }
 }
 

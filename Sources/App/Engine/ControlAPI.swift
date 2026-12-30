@@ -29,6 +29,10 @@ enum APIAccess {
     /// Option (off): a web page in a browser on this Mac may use the API with the password (APIRules.webPageAllowed).
     static let webPagesKey = "apiWebPages"
     static var webPages: Bool { UserDefaults.standard.bool(forKey: webPagesKey) }
+    /// 3.0.2 option (off): commands typed into a browser's address bar, bookmarks and plain links run too
+    /// (as before 3.0.2). Off = a browser sends commands only from HongMix's own pages (APIRules.browserCommandAllowed).
+    static let typedCommandsKey = "apiBrowserTypedCommands"
+    static var typedCommands: Bool { UserDefaults.standard.bool(forKey: typedCommandsKey) }
     static var password: String { UserDefaults.standard.string(forKey: passwordKey) ?? "" }
     static var allowed: [String] {
         (UserDefaults.standard.string(forKey: allowKey) ?? "").split(whereSeparator: { $0 == "," || $0 == " " || $0 == "\n" })
@@ -47,19 +51,36 @@ enum APIAccess {
 
     static func isLoopback(_ h: String) -> Bool { APIRules.isLoopback(h) }
 
-    /// The remote-link buttons (Talent Cue, Video Cue, Audio Mixer): turn remote control on as in 2.6.0 — the mode
-    /// stays what it was ("lan" when never chosen), so Companion / the web remote keep working later in the show.
-    /// "Links only" is chosen in Settings › Network.
+    /// The remote-link buttons (Talent Cue, Video Cue, Audio Mixer, Teleprompter): turn remote control on. after 3.0.2: used
+    /// for the first time, only the links open ("links"); a mode that was in use stays (APIRules.modeForLinkButton).
     static func enableForLinks() {
         let d = UserDefaults.standard
+        if let m = linkButtonMode { d.set(m, forKey: modeKey) }
         d.set(true, forKey: enabledKey)
-        if mode == "off" { d.set("lan", forKey: modeKey) }
     }
+    private static var linkButtonMode: String? {
+        let d = UserDefaults.standard
+        return APIRules.modeForLinkButton(stored: d.string(forKey: modeKey), usedBefore: d.object(forKey: enabledKey) != nil)
+    }
+    /// What that button is about to open (said under it): only the links, or everything as set before.
+    static var linkButtonOpensLinksOnly: Bool { (linkButtonMode ?? mode) == "links" }
 
-    /// Option (off by default): with a password set, TCP 8099 only from this Mac and the listed IPs. Off = as in
-    /// 2.6.0, TCP follows the mode / IP list only — a Companion on another Mac keeps working when a password is set.
+    /// With a password set, TCP 8099 only from this Mac and the listed IPs. after 3.0.2: on unless switched off; a setup
+    /// from an earlier version stays as it was (keepEarlierTCP). Off = TCP follows the mode / IP list only.
     static let tcpNeedsListKey = "apiTCPPasswordRule"
-    static var tcpNeedsList: Bool { UserDefaults.standard.bool(forKey: tcpNeedsListKey) }
+    static var tcpNeedsList: Bool {
+        APIRules.tcpNeedsList(option: UserDefaults.standard.object(forKey: tcpNeedsListKey) as? Bool, authRequired: tcpAuthRequired)
+    }
+    private static let tcpRuleSeenKey = "apiTCPRuleSeen"
+    /// Before the servers start: APIRules.keepTCPOpen.
+    static func keepEarlierTCP() {
+        let d = UserDefaults.standard
+        let seen = d.bool(forKey: tcpRuleSeenKey)
+        if APIRules.keepTCPOpen(seen: seen, password: password, option: d.object(forKey: tcpNeedsListKey) as? Bool) {
+            d.set(false, forKey: tcpNeedsListKey)
+        }
+        if !seen { d.set(true, forKey: tcpRuleSeenKey) }
+    }
 
     static func fullAccess(_ conn: NWConnection) -> Bool {
         guard let h = host(of: conn) else { return false }
@@ -136,8 +157,14 @@ final class HTTPAPIServer {
     private let queue = DispatchQueue(label: "HongMix.http")
     private let thumbQueue = DispatchQueue(label: "HongMix.http.thumbs", qos: .utility)   // JPEG work never delays commands
     private var webGuard = APIRules.WebPageGuard()   // queue
-    /// 2.9.4: wrong web/HTTP passwords per device: 5 in a minute → that device waits a minute (queue)
-    private var basicGuards: [String: APIRules.WebPageGuard] = [:]
+    /// 2.9.4: wrong web/HTTP passwords: 5 in a minute → that device waits a minute; after 3.0.2 also all together (queue)
+    private var basicGuard = APIRules.GuessGuard()
+
+    /// 3.0.2: open requests per device (queue). A request takes milliseconds; the live picture, push updates and
+    /// WebSocket have limits of their own and leave this count when they take their connection over.
+    private var slots = APIRules.ConnectionSlots()
+    /// 3.0.2: a reply the other side has not taken after this many seconds is dropped.
+    static let replyTimeout: Double = 30
 
     var isRunning: Bool { listener != nil }
     /// Only the Talent Cue paths answer (the Backstage helper) — 2.8.5.
@@ -183,7 +210,17 @@ final class HTTPAPIServer {
         guard satellites || APIAccess.permits(conn) else { conn.cancel(); return }
         let full = APIAccess.fullAccess(conn)
         let peer = APIAccess.host(of: conn) ?? ""
-        let local = APIRules.isLoopback(peer)
+        let slot = ObjectIdentifier(conn)
+        guard slots.take(slot, peer: peer) else { conn.cancel(); return }
+        conn.stateUpdateHandler = { [weak self] st in      // on `queue`
+            switch st {
+            case .failed: conn.cancel()
+            case .cancelled:
+                self?.slots.release(slot)
+                conn.stateUpdateHandler = nil
+            default: break
+            }
+        }
         conn.start(queue: queue)
         var got = false
         queue.asyncAfter(deadline: .now() + 10) { if !got { conn.cancel() } }   // never sent a request: close
@@ -204,6 +241,7 @@ final class HTTPAPIServer {
                 guard let i = l.firstIndex(of: ":") else { continue }
                 headers[l[..<i].lowercased()] = l[l.index(after: i)...].trimmingCharacters(in: .whitespaces)
             }
+            let local = APIRules.localRights(peer: peer, headers: headers)      // 3.0.2: the header, not the address alone
             let path = target.split(separator: "?", maxSplits: 1).first.map(String.init)?.lowercased() ?? "/"
             if self.satellites {
                 SatelliteWeb.answer(conn, path, APIProcessor.parseQuery(HTTPAPIServer.queryPart(target)), headers: headers,
@@ -251,16 +289,25 @@ final class HTTPAPIServer {
                 self.webGuard.succeeded()
             } else {
                 let now = ProcessInfo.processInfo.systemUptime
-                if self.basicGuards[peer]?.blocked(now: now) == true {
+                if self.basicGuard.blocked(peer: peer, now: now, known: APIAccess.allowed.contains(peer)), !APIAccess.password.isEmpty, !APIAccess.isLinkPath(authPath) {
                     self.reply(conn, "429 Too Many Requests", "text/plain; charset=utf-8", Data("too many wrong passwords, wait a minute".utf8))
                     return
                 }
                 if let deny = HTTPAPIServer.reject(headers, path: authPath) {
                     if deny.0.hasPrefix("401"), headers["authorization"] != nil {     // a password was sent, and it was wrong
-                        if self.basicGuards.count > 256 { self.basicGuards = self.basicGuards.filter { $0.value.blocked(now: now) } }
-                        self.basicGuards[peer, default: APIRules.WebPageGuard()].failed(now: now)
+                        self.basicGuard.failed(peer: peer, now: now)
                     }
                     self.reply(conn, deny.0, "text/plain; charset=utf-8", Data(deny.1.utf8), extra: deny.2)
+                    return
+                }
+                if !APIAccess.password.isEmpty, headers["authorization"] != nil, !APIAccess.isLinkPath(authPath) {
+                    self.basicGuard.succeeded(peer: peer)
+                }
+                if path == "/api" || path == "/api/", !APIAccess.typedCommands,
+                   !(APIProcessor.parseQuery(HTTPAPIServer.queryPart(target))["function"] ?? "").isEmpty,
+                   !APIRules.browserCommandAllowed(headers, hasClientToken: RemoteClients.token(headers) != nil) {
+                    self.reply(conn, "403 Forbidden", "text/plain; charset=utf-8",
+                               Data("a browser can send commands only from the web remote (option: Settings › Web server)".utf8))
                     return
                 }
             }
@@ -327,6 +374,7 @@ final class HTTPAPIServer {
                 switch APIRules.webSocket(headers, fullAccess: full, password: APIAccess.password) {
                 case .accept:
                     guard let engine = self.engine, let key = headers["sec-websocket-key"] else { conn.cancel(); return }
+                    self.handOver(conn)
                     StateWebSocket(conn, queue: self.queue).start(key: key, engine: engine)
                 case .notUpgrade:
                     self.reply(conn, "426 Upgrade Required", "text/plain; charset=utf-8", Data("WebSocket only".utf8), extra: "Upgrade: websocket\r\n")
@@ -344,12 +392,14 @@ final class HTTPAPIServer {
                 guard let engine = self.engine, WebEvents.jsonPath(ssePage) != nil else {
                     self.reply(conn, "404 Not Found", "text/plain; charset=utf-8", Data("not found".utf8)); return
                 }
+                self.handOver(conn)
                 WebEvents.shared.attach(conn, page: ssePage, engine: engine)
                 return
             }
             if path == "/stream.mjpg" {
                 // live PREVIEW / PROGRAM for the web remote (WebStream.swift) — the connection stays open
                 let queryPart = HTTPAPIServer.queryPart(target)
+                self.handOver(conn)
                 WebStreamHub.shared.attach(conn, query: APIProcessor.parseQuery(queryPart))
                 return
             }
@@ -373,7 +423,7 @@ final class HTTPAPIServer {
                 DispatchQueue.main.async {
                     let pb = self.engine.flatMap { WebRemote.thumbBuffer(q, $0) }
                     self.thumbQueue.async {
-                        if let pb = pb, let jpg = self.thumbnail(pb, width: Int(q["width"] ?? "") ?? 320) {
+                        if let pb = pb, let jpg = self.thumbnail(pb, width: apiInt(q["width"] ?? "") ?? 320) {
                             self.reply(conn, "200 OK", "image/jpeg", jpg, extra: "Cache-Control: no-store\r\n" + cors)
                         } else {
                             self.reply(conn, "404 Not Found", "text/plain", Data("no picture".utf8))
@@ -387,6 +437,12 @@ final class HTTPAPIServer {
                 self.reply(conn, status, contentType, bodyData, extra: cors)
             }
         }
+    }
+
+    /// 3.0.2: a long-lived connection moves to its own server part, which has its own limit (HTTP queue).
+    private func handOver(_ conn: NWConnection) {
+        slots.release(ObjectIdentifier(conn))
+        conn.stateUpdateHandler = nil
     }
 
     /// Blocks other websites from driving the switcher through the operator's browser (cross-site
@@ -436,7 +492,25 @@ final class HTTPAPIServer {
                 head += "Connection: close\r\n\r\n"
                 var resp = Data(head.utf8)
                 resp.append(bodyData)
-                conn.send(content: resp, completion: .contentProcessed { _ in conn.cancel() })
+                conn.send(content: resp, completion: .contentProcessed { [weak self] _ in self?.closeAfterReply(conn) })
+                queue.asyncAfter(deadline: .now() + HTTPAPIServer.replyTimeout) { [weak conn] in conn?.cancel() }   // not taken: drop it
+    }
+
+    /// The side that closes first keeps the connection's port pair for 30 s (TIME_WAIT). When that was this Mac and a PC used
+    /// the same port again in that time, macOS ignored the new connection: the PC waited 5 to 20 s. So another device closes
+    /// first (it has the whole answer: Content-Length); this Mac does when it has not after `closeWait`.
+    static let closeWait = 0.5
+    private func closeAfterReply(_ conn: NWConnection) {
+        guard let peer = APIAccess.host(of: conn), !APIRules.isLoopback(peer) else { conn.cancel(); return }
+        queue.asyncAfter(deadline: .now() + HTTPAPIServer.closeWait) { [weak conn] in conn?.cancel() }
+        waitForClose(conn)
+    }
+
+    private func waitForClose(_ conn: NWConnection) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] _, _, isComplete, error in
+            if isComplete || error != nil || self == nil { conn.cancel(); return }
+            self?.waitForClose(conn)      // the rest of an upload that was refused: read and dropped
+        }
     }
 
     private let ciContext = CIContext(options: [.cacheIntermediates: false])
@@ -467,6 +541,7 @@ final class HTTPAPIServer {
         let queryPart = HTTPAPIServer.queryPart(target)
         let path = pathPart.lowercased()
         let q = APIProcessor.parseQuery(queryPart)
+        defer { if path.hasSuffix("/cmd") { APIState.invalidate() } }   // remote pages' commands (they skip perform)
         if let r = TalentRemote.route(path, q) { return r }     // also served by Backstage, which has no engine
         if let r = VideoCueRemote.route(path, q) { return r }   // Video Cue remote link (its own key)
         if let r = VideoCueInbox.route(path, q) { return r }    // Video Cue inbox link for editors (its own key)
@@ -498,9 +573,13 @@ final class HTTPAPIServer {
             if let fn = q["function"], !fn.isEmpty {
                 if let err = APIProcessor.performRemote(fn, q, engine, local: local) {
                     // 2.9.6: 400 bad argument / 403 not from here / 409 state doesn't allow it; 500 = real fault only
-                    return (APIRules.functionErrorStatus(err), "text/plain; charset=utf-8", err)
+                    // 3.0.2: a script on this Mac without the header is told about it
+                    let hint = !local && APIRules.isLoopback(peer) && APIRules.isDeviceRefusal(err)
+                        ? " (a script on this Mac: send the header X-HongMix-Local: 1)" : ""
+                    return (APIRules.functionErrorStatus(err), "text/plain; charset=utf-8", err + hint)
                 }
-                return ("200 OK", "text/plain; charset=utf-8", "Function completed successfully.")
+                let note = APIProcessor.takeNote().map { " " + $0 } ?? ""
+                return ("200 OK", "text/plain; charset=utf-8", "Function completed successfully." + note)
             }
             return ("200 OK", "text/xml; charset=utf-8", APIState.xml(engine))
         }
@@ -552,8 +631,8 @@ final class TCPAPIServer {
     private var clients: [ObjectIdentifier: TCPClient] = [:]   // main thread
     private var eventSub: AnyCancellable?
     private var lastActs: [String: String] = [:]                // activator key -> value
-    /// 2.9.4: wrong AUTH lines per device: 5 in a minute → that device waits a minute (main thread)
-    private var authGuards: [String: APIRules.WebPageGuard] = [:]
+    /// 2.9.4: wrong AUTH lines: 5 in a minute → that device waits a minute; after 3.0.2 also all together (main thread)
+    private var authGuard = APIRules.GuessGuard()
 
     var isRunning: Bool { listener != nil }
     /// 2.9.4: addresses of the devices connected now (not this Mac), for Settings › Network.
@@ -562,7 +641,14 @@ final class TCPAPIServer {
     }
 
     func start(port: UInt16) -> Bool {
-        let params = NWParameters.tcp
+        // after 3.0.2: keepalive as on the web port: a device that left the network frees its place in seconds. A connection
+        // that only listens stays (its system answers the keepalive).
+        let tcp = NWProtocolTCP.Options()
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 10
+        tcp.keepaliveInterval = 5
+        tcp.keepaliveCount = 3
+        let params = NWParameters(tls: nil, tcp: tcp)
         params.allowLocalEndpointReuse = true      // turning remote control off → on re-binds at once
         guard let p = NWEndpoint.Port(rawValue: port), let l = try? NWListener(using: params, on: p) else { return false }
         l.newConnectionHandler = { [weak self] conn in
@@ -600,8 +686,21 @@ final class TCPAPIServer {
     }
 
     private func accept(_ conn: NWConnection) {
-        guard APIAccess.tcpPermits(conn), clients.count < 32 else { conn.cancel(); return }
+        guard APIAccess.tcpPermits(conn) else { conn.cancel(); return }
+        let peer = APIAccess.host(of: conn) ?? "?", now = ProcessInfo.processInfo.systemUptime
+        let keys = Array(clients.keys)
+        switch APIRules.tcpSeat(keys.compactMap { clients[$0]?.seat }, peer: peer, now: now) {
+        case .free: break
+        case .refuse: conn.cancel(); return
+        case .replace(let i):
+            if let old = clients.removeValue(forKey: keys[i]) {
+                if let id = old.stateSub { StatePush.shared.remove(id); old.stateSub = nil }
+                old.closed = true
+                old.conn.cancel()
+            }
+        }
         let client = TCPClient(conn: conn)
+        client.place = APIRules.TCPPlace(peer: peer, since: now, heard: nil)
         client.local = APIAccess.host(of: conn).map(APIRules.isLoopback) ?? false
         client.auth = APIRules.TCPAuthSession(required: APIAccess.tcpAuthRequired)
         let key = ObjectIdentifier(client)
@@ -649,12 +748,16 @@ final class TCPAPIServer {
             let line = String(decoding: lineData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             // 2.9.4: an HTTP request (a web page's fetch to 127.0.0.1:8099) is never a TCP API client: its body
             // lines would otherwise run as commands from this Mac. Close at the first request or header line.
-            if APIRules.looksLikeHTTP(line) {
+            // 3.0.2: the same for lines of a binary protocol (TLS, RTMP).
+            if APIRules.looksLikeHTTP(line) || APIRules.isBinaryLine(lineData) {
                 client.buffer.removeAll()
                 client.conn.cancel()
                 return
             }
-            if !line.isEmpty { handle(line, client) }
+            if !line.isEmpty {
+                client.place.heard = ProcessInfo.processInfo.systemUptime
+                handle(line, client)
+            }
             if client.closed { client.buffer.removeAll(); return }
         }
     }
@@ -686,12 +789,15 @@ final class TCPAPIServer {
         let secret = cmd == "AUTH" ? String(line.dropFirst(4)).trimmingCharacters(in: .whitespaces) : ""
         let step: APIRules.TCPAuthSession.Step
         if cmd == "AUTH" {          // settings are read only here: polling lines (TALLY, XMLTEXT) stay cheap
-            let peer = APIAccess.host(of: client.conn) ?? "?", now = Date().timeIntervalSince1970
-            if authGuards.count > 256 { authGuards = authGuards.filter { $0.value.blocked(now: now) } }
-            var g = authGuards[peer] ?? APIRules.WebPageGuard()
-            step = client.auth.next(command: cmd, argument: secret, password: APIAccess.password, tokens: APIAccess.tcpTokens,
-                                    guard: &g, now: now)
-            authGuards[peer] = g
+            let peer = client.place.peer, now = ProcessInfo.processInfo.systemUptime
+            if authGuard.blocked(peer: peer, now: now, known: (APIAccess.allowed + APIAccess.tcpAllowed).contains(peer)) {
+                step = .authFailed("Too many wrong passwords, wait a minute")
+            } else {
+                var one = APIRules.WebPageGuard()       // the count is kept in authGuard
+                step = client.auth.next(command: cmd, argument: secret, password: APIAccess.password, tokens: APIAccess.tcpTokens,
+                                        guard: &one, now: now)
+                if step == .authOK { authGuard.succeeded(peer: peer) } else { authGuard.failed(peer: peer, now: now) }
+            }
         } else {
             var unused = APIRules.WebPageGuard()
             step = client.auth.next(command: cmd, argument: "", password: "", tokens: [], guard: &unused, now: 0)
@@ -713,7 +819,7 @@ final class TCPAPIServer {
             if let err = APIProcessor.performRemote(parts[1], q, e, local: client.local) {
                 send(client, "FUNCTION ER \(err)\r\n")
             } else {
-                send(client, "FUNCTION OK \(parts[1])\r\n")
+                send(client, "FUNCTION OK \(parts[1])\(APIProcessor.takeNote().map { " " + $0 } ?? "")\r\n")
             }
         case "XML":
             let body = Data(APIState.xml(e).utf8)
@@ -726,7 +832,7 @@ final class TCPAPIServer {
             send(client, "TALLY OK \(APIProcessor.tallyString(e))\r\n")
         case "ACTS":
             guard parts.count >= 2 else { send(client, "ACTS ER Missing activator\r\n"); return }
-            let n = parts.count > 2 ? Int(parts[2].trimmingCharacters(in: .whitespaces)) : nil
+            let n = parts.count > 2 ? apiInt(parts[2].trimmingCharacters(in: .whitespaces)) : nil
             send(client, acts(parts[1], n, e))
         case "SUBSCRIBE", "UNSUBSCRIBE":
             guard parts.count >= 2 else { send(client, "\(cmd) ER Missing\r\n"); return }
@@ -756,8 +862,7 @@ final class TCPAPIServer {
         case "HELLO":    // 2.9.5: what this HongMix offers (= GET /api/info)
             send(client, "HELLO OK \(StateDiff.line(APIState.info()) ?? "{}")\r\n")
         case "QUIT":
-            send(client, "QUIT OK Bye\r\n")
-            client.conn.cancel()
+            close(client, after: "QUIT OK Bye\r\n")   // cancel once the reply is out
         default:
             send(client, "\(cmd) ER Unknown command\r\n")
         }
@@ -863,6 +968,13 @@ final class TCPClient {
     var auth = APIRules.TCPAuthSession(required: false)   // 2.9.4: AUTH state and scope
     var closed = false         // an AUTH failure is closing it: ignore the lines after
     var stateSub: UUID?        // 2.9.5: SUBSCRIBE STATE (StatePush)
+    var place = APIRules.TCPPlace(peer: "?", since: 0, heard: nil)   // after 3.0.2: who holds one of the 32 places (main)
+    var seat: APIRules.TCPPlace {
+        var p = place
+        p.listens = !subs.isEmpty || stateSub != nil
+        p.signedIn = auth.scope != nil
+        return p
+    }
     let inFlight = OSAllocatedUnfairLock(initialState: 0)   // 2.9.5: sends not yet taken by the network
     init(conn: NWConnection) { self.conn = conn }
 }

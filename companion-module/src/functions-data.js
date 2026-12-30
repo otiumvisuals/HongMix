@@ -445,7 +445,7 @@ export default [
 	{
 		"name": "SetMultiCorder",
 		"category": "Recording",
-		"en": "Ticks or unticks the input for MultiCorder (anything but Off = on).",
+		"en": "Ticks or unticks the input for MultiCorder (anything but Off = on). Takes effect at the next start.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -530,7 +530,7 @@ export default [
 	{
 		"name": "SetOutputOrientation",
 		"category": "Recording",
-		"en": "Rotates an output and optionally flips it horizontally (h) or vertically (v).",
+		"en": "Rotates an output and optionally flips it horizontally (h) or vertically (v). Takes effect at the next start.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -590,7 +590,7 @@ export default [
 	{
 		"name": "SetRecordingFormat",
 		"category": "Recording",
-		"en": "Sets a recording's size (smaller than the project) and frame rate (same or half), from the next start.",
+		"en": "Sets a recording's size (smaller than the project) and frame rate (same or half). Takes effect at the next start.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -605,7 +605,7 @@ export default [
 	{
 		"name": "SetRecordAudioTracks",
 		"category": "Recording",
-		"en": "Records the listed buses as extra audio tracks in every recording.",
+		"en": "Records the listed buses as extra audio tracks in every recording. Refused while any recording is running.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -620,7 +620,7 @@ export default [
 	{
 		"name": "SetRecordBackup",
 		"category": "Recording",
-		"en": "Sets a backup recording folder for every recording output (next start).",
+		"en": "Sets a backup recording folder for every recording output. Takes effect at the next start.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -635,7 +635,7 @@ export default [
 	{
 		"name": "SetRecordSpill",
 		"category": "Recording",
-		"en": "Continues recording on another disk when the main disk is full (next start).",
+		"en": "Continues recording on another disk when the main disk is full. Takes effect at the next start.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -670,7 +670,7 @@ export default [
 	{
 		"name": "SetDelay",
 		"category": "Recording",
-		"en": "Sets the broadcast delay of all stream and recording outputs (up to 6 hours, from the next start).",
+		"en": "Sets the broadcast delay of all stream and recording outputs (up to 6 hours). Takes effect at the next start.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -748,7 +748,7 @@ export default [
 	{
 		"name": "StopStreaming",
 		"category": "Streaming",
-		"en": "Stops the stream outputs (Value as StartStreaming).",
+		"en": "Stops the stream outputs (Value as StartStreaming). Note: Value=0 stops every stream that sends Output 1, not only the first one (also a stream whose name ends in 0).",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -848,7 +848,7 @@ export default [
 	{
 		"name": "StreamingSetURL",
 		"category": "Streaming",
-		"en": "Sets the server of stream output index (0-based, default 0); srt:// sets an SRT address, anything else an RTMP server. Adds a stream output if there is none.",
+		"en": "Sets the server of stream output index (0-based, default 0); srt:// sets an SRT address, anything else an RTMP server. Adds a stream output if there is none. Takes effect at the next start.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -863,7 +863,7 @@ export default [
 	{
 		"name": "StreamingSetKey",
 		"category": "Streaming",
-		"en": "Sets the stream key.",
+		"en": "Sets the stream key. Takes effect at the next start.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -878,7 +878,7 @@ export default [
 	{
 		"name": "StreamingSetUsername",
 		"category": "Streaming",
-		"en": "Sets the RTMP user name.",
+		"en": "Sets the RTMP user name. Takes effect at the next start.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -893,7 +893,7 @@ export default [
 	{
 		"name": "StreamingSetPassword",
 		"category": "Streaming",
-		"en": "Sets the RTMP password.",
+		"en": "Sets the RTMP password. Takes effect at the next start.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -908,7 +908,7 @@ export default [
 	{
 		"name": "StreamingSetVerifyTLS",
 		"category": "Streaming",
-		"en": "Turns TLS certificate checking for RTMPS/HTTPS on or off (default On). Off only for a server with a self-signed certificate.",
+		"en": "Turns TLS certificate checking for RTMPS/HTTPS on or off (default On). Off only for a server with a self-signed certificate. Takes effect at the next start.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -1901,7 +1901,7 @@ export default [
 	{
 		"name": "AddInput",
 		"category": "Inputs",
-		"en": "Adds an input. Types: Video (AudioFile, Media), Image, Photos (folder), PDF (Slides, PowerPoint), Colour, TestSignal[|json], NDI, OMT, Stream (SRT, RTMP), Browser, DesktopCapture, Audio, Title|template, Clock[|mode], VirtualSet, VideoCue, MultiLayout, VideoCall|slot.",
+		"en": "Adds an input. Types: Video (AudioFile, Media), Image, Photos (folder), PDF (Slides, PowerPoint), Colour, TestSignal[|json], NDI, OMT, Stream (SRT, RTMP), Browser, DesktopCapture, Audio, Title|template, Clock[|mode], VirtualSet, VideoCue, Telestrator, MultiLayout, VideoCall|slot.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -2544,7 +2544,7 @@ export default [
 		"name": "RelaunchChromeKeepDrawing",
 		"category": "Inputs",
 		"en": "Quits and relaunches the browser (tabs restored) so its hidden windows keep drawing for capture; needs Value=confirm.",
-		"scope": "all",
+		"scope": "this Mac only",
 		"safe": false,
 		"args": [
 			{
@@ -4774,6 +4774,63 @@ export default [
 		]
 	},
 	{
+		"name": "TelestratorAdd",
+		"category": "Inputs",
+		"en": "Adds a video file to the clips the Telestrator presenter can call up.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "file"
+			}
+		]
+	},
+	{
+		"name": "TelestratorMoment",
+		"category": "Inputs",
+		"en": "Saves the last seconds of the running recording (default 10, and 3 s of what follows) as a Telestrator clip.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "seconds[,name]"
+			}
+		]
+	},
+	{
+		"name": "TelestratorClear",
+		"category": "Inputs",
+		"en": "Clears the Telestrator drawing.",
+		"scope": "all",
+		"safe": true,
+		"args": []
+	},
+	{
+		"name": "TelestratorLock",
+		"category": "Inputs",
+		"en": "Locks the Telestrator presenter: no drawing or playing, the picture stays.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"on",
+					"off",
+					"toggle"
+				]
+			}
+		]
+	},
+	{
 		"name": "AudioPlayerAdd",
 		"category": "Inputs",
 		"en": "Adds an audio file, or a folder's audio files (by name), to the end of the Audio Player list.",
@@ -6025,6 +6082,256 @@ export default [
 		]
 	},
 	{
+		"name": "ReplayDelayMode",
+		"category": "Replay",
+		"en": "Switches a replay channel between Replay and Delay (plays the recording at now − N).",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "Channel=A|B"
+			},
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"On",
+					"Off",
+					"Toggle"
+				]
+			}
+		]
+	},
+	{
+		"name": "ReplayDelaySet",
+		"category": "Replay",
+		"en": "Sets the Delay (0 = LIVE). Never more than the replay buffer keeps; applies on air without asking.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "Channel=A|B"
+			},
+			{
+				"name": "Value",
+				"type": "number",
+				"optional": false,
+				"unit": "s"
+			}
+		]
+	},
+	{
+		"name": "ReplayDelayLive",
+		"category": "Replay",
+		"en": "Delay to LIVE (no delay).",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "Channel=A|B"
+			}
+		]
+	},
+	{
+		"name": "ReplayDelayHold",
+		"category": "Replay",
+		"en": "Holds the Delay picture (the delay grows) or resumes; empty = toggle.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "Channel=A|B"
+			},
+			{
+				"name": "Value",
+				"type": "bool",
+				"optional": true,
+				"values": [
+					"On",
+					"Off"
+				]
+			}
+		]
+	},
+	{
+		"name": "ReplayDelayNudge",
+		"category": "Replay",
+		"en": "Changes the Delay by seconds (+ = more delay, as far back as the recording goes).",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "Channel=A|B"
+			},
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "seconds (+/-)"
+			}
+		]
+	},
+	{
+		"name": "ReplayDelayLock",
+		"category": "Replay",
+		"en": "Locks the Delay (value, Hold and LIVE can't be changed).",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "Channel=A|B"
+			},
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"On",
+					"Off",
+					"Toggle"
+				]
+			}
+		]
+	},
+	{
+		"name": "ReplayDelayBoth",
+		"category": "Replay",
+		"en": "Sets the same Delay on every channel in Delay mode.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "number",
+				"optional": false,
+				"unit": "s"
+			}
+		]
+	},
+	{
+		"name": "ReplayDelaySoundOnly",
+		"category": "Replay",
+		"en": "While Program, ME 2 or Preview shows a Delay, outputs of that picture with Master sound send only the Delay's sound (off by default; saved with the project).",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"On",
+					"Off",
+					"Toggle"
+				]
+			}
+		]
+	},
+	{
+		"name": "ReplayTrimIn",
+		"category": "Replay",
+		"en": "Moves the IN point of a saved clip by seconds (+ = later). Value2 empty = the last clip.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "number",
+				"optional": false,
+				"unit": "s"
+			},
+			{
+				"name": "Value2",
+				"type": "text",
+				"optional": true,
+				"format": "clip number"
+			}
+		]
+	},
+	{
+		"name": "ReplayTrimOut",
+		"category": "Replay",
+		"en": "Moves the OUT point of a saved clip by seconds (+ = later). Value2 empty = the last clip.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "number",
+				"optional": false,
+				"unit": "s"
+			},
+			{
+				"name": "Value2",
+				"type": "text",
+				"optional": true,
+				"format": "clip number"
+			}
+		]
+	},
+	{
+		"name": "ReplaySetEventName",
+		"category": "Replay",
+		"en": "Names a saved clip (up to 80 characters; empty = no name). Value2 empty = the last clip.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": true,
+				"format": "name"
+			},
+			{
+				"name": "Value2",
+				"type": "text",
+				"optional": true,
+				"format": "clip number"
+			}
+		]
+	},
+	{
+		"name": "ReplayCameraSound",
+		"category": "Replay",
+		"en": "Chooses the sound recorded with a CAM: its own (default), none, Master, bus A–G or another input. Applies from then on.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Value",
+				"type": "number",
+				"optional": false,
+				"min": 1,
+				"max": 4
+			},
+			{
+				"name": "Value2",
+				"type": "text",
+				"optional": true,
+				"format": "Own|None|Master|A–G|input"
+			}
+		]
+	},
+	{
 		"name": "ReplaySetSpeed",
 		"category": "Replay",
 		"en": "Sets the replay speed.",
@@ -6628,7 +6935,7 @@ export default [
 	{
 		"name": "MacroPanelOff",
 		"category": "Rundown",
-		"en": "The button is let go: runs the key's release steps.",
+		"en": "The button is let go: runs the key's release steps. Hold steps that stop a recording or a stream run only now, and only when Duration says it was down for at least 500 ms; without Duration use MacroHold.",
 		"scope": "all",
 		"safe": true,
 		"args": [
@@ -6636,7 +6943,7 @@ export default [
 				"name": "Value",
 				"type": "text",
 				"optional": false,
-				"format": "page/key or the key's text"
+				"format": "page/key or the key's text&Duration=ms the button was down (optional)"
 			}
 		]
 	},
@@ -8790,7 +9097,7 @@ export default [
 				"name": "Value",
 				"type": "text",
 				"optional": false,
-				"format": "title,keycode[,shift|cmd]"
+				"format": "title,keycode[,shift|cmd|down|up]"
 			}
 		]
 	},
@@ -8844,7 +9151,7 @@ export default [
 		"name": "TestHitTest",
 		"category": "System",
 		"en": "Returns the view classes under that point.",
-		"scope": "all",
+		"scope": "this Mac only",
 		"safe": false,
 		"args": [
 			{
@@ -8949,7 +9256,25 @@ export default [
 				"name": "Value",
 				"type": "file",
 				"optional": false,
-				"format": "state|on|off|code|pause=<name>|resume=<name>|remove=<name> · satellite: state|pair=<address>,<code>|unpair|folder=<path>|listen|drop"
+				"format": "state|on|off|code|pause=<name>|resume=<name>|remove=<name>|tools=<name>:<tool>+<tool>|operate=<name>|look=<name> · satellite: state|pair=<address>,<code>|unpair|folder=<path>|listen|drop|tool=<tool>"
+			}
+		]
+	},
+	{
+		"name": "TelestratorTest",
+		"category": "System",
+		"en": "Answers with the state of the Telestrator (test hook).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"state",
+					"reset"
+				]
 			}
 		]
 	},
@@ -9482,6 +9807,48 @@ export default [
 		]
 	},
 	{
+		"name": "VirtualPTZJoystickSpeed",
+		"category": "PTZ",
+		"en": "PTZ Control Speed knob of a Virtual PTZ input: how fast the joystick, zoom fader and W A S D · Q E keys move it (0.05…1, default 0.6). VirtualPTZSpeed (follow speed) is separate.",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Input",
+				"type": "input",
+				"optional": true,
+				"format": "Virtual PTZ"
+			},
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "0.05…1"
+			}
+		]
+	},
+	{
+		"name": "VirtualPTZSmooth",
+		"category": "PTZ",
+		"en": "PTZ Control Smooth knob of a Virtual PTZ input: seconds to ease in and out of a joystick / zoom / key move (0…2, default 0.3).",
+		"scope": "all",
+		"safe": true,
+		"args": [
+			{
+				"name": "Input",
+				"type": "input",
+				"optional": true,
+				"format": "Virtual PTZ"
+			},
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "0…2"
+			}
+		]
+	},
+	{
 		"name": "FeaturesWindow",
 		"category": "System",
 		"en": "Opens the Turn On Features window (⌘N). Nothing is turned on or off.",
@@ -9752,6 +10119,208 @@ export default [
 		]
 	},
 	{
+		"name": "TestCaptionLine",
+		"category": "System",
+		"en": "Sends one finished Live Captions line (Value=line or line|translation; \"clear\" clears; \"off\" ends test mode) to the closed-caption outputs, without the recogniser. Returns sent/skipped counts and the pairs waiting per output.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false
+			}
+		]
+	},
+	{
+		"name": "TestReplayDelayPending",
+		"category": "System",
+		"en": "Shows a Delay channel's question box (change on air, LIVE on air, too long for the buffer) for close-ups; clear removes it.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "A|B,change|live|toobig|clear"
+			}
+		]
+	},
+	{
+		"name": "TestPressButton",
+		"category": "System",
+		"en": "Presses one button of a window through accessibility, the same as a click (QC); answers with the pressed label, or the window's button labels when nothing matched. With |frame it only answers where the button is (window content points from the top-left).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "window|label part[|n[|frame]]"
+			}
+		]
+	},
+	{
+		"name": "TestReplayCamFrames",
+		"category": "System",
+		"en": "Where the Replay window's per-channel CAM buttons are now (window points, centre and size), for click tests (QC).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": []
+	},
+	{
+		"name": "TestClipClock",
+		"category": "System",
+		"en": "Shifts or drifts the clip clock for timing tests (QC).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "mode,phase,ppm"
+			}
+		]
+	},
+	{
+		"name": "TestEncodeLoad",
+		"category": "System",
+		"en": "Counts as if encoding needed that many percent (100 = as it is), for the encoder-load warnings (QC).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "text"
+			}
+		]
+	},
+	{
+		"name": "TestEncoderTest",
+		"category": "System",
+		"en": "Runs, stops or clears the Encoder Test without its window, or returns its report (QC).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"start",
+					"cancel",
+					"clear",
+					"old",
+					"report"
+				]
+			}
+		]
+	},
+	{
+		"name": "TestFirstRun",
+		"category": "System",
+		"en": "Shows, moves on or closes the first-launch screen (QC).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "text"
+			}
+		]
+	},
+	{
+		"name": "TestRecordingStop",
+		"category": "System",
+		"en": "Presses the buttons of the \"recording stopped\" notice (QC).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "file",
+				"optional": false,
+				"format": "close|folder:/path"
+			}
+		]
+	},
+	{
+		"name": "TestReplayClear",
+		"category": "System",
+		"en": "Presses \"Delete all recorded footage and events\" in the Replay settings, with its question (QC).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": []
+	},
+	{
+		"name": "TestReplayTrace",
+		"category": "System",
+		"en": "Records and returns Replay timing details, and sets up disk and stall tests (QC).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "text"
+			}
+		]
+	},
+	{
+		"name": "TestGuestReturn",
+		"category": "System",
+		"en": "Remote Guests return feed: its state and which page sends it (webkit / cef); crash ends the WebKit page as if its process died (QC). viewurl returns the link a guest sees the return feed at.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "|crash|viewurl"
+			}
+		]
+	},
+	{
+		"name": "TestVPTZDrive",
+		"category": "System",
+		"en": "Drives the selected Virtual PTZ input the way the PTZ Control surface does (rates −1…1, with its Speed / Smooth; 0,0,0 = release), or raw: the engine joystick as 3.0.1 sent it (QC).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "text",
+				"optional": false,
+				"format": "x,y,z|raw:x,y,z"
+			}
+		]
+	},
+	{
+		"name": "TestVPTZBox",
+		"category": "System",
+		"en": "The selected Virtual PTZ input's box now: cx,cy,w (QC).",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": []
+	},
+	{
+		"name": "TestWindowIDs",
+		"category": "System",
+		"en": "Lists every window's identifier (+ visible, − not) and whether the app is hidden.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": []
+	},
+	{
 		"name": "TestRestoreBackup",
 		"category": "System",
 		"en": "The start window's Restore button for a kept session.",
@@ -9809,6 +10378,28 @@ export default [
 				"type": "text",
 				"optional": false,
 				"format": "ms (0 = off, ≤ 60000)"
+			}
+		]
+	},
+	{
+		"name": "TestUpdate",
+		"category": "System",
+		"en": "Does what the update bar's buttons do; state reports the updater's state.",
+		"scope": "this Mac only",
+		"safe": false,
+		"args": [
+			{
+				"name": "Value",
+				"type": "enum",
+				"optional": false,
+				"values": [
+					"state",
+					"start",
+					"cancel",
+					"install",
+					"later",
+					"back"
+				]
 			}
 		]
 	}

@@ -55,7 +55,7 @@ extension CCUEngine {
             guard !locked else { return "Panel locked" }
             let target: Int64?
             if c.values == CCUNet.onOff { target = onOff(c.current == 1).map { $0 ? 1 : 0 } }
-            else { target = Double(parts[1]).flatMap { CCUNet.nearest($0, in: c.values, label: c.label) } }
+            else { target = apiDouble(parts[1]).flatMap { CCUNet.nearest($0, in: c.values, label: c.label) } }
             guard let t = target else { return "Value=control,number" }
             change(k, to: t, camera: i)
         case "ccustep":  // Value=control,up|down[,steps]
@@ -65,7 +65,7 @@ extension CCUEngine {
             let c = control(k, i, fifty: f)
             guard c.supported else { return "Not supported: \(c.reason)" }
             guard !locked else { return "Panel locked" }
-            let n = parts.count > 2 ? max(1, min(50, Int(parts[2]) ?? 1)) : (coarse ? 4 : 1)
+            let n = parts.count > 2 ? max(1, min(50, apiInt(parts[2]) ?? 1)) : (coarse ? 4 : 1)
             stepRCP(k, up: parts[1] == "up" || parts[1] == "+", camera: i, steps: n)
         case "ccuawb", "ccuabb", "ccuaf", "ccucall":
             let a: CCUAction = fn == "ccuawb" ? .awb : fn == "ccuabb" ? .abb : fn == "ccuaf" ? .af : .call
@@ -85,7 +85,7 @@ extension CCUEngine {
             guard !locked else { return "Panel locked" }
             setAutoIris(on, i)
         case "ccuscene":  // Value=recall|store,1–6
-            guard parts.count == 2, let n = Int(parts[1]), (1...6).contains(n), ["recall", "store"].contains(parts[0]) else {
+            guard parts.count == 2, let n = apiInt(parts[1]), (1...6).contains(n), ["recall", "store"].contains(parts[0]) else {
                 return "Value=recall|store,1–6"
             }
             guard !locked else { return "Panel locked" }
@@ -95,8 +95,8 @@ extension CCUEngine {
             guard let b = raw.first.flatMap({ s in CameraBrand.allCases.first { $0.rawValue.caseInsensitiveCompare(s) == .orderedSame } }) else {
                 return "Value=" + CameraBrand.allCases.map(\.rawValue).joined(separator: "|") + ",host[,port[,id]]"
             }
-            setConnection(i, brand: b, host: raw.count > 1 ? raw[1] : "", port: raw.count > 2 ? Int(raw[2]) : nil,
-                          id: raw.count > 3 ? Int(raw[3]) : nil)
+            setConnection(i, brand: b, host: raw.count > 1 ? raw[1] : "", port: raw.count > 2 ? apiInt(raw[2]) : nil,
+                          id: raw.count > 3 ? apiInt(raw[3]) : nil)
         default:
             return "Unknown CCU function"
         }
@@ -106,6 +106,7 @@ extension CCUEngine {
     /// The connection sheet / CCUSetCamera: protocol and address. VISCA protocols use the input's PTZ link.
     func setConnection(_ i: InputSource, brand b: CameraBrand, host: String, port: Int?, id: Int?) {
         i.config.cameraBrand = b
+        CCUNetLink.shared.forget(i.id)     // an ATEM link keeps retrying until it is closed
         let h = host.trimmingCharacters(in: .whitespaces)
         if b.usesVISCA {
             let c = PTZManager.shared.controller(for: i)
@@ -123,7 +124,6 @@ extension CCUEngine {
             c.port = port ?? b.defaultPort
             if let id { c.cameraID = max(1, min(99, id)) }
             i.config.ccu = c
-            CCUNetLink.shared.forget(i.id)
             net[i.id] = CCUNetState()
         }
         objectWillChange.send()
@@ -149,7 +149,7 @@ extension CCUEngine {
             let b = brand(i)
             return ["cam": n + 1, "input": e.number(ofID: i.id), "name": i.name, "protocol": b.rawValue,
                     "type": Self.brandTag(b), "ip": address(i), "experimental": b.experimental,
-                    "controlled": rcpProtocol(i) != .none, "tally": e.programID == i.id ? "program" : e.previewID == i.id ? "preview" : "",
+                    "controlled": rcpProtocol(i) != .none, "tally": ["", "program", "preview"][e.tally(of: i)],
                     "autoIris": irisIsAuto(i), "calling": calling?.id == i.id, "selected": selected == i.id,
                     "values": vals, "numbers": nums, "supported": supported.sorted(),
                     "awb": canPress(.awb, i), "abb": canPress(.abb, i), "af": canPress(.af, i)]

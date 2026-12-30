@@ -137,6 +137,7 @@ final class PrompterEngine: ObservableObject {
         if pin != pairing.pin { pin = pairing.pin }         // paired: the used PIN is replaced
         return s
     }
+    fileprivate func pairWaits(_ client: String) -> Bool { pairing.waits(client) }
     fileprivate func allows(_ s: String?) -> Bool { pairing.allows(s) }
 }
 
@@ -202,7 +203,7 @@ final class PrompterInput: InputSource {
 
 /// Browser views of the teleprompter on the HongMix web server, off unless switched on (Teleprompter window):
 ///   /prompter/view/<profile>?key=  read-only reading page (its own key; the text is laid out by the browser)
-///   /prompter/control              control page; pairs with the 6-digit PIN shown in HongMix
+///   /prompter/control              control page; pairs with the 8-digit PIN shown in HongMix
 ///   /prompter/state?key=|s=&v=     state (script only when the version differs), polled
 ///   /prompter/pair?pin=  /prompter/cmd?s=&a=   pairing and commands (the paired session only)
 /// Views follow a place in the text (block + character), never pixels.
@@ -252,15 +253,17 @@ enum PrompterRemote {
         case "/prompter/control", "/prompter/control/":
             return ("200 OK", htmlType, satellite == false ? page(control: false, profile: e.doc.profiles.first) : page(control: true, profile: nil))
         case "/prompter/pair":
-            guard let s = e.pair(q["pin"] ?? "", client: client) else { return ("403 Forbidden", text, "wrong PIN (5 tries a minute)") }
+            guard let s = e.pair(q["pin"] ?? "", client: client) else {
+                return e.pairWaits(client) ? ("429 Too Many Requests", text, "too many wrong PINs, wait a minute") : ("403 Forbidden", text, "wrong PIN")
+            }
             return ("200 OK", json, "{\"s\":\"\(s)\"}")
         case "/prompter/state":
             guard viewer || controller else { return ("403 Forbidden", text, q["s"] != nil ? "control taken over" : "invalid or expired link") }
-            return ("200 OK", json, state(e, since: Int(q["v"] ?? "") ?? -1, profile: q["pr"], controller: controller))
+            return ("200 OK", json, state(e, since: apiInt(q["v"] ?? "") ?? -1, profile: q["pr"], controller: controller))
         case "/prompter/cmd":
             guard controller else { return ("403 Forbidden", text, "control taken over") }      // a view key never controls
             if let err = perform(e, q) { return ("400 Bad Request", text, err) }
-            return ("200 OK", json, state(e, since: Int(q["v"] ?? "") ?? -1, profile: q["pr"], controller: true))
+            return ("200 OK", json, state(e, since: apiInt(q["v"] ?? "") ?? -1, profile: q["pr"], controller: true))
         default:
             if path.hasPrefix("/prompter/view/") {
                 guard viewer else { return ("403 Forbidden", text, "invalid or expired link") }
@@ -319,7 +322,7 @@ enum PrompterRemote {
     private static func perform(_ e: PrompterEngine, _ q: [String: String]) -> String? {
         switch q["a"] ?? "" {
         case "wpm":
-            guard let w = Double(q["w"] ?? ""), w.isFinite else { return "w = words per minute" }
+            guard let w = apiDouble(q["w"] ?? "") else { return "w = words per minute" }
             e.setWPM((w / 5).rounded() * 5)
         case "toggle": e.toggle()
         case "play": e.play()
@@ -332,7 +335,7 @@ enum PrompterRemote {
         case "prev": e.previousBlock()
         case "black": e.setBlack(q["on"] == "1")
         case "scroll":
-            guard let c = Double(q["c"] ?? ""), c.isFinite else { return "c = characters" }
+            guard let c = apiDouble(q["c"] ?? "") else { return "c = characters" }
             e.scroll(chars: max(-5000, min(5000, c)))
         case "jump":
             guard let id = UUID(uuidString: q["b"] ?? "") else { return "b = block id" }
@@ -366,11 +369,12 @@ enum PrompterRemote {
         let WL = WebRemote.WL
         return WebRemote.fill(html, [
             "lost": WL("연결 끊김"), "pin": WL("HongMix 텔레프롬프터 창에 있는 PIN을 입력하세요"), "pair": WL("제어 연결"),
-            "wrong": WL("PIN이 틀렸습니다"), "taken": WL("HongMix에서 제어를 가져갔습니다. 다시 연결하려면 새 PIN을 입력하세요."),
+            "wrong": WL("PIN이 틀렸습니다"), "waitpin": WL("잘못된 PIN이 너무 많습니다. 1분 뒤에 다시 하세요"), "taken": WL("HongMix에서 제어를 가져갔습니다. 다시 연결하려면 새 PIN을 입력하세요."),
             "play": WL("시작"), "pause": WL("일시정지"), "black": WL("블랙"), "line": WL("한 줄 뒤로"),
             "prev": WL("이전 블록"), "next": WL("다음 블록"), "slower": WL("느리게"), "faster": WL("빠르게"),
             "left": WL("왼쪽"), "right": WL("오른쪽"), "apply": WL("적용"), "cancel": WL("취소"),
             "edhint": WL("[ ] 안의 줄은 색이 있는 제목이 됩니다 (예: [Instart Video (2:31)])."),
+            "edfail": WL("저장하지 못했습니다. 글은 그대로 있습니다. 다시 눌러 주세요."),
         ]).replacingOccurrences(of: "__MODE__", with: control ? "control" : "view")
           .replacingOccurrences(of: "__PROFILE__", with: profile?.id.uuidString ?? "")
     }
@@ -415,7 +419,7 @@ body.control #side{display:block}
 #side button.on{background:#d12b2b}#side button.go{background:#2f6fe0}.row{display:flex;gap:6px}.row button{flex:1}
 .b{display:block;width:100%;text-align:left}.b.cur{outline:2px solid #2f6fe0}
 #pairbox{position:fixed;inset:0;background:#151517;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;z-index:10;padding:20px;text-align:center}
-#pairbox input{font:28px ui-monospace,monospace;width:200px;text-align:center;padding:10px;border-radius:8px;border:1px solid #444;background:#222;color:#fff;letter-spacing:.2em}
+#pairbox input{font:28px ui-monospace,monospace;width:270px;text-align:center;padding:10px;border-radius:8px;border:1px solid #444;background:#222;color:#fff;letter-spacing:.2em}
 #pairbox button{font:inherit;padding:10px 24px;border:0;border-radius:8px;background:#2f6fe0;color:#fff}
 #wpm{color:#aaa;text-align:center;margin:6px 0}
 </style></head><body>
@@ -431,7 +435,7 @@ body.control #side{display:block}
 </div></div>
 <div id="ed"><div id="edbox"><input id="edname"><textarea id="edtext"></textarea><div id="edhint" style="font-size:12px;color:#999"></div>
 <div class="row"><button id="edno"></button><button id="edok" class="go"></button></div></div></div>
-<div id="pairbox"><div id="pinmsg"></div><input id="pin" inputmode="numeric" maxlength="6" autocomplete="off"><button id="pairb"></button></div>
+<div id="pairbox"><div id="pinmsg"></div><input id="pin" inputmode="numeric" maxlength="9" autocomplete="off"><button id="pairb"></button></div>
 <script>
 const T=__T__,$=id=>document.getElementById(id),Q=new URLSearchParams(location.search),MODE='__MODE__',PR='__PROFILE__';
 const lang=document.documentElement.lang,t=k=>T[k][lang=='en'?1:0];
@@ -458,10 +462,12 @@ function buildText(){const x=$('txt');x.innerHTML='';blocks.forEach((b,i)=>{cons
  const e=document.createElement('button');e.className='b';e.textContent=b.name;e.onclick=()=>cmd('jump',{b:b.id});b.btn=e;r.appendChild(e);
  const w=document.createElement('button');w.className='e';w.textContent='✎';w.onclick=()=>openEdit(b);r.appendChild(w);bl.appendChild(r)})}
 // editing a block from the control page: applied like HongMix's Apply (the line being read stays in place)
-let editing=null;function openEdit(b){editing=b.id;$('edname').value=b.name;$('edtext').value=b.text;$('ed').style.display='flex';$('edtext').focus()}
+let editing=null;function openEdit(b){editing=b.id;$('edhint').textContent=t('edhint');$('edname').value=b.name;$('edtext').value=b.text;$('ed').style.display='flex';$('edtext').focus()}
 $('edno').onclick=()=>{$('ed').style.display='none';editing=null};
 $('edok').onclick=()=>{if(!editing)return;fetch('/prompter/edit?'+new URLSearchParams({s:S,b:editing,name:$('edname').value}),{method:'POST',body:$('edtext').value,cache:'no-store'})
- .then(r=>{if(r.status==403){needPin(t('taken'));return}$('ed').style.display='none';editing=null;ver=-1;poll()}).catch(()=>{})};
+ .then(r=>{if(r.status==403){needPin(t('taken'));return}if(!r.ok){edFail();return}$('ed').style.display='none';editing=null;ver=-1;poll()}).catch(edFail)};
+// not saved: the window stays open with the text
+function edFail(){$('edhint').textContent=t('edfail')}
 // the speed lever: drag the cap up = faster (moves from where it is), shown at once, sent ~10× a second
 const R=[40,400];let lw=null,lstart=null,ly=0,lsent=0,ltimer=null;
 function lever(){const tr=$('track'),h=tr.clientHeight-44,w=lw!=null?lw:(W?W.wpm:140),f=(w-R[0])/(R[1]-R[0]),y=(1-f)*h;
@@ -528,8 +534,8 @@ function cmd(a,extra){if(MODE!='control')return;fetch('/prompter/cmd?'+q(Object.
 let busy=false;function poll(){if(busy)return;busy=true;const c=new AbortController(),tm=setTimeout(()=>c.abort(),2000);
  fetch('/prompter/state?'+q({}),{cache:'no-store',signal:c.signal}).then(r=>{if(r.status==403&&MODE=='control'){needPin(S?t('taken'):'');throw 1}if(!r.ok)throw 0;return r.json()}).then(apply)
  .catch(e=>{if(e!==1){if(W&&W.p&&!lost){W.c+=W.cps*(performance.now()-recv)/1000}lost=true;$('lost').style.display='block'}}).finally(()=>{clearTimeout(tm);busy=false})}
-$('pairb').onclick=()=>fetch('/prompter/pair?pin='+encodeURIComponent($('pin').value),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
- if(!d){$('pinmsg').textContent=t('wrong');return}S=d.s;localStorage.setItem('hmPrompterSession',S);$('pairbox').style.display='none';$('pin').value='';ver=-1;poll()});
+$('pairb').onclick=()=>fetch('/prompter/pair?pin='+encodeURIComponent($('pin').value),{cache:'no-store'}).then(r=>r.ok?r.json():r.status).then(d=>{
+ if(typeof d=='number'){$('pinmsg').textContent=t(d==429?'waitpin':'wrong');return}S=d.s;localStorage.setItem('hmPrompterSession',S);$('pairbox').style.display='none';$('pin').value='';ver=-1;poll()});
 $('pin').onkeydown=e=>{if(e.key=='Enter')$('pairb').click()};
 $('play').onclick=()=>cmd(W&&W.p?'pause':'play');$('blk').onclick=()=>cmd('black',{on:W&&W.k?0:1});$('slower').onclick=()=>cmd('slower');$('faster').onclick=()=>cmd('faster');
 $('prev').onclick=()=>cmd('prev');$('next').onclick=()=>cmd('next');$('line1').onclick=()=>cmd('line');
@@ -562,7 +568,7 @@ extension PrompterEngine {
         case "prompterlineback": lineBack()
         case "prompterlineforward": lineForward()
         case "prompterspeed":     // Value = words per minute
-            guard let w = Double(value), w.isFinite, w > 0 else { return "Value=words per minute" }
+            guard let w = apiDouble(value), w > 0 else { return "Value=words per minute" }
             setWPM((min(w, 1000) / 5).rounded() * 5)
         case "prompterblack":     // Value = on | off (empty = toggle)
             switch value.lowercased() {

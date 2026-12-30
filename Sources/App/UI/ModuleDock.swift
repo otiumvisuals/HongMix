@@ -719,8 +719,9 @@ struct ReplayModule: View {
             HStack(spacing: 6) {
                 ModuleKey(title: replay.recording ? L("녹화 중지") : L("녹화 시작"), fill: replay.recording ? Theme.live : ReplayKey.neutral,
                           height: 26, size: 11) {
-                    if replay.recording { replay.stopRecording() } else { message = replay.startRecording() }
+                    if replay.recording { message = replay.clickStopRecording() } else { engine.clickStartReplay(at: .replayModule) { message = $0 } }
                 }
+                .encodeWarning(at: .replayModule, radius: 4)
                 ReplayLive { live in
                     Text(replay.recording ? "● " + TalentTimer.format(live.status.bufferedSeconds) : "—")
                         .font(.system(size: 11, weight: .bold).monospacedDigit())
@@ -761,11 +762,13 @@ struct ReplayModule: View {
                 ModuleKey(title: "+2s") { replay.jump(seconds: 2) }
                 ModuleKey(title: "LIVE", fill: Theme.live) { replay.goLive() }
             }
+            .disabled(replay.transportOff).opacity(replay.transportOff ? 0.4 : 1)
             HStack(spacing: 4) {
                 ForEach([0.25, 0.5, 0.75, 1.0], id: \.self) { v in
                     ModuleKey(title: "\(Int(v * 100))%", height: 24, size: 11) { replay.setSpeed(v) }
                 }
             }
+            .disabled(replay.transportOff).opacity(replay.transportOff ? 0.4 : 1)
             ScrollView {
                 LazyVStack(spacing: 3) {
                     ForEach(replay.events.reversed().prefix(12)) { e in
@@ -837,7 +840,7 @@ struct PTZModule: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(withPresets) { i in
-                            PTZPresetRow(ptz: PTZManager.shared.controller(for: i), title: "\(engine.number(of: i)). \(i.name)", onAir: engine.programID == i.id)
+                            PTZPresetRow(ptz: PTZManager.shared.controller(for: i), title: "\(engine.number(of: i)). \(i.name)", onAir: engine.tally(of: i) == 1)
                         }
                     }
                 }

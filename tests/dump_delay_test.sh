@@ -13,8 +13,8 @@ FFPROBE="$FFP/bin/ffprobe"; [ -x "$FFPROBE" ] || FFPROBE=ffprobe
 SRTD="$HOMEBREW_PREFIX/opt/srt"
 W="${TMPDIR:-/tmp}/hm-dump-test"; rm -rf "$W"; mkdir -p "$W"
 BIN="$W/dump_delay_test"
-cc -std=gnu11 -O2 -ISources/Core -I"$SRTD/include" tests/dump_delay_test.c Sources/Core/mc_output.c \
-  Sources/Core/mc_pixel.c Sources/Core/mc_srt.c -L"$SRTD/lib" -lsrt -Wl,-rpath,"$SRTD/lib" -o "$BIN" \
+cc -std=gnu11 -O2 -ISources/Core -I"$SRTD/include" tests/dump_delay_test.c Sources/Core/mc_output.c Sources/Core/mc_movie.c Sources/Core/mc_cc608.c \
+  tests/core_stubs.c Sources/Core/mc_pixel.c Sources/Core/mc_srt.c -L"$SRTD/lib" -lsrt -Wl,-rpath,"$SRTD/lib" -o "$BIN" \
   $(pkg-config --cflags --libs $PKG) -Wl,-rpath,$FFP/lib -lpthread -lm \
   -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework CoreFoundation || exit 1
 "$BIN" "$W/out.ts" 10 6 2> "$W/out.log" || { cat "$W/out.log"; echo FAIL; exit 1; }
@@ -31,4 +31,11 @@ print(f"audio: {len(a)} pkts {a[0]:.2f}..{a[-1]:.2f} max gap {ga:.3f} s")
 ok = gv < 0.25 and ga < 0.25 and abs(v[-1] - a[-1]) < 0.3
 sys.exit(0 if ok else 1)
 PY
-r=$?; [ $r -eq 0 ] && echo PASS || echo FAIL; exit $r
+r=$?
+# stopped while the delay holds 3 s and the disk needs over 12 s for them: every picture is in the file
+"$BIN" "$W/slow.ts" 10 1000 5000 2> "$W/slow.log"
+n=$("$FFPROBE" -v error -select_streams v -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$W/slow.ts" | head -1 | tr -d ,)
+line=$(grep '^stop_s' "$W/slow.log"); t=${line#stop_s=}; t=${t%%.*}
+echo "slow disk at the stop: $n of 300 pictures, $line"
+[ "$n" = 300 ] && [ "${t:-0}" -ge 12 ] || r=1
+[ $r -eq 0 ] && echo PASS || echo FAIL; exit $r

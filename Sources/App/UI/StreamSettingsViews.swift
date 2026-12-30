@@ -569,6 +569,9 @@ extension OutputEditor {
 
     var streamLayout: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let note = engine.delayNote(output) {
+                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 12) {
                 TextField(L("이름"), text: $output.config.name).labelsHidden().frame(minWidth: 96, maxWidth: 130)
                 // 3.0.0: the source name gets the room first ("Output 1 (Program)" was cut at the minimum width in EN)
@@ -604,6 +607,10 @@ extension OutputEditor {
             StreamBox(title: L("고급")) { streamAdvanced }
                 .fixedSize(horizontal: false, vertical: true)
                 .disabled(output.running)
+            StreamBox(title: L("숨김 자막 (CC)")) {      // 3.0.2 (#143)
+                ClosedCaptionSection(output: output, captions: engine.captions, feed: engine.closedCaptions, compact: true)
+            }
+            .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(14)
@@ -694,6 +701,7 @@ extension OutputEditor {
                 NumberField(L("지연 (latency)"), value: $output.config.srtLatencyMs, in: 20...8000, unit: "ms", width: 60)
             }
             SecureField(L("암호 (선택, 10자 이상)"), text: $output.config.srtPassphrase)
+            if output.config.srtPassphraseBad { Text(L("SRT 암호는 10–79자여야 합니다")).font(.caption).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true) }
             TextField(L("Stream ID (선택)"), text: $output.config.srtStreamID)
         case .custom:
             TextField("URL", text: $output.config.customURL)

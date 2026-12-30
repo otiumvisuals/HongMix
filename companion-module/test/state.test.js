@@ -82,6 +82,15 @@ test('stream_disconnected: orange only when on and not connected', () => {
 	assert.equal(feedbackState({ streaming: false, streamConnected: false }, 'stream_disconnected'), false)
 })
 
+// Aux 1–3 (= Output 2–4): a key lights up when its aux carries that source
+test('aux: lights for the input or source it carries', () => {
+	const A = { ...S, aux: [{ aux: 1, output: 2, input: 3, source: 'Input' }, { aux: 2, output: 3, input: 0, source: 'Preview' }] }
+	assert.equal(feedbackState(A, 'aux_source', { aux: 1, source: '3' }), true)
+	assert.equal(feedbackState(A, 'aux_source', { aux: 1, source: '2' }), false)
+	assert.equal(feedbackState(A, 'aux_source', { aux: 2, source: 'Preview' }), true)
+	assert.equal(feedbackState(S, 'aux_source', { aux: 1, source: '3' }), false, 'older HongMix without aux: never lit')
+})
+
 // HongMix with two Video Cue players: player 1 stays in `videoCue` (older buttons), every player in `videoCuePlayers`
 const P2 = { selected: 1, live: 2, liveName: 'Ad 2', nextName: 'Ad 1', remaining: 10, length: 20, cues: ['Ad 1', 'Ad 2'] }
 const S2 = { ...S, videoCuePlayers: [{ player: 1, ...S.videoCue }, { player: 2, ...P2 }] }
@@ -103,15 +112,6 @@ test('Video Cue player 2: its own variables, player 1 keeps the old names', () =
 	assert.equal(v.vc2_progress, 50)
 	assert.equal(v.vc2_cue_2_name, 'Ad 2')
 	assert.equal(v.vc1_live_name, undefined, 'player 1 has no second set of names')
-})
-
-// Aux 1–3 (= Output 2–4): a key lights up when its aux carries that source
-test('aux: lights for the input or source it carries', () => {
-	const A = { ...S, aux: [{ aux: 1, output: 2, input: 3, source: 'Input' }, { aux: 2, output: 3, input: 0, source: 'Preview' }] }
-	assert.equal(feedbackState(A, 'aux_source', { aux: 1, source: '3' }), true)
-	assert.equal(feedbackState(A, 'aux_source', { aux: 1, source: '2' }), false)
-	assert.equal(feedbackState(A, 'aux_source', { aux: 2, source: 'Preview' }), true)
-	assert.equal(feedbackState(S, 'aux_source', { aux: 1, source: '3' }), false, 'older HongMix without aux: never lit')
 })
 
 test('ME 2: feedbacks and variables follow /api/state, all off while ME 2 is off', () => {
@@ -167,4 +167,42 @@ test('Turn On Features feedbacks (3.0.1): on / locked by feature id', () => {
 	assert.equal(feedbackState(st, 'feature_locked', { feature: 'me2' }), false)
 	assert.equal(feedbackState(st, 'feature_on', { feature: 'videohub' }), false)
 	assert.equal(feedbackState({}, 'feature_on', { feature: 'hyperdeck' }), false) // older HongMix: no list
+})
+
+test('Replay Delay (3.0.2): variables and feedbacks per channel; older HongMix never on', () => {
+	const s = {
+		replayDelay: [
+			{ channel: 'A', mode: 'delay', delay: 600, distance: 3725.5, held: true, building: false, locked: true, onAir: true, camera: 1, max: 13800 },
+			{ channel: 'B', mode: 'replay', delay: 0, distance: 0, held: false, building: false, locked: false, onAir: false, camera: 3, max: 13800 },
+		],
+	}
+	const v = variableValues(s)
+	assert.equal(v.replay_a_mode, 'delay')
+	assert.equal(v.replay_a_delay, '10:00')
+	assert.equal(v.replay_a_distance, '1:02:05')
+	assert.equal(v.replay_b_mode, 'replay')
+	assert.equal(v.replay_b_delay, '')
+	assert.equal(feedbackState(s, 'replay_delay_on', { channel: 'A' }), true)
+	assert.equal(feedbackState(s, 'replay_delay_on', { channel: 'B' }), false)
+	assert.equal(feedbackState(s, 'replay_delay_held', { channel: 'A' }), true)
+	assert.equal(feedbackState(s, 'replay_delay_locked', { channel: 'A' }), true)
+	assert.equal(feedbackState(s, 'replay_delay_live', { channel: 'A' }), false)
+	const live = { replayDelay: [{ channel: 'A', mode: 'delay', delay: 0, distance: 0, held: false }] }
+	assert.equal(feedbackState(live, 'replay_delay_live', { channel: 'A' }), true)
+	assert.equal(feedbackState(S, 'replay_delay_on', { channel: 'A' }), false)
+	assert.equal(variableValues(S).replay_a_mode, undefined)
+})
+
+test('feedbacks: an input typed as a name lights like its number', () => {
+	for (const input of ['PowerPoint', ' powerpoint ', '3', 3]) assert.equal(feedbackState(S, 'program', { input }), true, `${input}`)
+	assert.equal(feedbackState(S, 'preview', { input: 'Colour' }), true)
+	assert.equal(feedbackState(S, 'tally', { input: 'presenter' }), true)
+	assert.equal(feedbackState(S, 'muted', { input: 'Presenter' }), true)
+	assert.equal(feedbackState(S, 'program', { input: 'Nobody' }), false)
+	assert.equal(feedbackState({ ...S, aux: [{ aux: 1, input: 2, source: 'Input' }] }, 'aux_source', { aux: 1, source: 'Presenter' }), true)
+	// a name that names nothing is not "the selected Virtual PTZ"
+	const vs = { ...S, virtualPTZ: [{ input: 2, selected: true, following: true }] }
+	assert.equal(feedbackState(vs, 'vptz_following', { input: '' }), true)
+	assert.equal(feedbackState(vs, 'vptz_following', { input: 'Presenter' }), true)
+	assert.equal(feedbackState(vs, 'vptz_following', { input: 'Nobody' }), false)
 })

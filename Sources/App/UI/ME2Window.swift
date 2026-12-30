@@ -509,6 +509,11 @@ struct ME2SetupSteps: View {
     }
 
     private func turnOn() {
+        let from = engine.me2TakesFromDelay(setup)
+        DelaySourceConfirm.ask(from.joined(separator: ", "), leaves: !from.isEmpty, to: .me(2), engine: engine, kept: { used = from }) { turnOnNow() }
+    }
+
+    private func turnOnNow() {
         let done = engine.turnOnME2(setup)
         notice = done.isEmpty ? L("ME 2를 켰습니다") : Lf("ME 2를 켰습니다: %@", done.joined(separator: " · "))
         if setup.multiview == "window" { openWindow(id: "me2") }
@@ -582,11 +587,11 @@ struct ME2SetupSteps: View {
                 Divider()
                 ME2GridRow(step: 3, done: on, title: L("ME 2 멀티뷰"), hint: L("자동: ME 2 PGM 크게 + PVW + ME 1 + 입력. ME 2 창이나 모니터 하나에 띄우기")) {
                     ME2Menu(selection: Binding(get: { setup.multiview }, set: { v in save { $0.multiview = v } }),
-                            options: [("window", L("ME 2 창 (⌥⌘2)"))] + screens.map { ($0.key, $0.name) } + [("off", L("띄우지 않음"))])
+                            options: [("window", L("ME 2 창"))] + screens.map { ($0.key, $0.name) } + [("off", L("띄우지 않음"))])
                 }
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
-                    Button(L("ME 2 창 열기 (⌥⌘2)")) { openWindow(id: "me2") }
+                    Button(L("ME 2 창 열기")) { openWindow(id: "me2") }
                         .disabled(!on)
                     Text(L("끌 때: ME 2가 출력·녹화·송출에 쓰이면 무엇이 검게 되는지 보여 주고 확인합니다."))
                         .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -645,7 +650,7 @@ struct ME2Settings: View {
                     }
                     Divider()
                     ME2GridRow(title: L("메인 창 아래에 ME 2 줄 보이기"),
-                               hint: L("꺼 두면 메인 창은 그대로입니다. ME 2는 도구 › ME 2 (⌥⌘2) 창에서 조작합니다.")) {
+                               hint: L("꺼 두면 메인 창은 그대로입니다. ME 2는 ME 2 창에서 조작합니다.")) {
                         Toggle("", isOn: $strip).toggleStyle(.switch).labelsHidden()
                             .frame(maxWidth: .infinity, alignment: .trailing)
                     }

@@ -90,6 +90,8 @@ final class GuestReturnServer {
             self.viewers = [:]
             self.videoTimer?.cancel(); self.videoTimer = nil
             self.lastPart = nil
+            // a still picture never changes: forgotten, or the next start would send nothing (black)
+            self.encodeQueue.async { self.lastPicture.forget() }
         }
     }
 
@@ -171,7 +173,7 @@ final class GuestReturnServer {
     private var videoTimer: DispatchSourceTimer?                                     // queue
     private var encoding = false                                                     // queue
     private(set) var framesSent = 0
-    private var lastBuffer: CVPixelBuffer?                                           // encodeQueue
+    private var lastPicture = GuestReturnLastPicture()                               // encodeQueue
     private var lastPart: Data?                                                      // queue: last frame sent
 
     private func streamVideo(_ c: NWConnection, _ key: ObjectIdentifier) {
@@ -201,8 +203,7 @@ final class GuestReturnServer {
             self.encodeQueue.async {
                 // the same buffer as last time (a still, a paused clip): nothing new to encode
                 let pb = grab?()
-                if let pb, pb === self.lastBuffer { self.queue.async { self.encoding = false }; return }
-                self.lastBuffer = pb
+                if let pb, !self.lastPicture.isNew(pb) { self.queue.async { self.encoding = false }; return }
                 let jpg = pb.flatMap { self.jpeg($0, width: width) }
                 self.queue.async {
                     self.encoding = false
@@ -317,14 +318,22 @@ final class GuestReturnServer {
     setInterval(() => { if (img.naturalWidth) g.drawImage(img, 0, 0, W, H); bar(); }, 1000 / 30);
 
     const worklet = `class P extends AudioWorkletProcessor {
-      constructor() { super(); this.q = []; this.off = 0; this.size = 0;
+      constructor() { super(); this.q = []; this.off = 0; this.size = 0; this.f = 0; this.low = Infinity; this.n = 0; this.fast = false;
         this.port.onmessage = e => { this.q.push(e.data); this.size += e.data.length / 2;
           while (this.size > 14400 && this.q.length > 1) { this.size -= (this.q[0].length / 2) - this.off / 2; this.q.shift(); this.off = 0; } }; }
       process(_, outs) { const L = outs[0][0], R = outs[0][1];
+        // after a hiccup the queue stayed long (up to 300 ms late): while its lowest point of the last second is over 50 ms it plays 0.5% faster
+        this.low = Math.min(this.low, this.size);
+        if (++this.n >= 375) { this.fast = this.low > 2400; this.low = Infinity; this.n = 0; }
         for (let i = 0; i < L.length; i++) {
-          if (!this.q.length) { L[i] = 0; R[i] = 0; continue; }
-          const b = this.q[0]; L[i] = b[this.off]; R[i] = b[this.off + 1]; this.off += 2; this.size -= 1;
-          if (this.off >= b.length) { this.q.shift(); this.off = 0; } }
+          if (!this.q.length) { L[i] = 0; R[i] = 0; this.f = 0; continue; }
+          const b = this.q[0], o = this.off; let go = 1; L[i] = b[o]; R[i] = b[o + 1];
+          if (this.fast || this.f > 0) {
+            const m = o + 2 < b.length ? b : this.q[1], k = m === b ? o + 2 : 0;
+            if (m) { L[i] += (m[k] - b[o]) * this.f; R[i] += (m[k + 1] - b[o + 1]) * this.f; }
+            this.f += 0.005; if (this.f >= 1) { this.f = 0; go = 2; } }
+          while (go-- > 0 && this.q.length) { this.off += 2; this.size -= 1;
+            if (this.off >= this.q[0].length) { this.q.shift(); this.off = 0; } } }
         return true; } }
       registerProcessor('pcm', P);`;
 
@@ -367,7 +376,7 @@ final class GuestReturnServer {
         await vdo.connect();
         await vdo.joinRoom({ room: P.get('room'), password: P.get('password') || undefined });
         // h264: WebKit encodes it in hardware (VideoToolbox), once per viewer
-        await vdo.publish(stream, { streamID: P.get('sid'), label: P.get('label') || 'HongMix', videoCodec: 'h264' });
+        await vdo.publish(stream, { streamID: P.get('sid'), label: P.get('label') || 'HongMix', ...(P.get('codec') ? { videoCodec: P.get('codec') } : {}) });
         // Only with the Remote Guests option "groups" on (groups=1): in both guest groups (stage + green room), or
         // guests in a group would filter it out. The SDK has no group option, so the VDO.Ninja "group" message goes
         // out raw (private SDK call) to every viewer, again for viewers who join later. Option off: no group message.
@@ -386,7 +395,14 @@ final class GuestReturnServer {
 /// our CEF build has no H.264 encoder, and VP8 in software (once per viewer) took 1.5–4.5 cores at 1080p.
 /// Nothing is captured from it: its picture only leaves through WebRTC. It sits in an invisible window (a
 /// WKWebView outside a window is throttled). Main thread.
-final class ReturnWebPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+/// The page that sends the return feed: the embedded Chromium (BrowserInput, default) or WebKit (ReturnWebPage).
+protocol ReturnPageHost: AnyObject {
+    var pageTitle: String { get }
+    func stop()
+}
+extension BrowserInput: ReturnPageHost {}
+
+final class ReturnWebPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, ReturnPageHost {
     /// Diagnostics: the page logs its encoder stats every 5 s (env HONGMIX_RETURN_STATS=1).
     static var logStats: Bool { ProcessInfo.processInfo.environment["HONGMIX_RETURN_STATS"] == "1" }
 
@@ -394,12 +410,19 @@ final class ReturnWebPage: NSObject, WKScriptMessageHandler, WKNavigationDelegat
     private var web: WKWebView?
     private var window: NSWindow?
     private var titleWatch: NSKeyValueObservation?
+    /// 3.0.2: a page process that keeps dying is reloaded at most this many times (1, 2, 4 s apart), then onGiveUp.
+    static let maxReloads = 3
+    private var reloads = 0
+    private let onGiveUp: () -> Void
 
-    init(url: URL) {
+    init(url: URL, onGiveUp: @escaping () -> Void = {}) {
+        self.onGiveUp = onGiveUp
         super.init()
         let cfg = WKWebViewConfiguration()
         cfg.mediaTypesRequiringUserActionForPlayback = []      // the AudioContext of the return sound starts by itself
-        cfg.userContentController.add(self, name: "hmStats")
+        // 3.0.2: the page is never seen — WebKit must not suspend it as an inactive page
+        cfg.preferences.inactiveSchedulingPolicy = .none
+        if Self.logStats { cfg.userContentController.add(self, name: "hmStats") }
         let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 64, height: 36), configuration: cfg)
         let occl = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
         if w.responds(to: occl) { w.perform(occl, with: false as NSNumber) }
@@ -416,6 +439,11 @@ final class ReturnWebPage: NSObject, WKScriptMessageHandler, WKNavigationDelegat
         win.hasShadow = false
         win.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
         win.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        win.sharingType = .none          // 3.0.2: never in a screen recording or screenshot
+        // 3.0.2: stays ordered in when HongMix is hidden (⌘H): an ordered-out page gets no rendering updates, and the
+        // canvas capture it sends fell to ~1 fps. Transparent, below the desktop, not captured: still never seen.
+        win.canHide = false
+        // borderless: never key or main, so it can't take the keyboard focus from the operator
         win.orderFrontRegardless()
         window = win
         web = w
@@ -424,10 +452,25 @@ final class ReturnWebPage: NSObject, WKScriptMessageHandler, WKNavigationDelegat
     }
 
     /// WebKit's page process died (crash, memory pressure): the title would stay "hm:live" with nothing sent.
+    /// 3.0.2: reloads are capped with a growing wait; after maxReloads the caller goes back to Chromium.
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
-        AppLog.info("Remote Guests: return page (WebKit) process ended, reloading")
-        w.reload()
+        pageTitle = ""          // not "live" while nothing is sent
+        reloads += 1
+        guard reloads <= Self.maxReloads else {
+            AppLog.info("Remote Guests: return page (WebKit) process ended \(reloads) times, giving up")
+            onGiveUp()
+            return
+        }
+        let wait = Double(1 << (reloads - 1))
+        AppLog.info("Remote Guests: return page (WebKit) process ended, reloading in \(Int(wait)) s (\(reloads)/\(Self.maxReloads))")
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self, weak w] in
+            guard let self, let w, self.web === w else { return }
+            w.reload()
+        }
     }
+
+    /// QC: what a dying page process does (TestGuestReturn crash).
+    func simulateProcessEnd() { if let w = web { webViewWebContentProcessDidTerminate(w) } }
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         if let s = m.body as? String { AppLog.info("Remote Guests: return stats (WebKit) \(s)") }

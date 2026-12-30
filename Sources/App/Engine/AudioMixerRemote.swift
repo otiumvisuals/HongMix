@@ -68,7 +68,7 @@ enum AudioMixerRemote {
             var d: [String: Any] = [:]
             d["id"] = i.id.uuidString
             d["name"] = i.name
-            d["vol"] = Int((i.volume * 100).rounded())
+            d["vol"] = safeInt(Double(i.volume * 100).rounded())
             d["muted"] = i.muted
             d["solo"] = i.solo
             let letters: [String] = AudioBus.letters(i.buses).map { String($0) }
@@ -84,7 +84,7 @@ enum AudioMixerRemote {
             var d: [String: Any] = [:]
             d["id"] = letter
             d["name"] = b == 0 ? "Master" : "Bus " + letter
-            d["vol"] = Int((s.volume * 100).rounded())
+            d["vol"] = safeInt(Double(s.volume * 100).rounded())
             d["muted"] = b == 0 ? e.masterMuted : s.muted
             d["meter"] = Double(max(m.0, m.1))
             buses.append(d)
@@ -126,7 +126,7 @@ const T=__T__,$=id=>document.getElementById(id),K=new URLSearchParams(location.s
 const lang=document.documentElement.lang,t=k=>T[k][lang=='en'?1:0];
 let S=null,sig='',dragging=null;document.addEventListener('pointerup',()=>{dragging=null});document.addEventListener('touchend',()=>{dragging=null});
 function cmd(p){return fetch('/mixer/cmd?'+new URLSearchParams(Object.assign({key:K},p)).toString(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(s=>{if(s)draw(s)}).catch(()=>{})}
-let tq=null,tp=null;function cmdT(p){tp=p;if(!tq)tq=setTimeout(()=>{tq=null;cmd(tp)},50)}
+const tq={};function cmdT(p){const k=p.a+(p.id||p.b),run=!(k in tq);tq[k]=p;if(run)setTimeout(()=>{const v=tq[k];delete tq[k];cmd(v)},50)}   // one per fader: two fingers
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 function strip(x,isBus){const s=el('div','st'+(isBus?' bus':'')+(x.live?' live':''));s.dataset.id=x.id;
  s.appendChild(el('div','n',x.name));const fw=el('div','fw');const r=el('input');r.type='range';r.min=0;r.max=100;r.value=x.vol;

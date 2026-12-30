@@ -43,7 +43,7 @@ final class CubeLUT {
                 let parts = line.split(separator: " ", omittingEmptySubsequences: true)
                 switch parts.first.map(String.init)?.uppercased() {
                 case "LUT_3D_SIZE":
-                    size = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
+                    size = parts.count > 1 ? min(max(Int(parts[1]) ?? 0, 0), 257) : 0      // over 256 is refused below
                     values.reserveCapacity(size * size * size * 4)
                 case "LUT_1D_SIZE": throw LoadError.oneD
                 case "TITLE": title = line.dropFirst(5).trimmingCharacters(in: CharacterSet(charactersIn: " \""))
@@ -110,10 +110,12 @@ final class LUTCache {
         return errors[path]
     }
 
-    func preload(_ path: String, done: ((String?) -> Void)? = nil) {
+    func preload(_ path: String, done: ((String?) -> Void)? = nil) { load(path, again: false, done: done) }
+
+    private func load(_ path: String, again: Bool, done: ((String?) -> Void)?) {
         guard !path.isEmpty else { done?(nil); return }
         lock.lock()
-        if luts[path] != nil { lock.unlock(); done?(nil); return }
+        if !again, luts[path] != nil { lock.unlock(); done?(nil); return }
         loading.insert(path)
         errors[path] = nil
         lock.unlock()
@@ -121,7 +123,7 @@ final class LUTCache {
             var err: String?
             do {
                 let l = try CubeLUT.load(path: path, device: MetalContext.shared.device)
-                self.lock.lock(); self.luts[path] = l; self.lock.unlock()
+                self.lock.lock(); self.luts[path] = l; self.errors[path] = nil; self.lock.unlock()
             } catch {
                 err = "\(error)"
                 self.lock.lock(); self.errors[path] = err; self.lock.unlock()
@@ -131,10 +133,8 @@ final class LUTCache {
         }
     }
 
-    func reload(_ path: String, done: ((String?) -> Void)? = nil) {
-        lock.lock(); luts[path] = nil; errors[path] = nil; lock.unlock()
-        preload(path, done: done)
-    }
+    /// The LUT in use stays until the new one has loaded, and for good if the file is broken now (`done` gets the error).
+    func reload(_ path: String, done: ((String?) -> Void)? = nil) { load(path, again: true, done: done) }
 }
 
 /// Must match `LutParams` in Mixer.metal.

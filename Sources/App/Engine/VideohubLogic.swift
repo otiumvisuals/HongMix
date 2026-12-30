@@ -69,7 +69,7 @@ struct VideohubState: Equatable {
         let p = value.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
         guard p.count == 2 else { return nil }
         func find(_ s: String, _ labels: [String]) -> Int? {
-            if let n = Int(s) { return labels.indices.contains(n - 1) ? n - 1 : nil }
+            if let n = Int(s) { return n >= 1 && labels.indices.contains(n - 1) ? n - 1 : nil }
             return labels.firstIndex { $0.caseInsensitiveCompare(s) == .orderedSame }
         }
         guard let o = find(p[0], outputLabels), let i = find(p[1], inputLabels) else { return nil }
@@ -80,6 +80,11 @@ struct VideohubState: Equatable {
 enum VideohubLogic {
     static let port: UInt16 = 9990
     /// "192.168.1.20" → port 9990; "192.168.1.20:9991" → that port.
+    /// The typed address is not the one the link was opened with (Return not pressed yet).
+    static func notApplied(typed: String, connected: String?) -> Bool {
+        guard let connected else { return false }
+        return address(typed) != address(connected)
+    }
     static func address(_ s: String) -> (host: String, port: UInt16) {
         let t = s.trimmingCharacters(in: .whitespaces)
         let p = t.split(separator: ":")

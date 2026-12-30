@@ -479,6 +479,7 @@ struct ContentView: View {
                 .environment(engine)
         }
         .background(KeyboardShortcuts())
+        .encodeWarningHost()        // 3.0.2
     }
 }
 
@@ -576,7 +577,7 @@ struct TopBar: View {
                 .help(Lf("방금 닫은 입력 되살리기: %@", "\(t)"))
             }
             DemoChip()      // 3.0.1: only while a demo project is open
-            Spacer()
+            Spacer().layoutPriority(-2)     // 3.0.2: gives way first, then the frame loss chip; nothing else does
             if !engine.lostInputs.isEmpty {
                 Text(Lf("⚠︎ 신호 끊김 %@", "\(engine.lostInputs.count)"))
                     .font(.system(size: 11, weight: .heavy))
@@ -592,6 +593,8 @@ struct TopBar: View {
                     .help(L("녹화 폴더 디스크에 남은 녹화 가능 시간 (현재 비트레이트 기준)"))
             }
             DelayStatusChips()
+            RecordingStopChip().layoutPriority(-1)      // 3.0.2: nothing at all while everything records
+            FrameLossChipSlot().layoutPriority(-1)      // 3.0.2: nothing at all until pictures are lost
             if StatsChipsHost.enabled { StatsChipsHost(engine: engine) } else { EngineStatsChips(stats: engine.stats) }
             if AppSkin.isMono && engine.anyRunning(kind: .stream) {
                 OnAirChip()
@@ -703,8 +706,9 @@ struct SystemLoadChips: View {
                     .help(L("맥 전체 GPU 사용률"))
             }
             StatusChip(label: "RAM", value: String(format: "%.1f/%.0f GB", load.ramUsed / gb, load.ramTotal / gb),
-                       warn: load.ramUsed / max(1, load.ramTotal) > 0.9)
-                .help(Lf("맥 전체 사용 메모리 · HongMix %@ GB", String(format: "%.1f", load.appRAM / gb)))
+                       warn: load.pressure >= 2 || load.ramUsed / max(1, load.ramTotal) > 0.9, critical: load.pressure >= 4)
+                .help(Lf("맥 전체 사용 메모리 · HongMix %@ GB", String(format: "%.1f", load.appRAM / gb))
+                      + (load.pressure >= 2 ? "\n" + L("맥의 메모리가 부족합니다. 프레임이 빠질 수 있으니 다른 앱을 닫거나 입력을 줄이세요.") : ""))
         }
     }
 }
@@ -713,11 +717,12 @@ struct StatusChip: View {
     let label: String
     let value: String
     var warn = false
+    var critical = false
 
     var body: some View {
         HStack(spacing: 4) {
             Text(label).foregroundColor(.secondary)
-            Text(value).foregroundColor(warn ? .orange : Theme.buttonText)
+            Text(value).foregroundColor(critical ? .red : warn ? .orange : Theme.buttonText)
         }
         .font(.system(size: 11).monospacedDigit())
     }
@@ -737,6 +742,75 @@ struct MonitorPane: View {
 
     private var browser: BrowserInput? { input as? BrowserInput }
 
+    /// The buttons at the right of the title bar. `icons`: a narrow monitor shows them without words.
+    private func controls(mono: Bool, icons: Bool) -> some View {
+        HStack(spacing: 6) {
+            if let b = browser, !engine.positionEdit {
+                // the Web Browser input's own pages only: Back in a Remote Guest input would leave the call
+                if b.config.kind == .browser {
+                    BrowserNavButtons(browser: b, live: engine.isOnAir(b.id), height: mono ? 18 : 16)
+                }
+                BrowserBadge(browser: b, iconOnly: icons)
+            }
+            if title == "Preview" {
+                Button { safeAreas.toggle() } label: {
+                    Image(systemName: "rectangle.dashed")
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 6).frame(height: 16)
+                        .background(safeAreas ? Color.white.opacity(0.9) : Color.black.opacity(0.3))
+                        .foregroundColor(safeAreas ? .black : .white)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(L("Safe Areas — 90% 액션 세이프 / 80% 타이틀 세이프 / 중앙 표시"))
+            }
+            if title == "Preview" {
+                // Changes direct live (white) or on the next take (yellow), and the key for waiting changes
+                let direct = engine.changesDirectLive
+                Button { engine.changesDirectLive.toggle() } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: direct ? "bolt.fill" : "hourglass")
+                        if !icons { Text(direct ? L("바로 송출") : L("전환 시 송출")) }
+                    }
+                    .font(.system(size: 10, weight: .semibold))
+                    .padding(.horizontal, 6).frame(height: 16)
+                    .background(direct ? Color.black.opacity(0.3) : Color.yellow.opacity(0.9))
+                    .foregroundColor(direct ? .white : .black)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(direct ? L("바로 송출") : L("전환 시 송출"))
+                .help(L("켜짐: 방송 중인 입력의 위치·크롭·색 변경이 바로 나갑니다. 꺼짐: 프리뷰에만 보이고 다음 전환(CUT/AUTO)이나 '변경 사항 송출'로 나갑니다"))
+                let held = engine.heldChangeCount
+                if held > 0 {
+                    Button { engine.applyHeldChanges() } label: {
+                        Text(Lf("변경 사항 송출 (%@)", "\(held)"))
+                            .font(.system(size: 10, weight: .bold))
+                            .padding(.horizontal, 6).frame(height: 16)
+                            .background(Color.yellow).foregroundColor(.black)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("기다리는 변경 사항을 지금 방송에 내보냅니다 (화면 전환 없이)"))
+                }
+            }
+            Button { engine.positionEdit.toggle() } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                    if !icons { Text(L("위치")) }
+                }
+                .font(.system(size: 10, weight: .semibold))
+                .padding(.horizontal, 6).frame(height: 16)
+                .background(engine.positionEdit ? Color.yellow.opacity(0.9) : Color.black.opacity(0.3))
+                .foregroundColor(engine.positionEdit ? .black : .white)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L("위치"))
+            .help(L("위치 편집: 모니터에서 입력·자막·이미지를 드래그해 옮기고 모서리로 크기 조절 (Input Settings › Position 값이 바뀝니다)"))
+        }
+    }
+
     var body: some View {
         let mono = AppSkin.isMono
         let headerTally = mono && AppLook.tallyHeader
@@ -746,14 +820,14 @@ struct MonitorPane: View {
                 if mono {
                     Circle().fill(color).frame(width: 7, height: 7)
                     Text(title == "Output" ? "PROGRAM" : title.uppercased())
-                        .font(.system(size: 11, weight: .bold)).tracking(0.6)
+                        .font(.system(size: 11, weight: .bold)).tracking(0.6).fixedSize()
                     Text(input.map { "· \($0.name)" } ?? "")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(Color(white: 0.6))
                         .lineLimit(1)
                 } else {
                     Text(title)
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 12, weight: .bold)).fixedSize()
                     Text(input?.name ?? "")
                         .font(.system(size: 12))
                         .lineLimit(1)
@@ -762,64 +836,13 @@ struct MonitorPane: View {
                     InputFormatLabel(slot: i.video, size: 10)
                     MonitorLossChip(input: i)
                 }
-                Spacer()
-                if let b = browser, !engine.positionEdit {
-                    BrowserBadge(browser: b)
+                Spacer(minLength: 0)
+                // 3.0.2: whole words or icons only, never cut words; a long input name gives way first
+                ViewThatFits(in: .horizontal) {
+                    controls(mono: mono, icons: false).fixedSize()
+                    controls(mono: mono, icons: true).fixedSize()
                 }
-                if title == "Preview" {
-                    Button { safeAreas.toggle() } label: {
-                        Image(systemName: "rectangle.dashed")
-                            .font(.system(size: 10, weight: .semibold))
-                            .padding(.horizontal, 6).frame(height: 16)
-                            .background(safeAreas ? Color.white.opacity(0.9) : Color.black.opacity(0.3))
-                            .foregroundColor(safeAreas ? .black : .white)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(L("Safe Areas — 90% 액션 세이프 / 80% 타이틀 세이프 / 중앙 표시"))
-                }
-                if title == "Preview" {
-                    // Changes direct live (white) or on the next take (yellow), and the key for waiting changes
-                    let direct = engine.changesDirectLive
-                    Button { engine.changesDirectLive.toggle() } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: direct ? "bolt.fill" : "hourglass")
-                            Text(direct ? L("바로 송출") : L("전환 시 송출"))
-                        }
-                        .font(.system(size: 10, weight: .semibold))
-                        .padding(.horizontal, 6).frame(height: 16)
-                        .background(direct ? Color.black.opacity(0.3) : Color.yellow.opacity(0.9))
-                        .foregroundColor(direct ? .white : .black)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(L("켜짐: 방송 중인 입력의 위치·크롭·색 변경이 바로 나갑니다. 꺼짐: 프리뷰에만 보이고 다음 전환(CUT/AUTO)이나 '변경 사항 송출'로 나갑니다"))
-                    let held = engine.heldChangeCount
-                    if held > 0 {
-                        Button { engine.applyHeldChanges() } label: {
-                            Text(Lf("변경 사항 송출 (%@)", "\(held)"))
-                                .font(.system(size: 10, weight: .bold))
-                                .padding(.horizontal, 6).frame(height: 16)
-                                .background(Color.yellow).foregroundColor(.black)
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .help(L("기다리는 변경 사항을 지금 방송에 내보냅니다 (화면 전환 없이)"))
-                    }
-                }
-                Button { engine.positionEdit.toggle() } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-                        Text(L("위치"))
-                    }
-                    .font(.system(size: 10, weight: .semibold))
-                    .padding(.horizontal, 6).frame(height: 16)
-                    .background(engine.positionEdit ? Color.yellow.opacity(0.9) : Color.black.opacity(0.3))
-                    .foregroundColor(engine.positionEdit ? .black : .white)
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help(L("위치 편집: 모니터에서 입력·자막·이미지를 드래그해 옮기고 모서리로 크기 조절 (Input Settings › Position 값이 바뀝니다)"))
+                .layoutPriority(1)
             }
             .foregroundColor(.white)
             .padding(.horizontal, mono ? 10 : 8)
@@ -968,16 +991,48 @@ struct MonitorLossChip: View {
     }
 }
 
+/// 3.0.2: Back, Forward and Refresh for the web page on that monitor. Only in HongMix's window, never in the picture.
+struct BrowserNavButtons: View {
+    @ObservedObject var browser: BrowserInput
+    let live: Bool          // on air (Program, an overlay, a MultiLayout …): the picture changes at once
+    let height: CGFloat
+
+    var body: some View {
+        HStack(spacing: 2) {
+            // dimmed without a page to go to, but never locked: some pages report their history late
+            button("chevron.left", L("뒤로"), on: browser.canGoBack) { browser.goBack() }
+            button("chevron.right", L("앞으로"), on: browser.canGoForward) { browser.goForward() }
+            button("arrow.clockwise", L("새로 고침"), on: true) { browser.reload() }
+        }
+        .fixedSize()
+    }
+
+    private func button(_ symbol: String, _ name: String, on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(.white.opacity(on ? 1 : 0.35))
+                .frame(width: 24, height: height)
+                .background(Color.black.opacity(0.35))
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .help(live ? Lf("%@ (방송 화면이 바로 바뀝니다)", name) : name)
+    }
+}
+
 /// Shows that the browser in this monitor takes mouse/keyboard, and whether it currently has the keyboard.
 struct BrowserBadge: View {
     @ObservedObject var browser: BrowserInput
+    var iconOnly = false
 
     var body: some View {
         if browser.mouseEnabled {
             HStack(spacing: 4) {
                 Image(systemName: browser.keyboardFocused ? "keyboard.fill" : "cursorarrow.click")
-                Text(browser.keyboardFocused ? L("키보드 입력 중 · Esc 해제") : L("클릭해서 조작"))
-                    .lineLimit(1).truncationMode(.tail)
+                if !iconOnly { Text(browser.keyboardFocused ? L("키보드 입력 중 · Esc 해제") : L("클릭해서 조작")).lineLimit(1) }
             }
             .font(.system(size: 10, weight: .semibold))
             .padding(.horizontal, 6)
@@ -996,15 +1051,41 @@ struct BottomBar: View {
     @ObservedObject private var mixerDock = MixerDock.shared
     @AppStorage(ModulesLayout.key) private var modulesOn = false
     @AppStorage(BarTools.key) private var barTools = ""
+    @AppStorage(BarTools.pinKey) private var barPins = ""
+    @AppStorage(HyperDeckEngine.enabledKey) private var hyperdeckOn = false     // a pinned HyperDeck / Videohub follows its feature
+    @AppStorage(VideohubEngine.enabledKey) private var videohubOn = false
+    @AppStorage(BarTools.onKey) private var barToolsOn = false   // option, off: tools stay in ⋯ Tools only (2.9.5)
     @Environment(SwitcherEngine.self) var engine
     @Environment(\.openWindow) private var openWindow
     @Binding var sheet: SheetRequest?
     @Binding var outputsSheet: OutputKind?
 
-    /// Opens a tool from ⋯ Tools and gives it a bar button from then on.
+    private func pinnedTools(_ tools: [BarTools.Tool], iconOnly: Bool) -> some View {
+        HStack(spacing: 6) { BarToolButtons(tools: tools, iconOnly: iconOnly) }
+    }
+
+    private func pinnedMenu(_ tools: [BarTools.Tool]) -> some View {
+        Menu {
+            ForEach(tools) { t in Button { openWindow(id: t.id) } label: { Label(t.title, systemImage: t.symbol) } }
+            Divider()
+            Menu(L("바에서 제거")) {
+                ForEach(tools) { t in Button(t.title) { BarTools.remove(t.id) } }
+            }
+        } label: {
+            Image(systemName: "pin").font(.system(size: 11, weight: .semibold)).foregroundColor(.white)
+                .frame(width: 30, height: 30)
+                .background(Theme.button)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                .hmBevel(cornerRadius: Theme.radius)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help(L("바에 둔 도구"))
+    }
+
+    /// Opens a tool from ⋯ Tools; with "Show used tools" on it gets a bar button from then on.
     private func openTool(_ id: String) {
         openWindow(id: id)
-        barTools = BarTools.adding(id, to: barTools)
+        BarTools.use(id)
     }
     @ViewState private var utilitySheet: UtilitySheet?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -1044,20 +1125,27 @@ struct BottomBar: View {
             .keyboardShortcut("i", modifiers: [.command])
             .help(L("입력 추가 (⌘I)"))
 
-            OutputBarButton(title: "Record", kind: .record, outputsSheet: $outputsSheet)
+            OutputBarButton(title: "Record", kind: .record, outputsSheet: $outputsSheet).overlay(FrameLossBorder(button: .record)).encodeWarning(at: .record)
             OutputBarButton(title: "External", kind: .ndi, alsoKind: .decklink, outputsSheet: $outputsSheet)
-            OutputBarButton(title: "Stream", kind: .stream, outputsSheet: $outputsSheet)
+            OutputBarButton(title: "Stream", kind: .stream, outputsSheet: $outputsSheet).overlay(FrameLossBorder(button: .stream)).encodeWarning(at: .stream)
             FullscreenBarButton()
             ToolBarWindowButton(title: "Replay", symbol: "gobackward", windowID: "replay",
                                 help: L("Instant Replay — 녹화 · 마크 · 슬로모션 재생"))
+                .overlay(FrameLossBorder(button: .replay))
             ToolBarWindowButton(title: "Scopes", symbol: "waveform.path.ecg", windowID: "scopes",
                                 help: L("스코프 — 파형 · 벡터스코프 · 히스토그램"))
             // 2.9.5 (승훈): PTZ, Talent Cue, Video Cue, MultiLayouts, Remote Guests moved into Tools
             ToolBarWindowButton(title: "MultiView", symbol: "rectangle.split.3x3", windowID: "multiview",
                                 help: L("MultiView — 레이아웃 · 칸마다 화면 선택 · 여러 개 만들어 모니터에 보내기"))
-            ForEach(BarTools.pinned(barTools).filter { $0.id != "videocall" || remoteGuests }, id: \.id) { t in
-                ToolBarWindowButton(title: t.title, symbol: t.symbol, windowID: t.id, help: t.title)
-                    .contextMenu { Button(L("바에서 제거")) { barTools = BarTools.removing(t.id, from: barTools) } }
+            let _ = (remoteGuests, hyperdeckOn, videohubOn)
+            let pinned = BarTools.tools(pins: barPins, used: barTools, usedOn: barToolsOn)
+            if !pinned.isEmpty {
+                // 3.0.2 (#147): names when they fit, else icons only (the name in the tooltip): never past the window
+                ViewThatFits(in: .horizontal) {
+                    pinnedTools(pinned, iconOnly: false)
+                    pinnedTools(pinned, iconOnly: true)
+                    pinnedMenu(pinned)          // the narrowest window: one button with the list
+                }
             }
             Spacer()
             // 2.9.6 (승훈): Audio Mixer toggle and ⋯ Tools sit at the right end of the bar
@@ -1076,7 +1164,7 @@ struct BottomBar: View {
 
             Menu {
                 Button(engine.multiCorderOn ? L("MultiCorder 녹화 중지") : L("MultiCorder 시작")) {
-                    if engine.multiCorderOn { engine.stopMultiCorder() } else { engine.startMultiCorder() }
+                    if engine.multiCorderOn { OutputBarButton.confirmStopMultiCorder { engine.stopMultiCorder() } } else { engine.clickStartMultiCorder() }
                 }
                 Button(L("MultiCorder 설정…")) { utilitySheet = .multiCorder }
                 Button(L("모든 출력 보기…")) { utilitySheet = .allOutputs }
@@ -1088,6 +1176,7 @@ struct BottomBar: View {
                 Button(L("H 타이틀 데스크")) { openTool("titledesk") }
                 Button("MultiLayouts") { openTool("multilayouts") }
                 if remoteGuests { Button("Remote Guests") { openTool("videocall") } }
+                Toggle(L("사용한 도구를 아래 바에 표시"), isOn: $barToolsOn)
                 Divider()
                 ToolWindowToggles()     // 2.9.4 v2: AUX / audio matrix / colour match / Stinger (✓ = open)
                 Divider()
@@ -1116,6 +1205,8 @@ struct BottomBar: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+            .overlay(FrameLossBorder(button: .tools))       // MultiCorder is in this menu
+            .encodeWarning(at: .tools, radius: Theme.radius)
             .help(L("도구: MultiCorder, 모든 출력, Overlay, 큐시트, 스케줄, 자막, 상황판, 스냅샷"))
 
             // 2.9.5 (승훈): no orange status text in the bar; Statistics moved to the far left
@@ -1141,6 +1232,9 @@ struct BottomBar: View {
 
 /// "Record ⚙" style toggle: main part starts/stops, gear opens settings.
 struct OutputBarButton: View {
+    @ObservedObject private var stop = RecordingStop.shared
+    private var stopped: Bool { kind == .record && stop.rec }
+    private let stopRed = Color(red: 1, green: 0.42, blue: 0.38)
     /// "The recording is running — stop it?" Cancel is the default (Return / Esc).
     /// 3.0.1: floating and non-modal (runModal held the main queue: API, Companion, tally); `stop` runs after [Stop].
     static func confirmStopRecording(_ go: @escaping () -> Void) {
@@ -1154,6 +1248,10 @@ struct OutputBarButton: View {
         cancel.keyEquivalent = "\r"
         stop.hasDestructiveAction = true
         NonModalAlert.show(a, id: "stopRecording", focus: true) { r in if r == .alertFirstButtonReturn { go() } }
+    }
+
+    static func confirmStopMultiCorder(_ go: @escaping () -> Void) {
+        LossConfirm.ask(L("MultiCorder가 녹화 중입니다. 정말 멈출까요?"), L("멈추면 입력별 녹화 파일이 모두 닫힙니다."), L("녹화 멈추기"), go: go)
     }
 
     /// "The stream is live — stop it?" Cancel is the default (Return / Esc).
@@ -1195,7 +1293,9 @@ struct OutputBarButton: View {
         } else {
         Ticker(every: 1) { ctx in
             HStack(spacing: 7) {
-                if on {
+                if stopped {
+                    Text(L("⚠ REC 멈춤")).foregroundColor(stopRed)
+                } else if on {
                     let diskWarn = kind == .record && engine.recordingSafety.diskWarning
                     Text("● " + short).foregroundColor(error || diskWarn ? .orange : Color(red: 1, green: 0.42, blue: 0.38))
                         .fixedSize().layoutPriority(2)      // 2.9.6: "● REC" always shows (R1)
@@ -1218,7 +1318,7 @@ struct OutputBarButton: View {
             .fixedSize(horizontal: true, vertical: false)   // 2.9.6: the pill keeps its width; the bar's spacer gives way
             .padding(.horizontal, 14)
             .frame(height: 30)
-            .background(on ? Theme.program.opacity(error ? 0.10 : 0.16) : Color.white.opacity(0.07))
+            .background(stopped ? .clear : on ? Theme.program.opacity(error ? 0.10 : 0.16) : Color.white.opacity(0.07))
         }
         }
     }
@@ -1231,12 +1331,18 @@ struct OutputBarButton: View {
         let disconnected = kind == .stream && engine.outputs.contains {
             kinds.contains($0.config.kind) && $0.running && $0.state != Int32(MC_STATE_RUNNING)
         }
+        // 3.0.6: connected, but the internet is slower than the bitrate: the same orange, other words
+        let wasLive = disconnected && engine.outputs.contains { $0.config.kind == .stream && $0.running && $0.state != Int32(MC_STATE_RUNNING) && $0.wasConnected }
+        let slowLine = kind == .stream && !disconnected && engine.outputs.contains { $0.config.kind == .stream && $0.running && $0.lineSlow }
         HStack(spacing: 0) {
             Button {
                 if !configured {
                     outputsSheet = kind
-                } else if !on && kind == .stream && engine.preflight().contains(where: { $0.level != .ok }) {
+                } else if !on && kind == .stream && engine.preflight().contains(where: { $0.level != .ok && !($0.group == "mac" && MacAppearance.shown) }) {
+                    MacAppearance.shown = true
                     preflight = true          // something needs a look before going live
+                } else if on && stopped && engine.outputs.allSatisfy({ $0.config.kind != .record || !$0.running || $0.config.returnFeed || $0.fault != nil }) {
+                    for k in kinds { engine.setOutputs(kind: k, running: false) }      // 3.0.2: nothing records: nothing to ask about
                 } else if on && kind == .record {
                     // a click on the running REC must not end the recording by accident
                     Self.confirmStopRecording { for k in kinds { engine.setOutputs(kind: k, running: false) } }
@@ -1244,20 +1350,21 @@ struct OutputBarButton: View {
                     // the same for a live stream: the audience would lose the broadcast
                     Self.confirmStopStream { for k in kinds { engine.setOutputs(kind: k, running: false) } }
                 } else {
-                    for k in kinds { engine.setOutputs(kind: k, running: !on) }
+                    if on { for k in kinds { engine.setOutputs(kind: k, running: false) } }
+                    else { engine.clickStart(kinds: kinds, at: kind == .record ? .record : .stream) }
                 }
             } label: {
-                if disconnected {
-                    BlinkingOrangeLabel(text: AppSkin.isMono ? "● STREAM" : title, mono: AppSkin.isMono)
+                if disconnected || slowLine {
+                    BlinkingLabel(text: AppSkin.isMono ? "● STREAM" : title, note: slowLine ? L("인터넷 느림") : wasLive ? L("끊김") : L("연결 안 됨"), mono: AppSkin.isMono)
                 } else if AppSkin.isMono {
                     monoLabel(on: on, error: error)
                 } else {
-                    Text(title)
+                    Text(on && stopped ? L("⚠ REC 멈춤") : title)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.white)
+                        .foregroundColor(on && stopped ? stopRed : .white)
                         .padding(.horizontal, 14)
                         .frame(height: 30)
-                        .background(on ? (error || (kind == .record && engine.recordingSafety.diskWarning) ? Color.orange : Theme.live) : Theme.button)
+                        .background(on && stopped ? .clear : on ? (error || (kind == .record && engine.recordingSafety.diskWarning) ? Color.orange : Theme.live) : Theme.button)
                 }
             }
             .buttonStyle(.plain)
@@ -1287,11 +1394,11 @@ struct OutputBarButton: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: AppSkin.isMono ? 15 : 3, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: AppSkin.isMono ? 15 : 3, style: .continuous)
-            .stroke(AppSkin.isMono ? (disconnected ? Color.orange.opacity(0.8) : on ? Theme.program.opacity(0.55) : Color.white.opacity(0.10)) : .clear, lineWidth: 1))
-        .help(disconnected ? L("송출 연결 안 됨 — 다시 연결하는 중 (설정에서 상태 확인)") : "")
+            .stroke(on && stopped ? stopRed : AppSkin.isMono ? (disconnected || slowLine ? BlinkingLabel.orange : on ? Theme.program.opacity(0.55) : Color.white.opacity(0.10)) : .clear, lineWidth: 1))
+        .help(disconnected ? L("송출 연결 안 됨 — 다시 연결하는 중 (설정에서 상태 확인)") : slowLine ? L("인터넷이 이 스트림의 비트레이트보다 느립니다 — 받는 쪽 화면이 깨질 수 있습니다") : "")
         .sheet(isPresented: $preflight) {
             PreflightSheet(proceedTitle: L("그래도 송출 시작"), onProceed: {
-                for k in kinds { engine.setOutputs(kind: k, running: true) }
+                engine.clickStart(kinds: kinds, at: kind == .record ? .record : .stream)
             })
             .environment(engine)
         }
@@ -1353,36 +1460,21 @@ struct FullscreenBarButton: View {
 }
 
 /// Bottom-bar shortcut to a tool window (Instant Replay, Scopes).
-/// Tools opened once from ⋯ Tools get a bar button again (as before 2.9.5 moved them into the menu);
-/// right-click › remove. Stored as comma-separated window ids.
-enum BarTools {
-    static let key = "barTools"
-    static let all: [(id: String, title: String, symbol: String)] = [
-        ("ptz", "PTZ", "video.circle"), ("ccu", "CCU", "camera.aperture"), ("talentcue", "Talent Cue", "text.bubble"),
-        ("videocue", "Video Cue", "play.rectangle"), ("titledesk", "Title Desk", "textformat"),
-        ("multilayouts", "MultiLayouts", "square.grid.2x2"), ("videocall", "Remote Guests", "person.2.wave.2"),
-    ]
-    private static func ids(_ raw: String) -> [String] { raw.split(separator: ",").map(String.init) }
-    static func pinned(_ raw: String) -> [(id: String, title: String, symbol: String)] {
-        let set = Set(ids(raw)); return all.filter { set.contains($0.id) }
-    }
-    static func adding(_ id: String, to raw: String) -> String { ids(raw).contains(id) ? raw : (ids(raw) + [id]).joined(separator: ",") }
-    static func removing(_ id: String, from raw: String) -> String { ids(raw).filter { $0 != id }.joined(separator: ",") }
-}
-
 struct ToolBarWindowButton: View {
     @Environment(\.openWindow) private var openWindow
     let title: String
     let symbol: String
     let windowID: String
     let help: String
+    var iconOnly = false        // 3.0.2 (#147): a narrow bar shows pinned tools as icons
+    var marked = false          // a tool the operator put there: blue edge
 
     var body: some View {
         let mono = AppSkin.isMono
         Button { openWindow(id: windowID) } label: {
             HStack(spacing: 5) {
                 Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
-                Text(title).font(.system(size: 12, weight: .semibold))
+                if !iconOnly { Text(title).font(.system(size: 12, weight: .semibold)) }
             }
             .lineLimit(1).fixedSize()
             .foregroundColor(.white)
@@ -1392,7 +1484,7 @@ struct ToolBarWindowButton: View {
             .clipShape(RoundedRectangle(cornerRadius: mono ? 15 : Theme.radius, style: .continuous))
             .hmBevel(cornerRadius: mono ? 15 : Theme.radius)
             .overlay(RoundedRectangle(cornerRadius: mono ? 15 : Theme.radius, style: .continuous)
-                .stroke(mono ? Color.white.opacity(0.10) : .clear, lineWidth: 1))
+                .strokeBorder(marked ? Color.accentColor : (mono ? Color.white.opacity(0.10) : .clear), lineWidth: marked ? 1.5 : 1))
         }
         .buttonStyle(.plain)
         .help(help)
@@ -1423,7 +1515,7 @@ struct MultiCorderSheet: View {
                         Text("HEVC").tag("hevc")
                         Text("ProRes 422").tag("prores")
                     }
-                    Picker(L("컨테이너"), selection: Bindable(engine).multiCorderSettings.container) {
+                    Picker(L("컨테이너"), selection: engine.multiCorderSettings.videoCodec == "prores" ? .constant("mov") : Bindable(engine).multiCorderSettings.container) {
                         Text("MOV").tag("mov")
                         Text("MP4").tag("mp4")
                         Text("MPEG-TS").tag("ts")
@@ -1432,9 +1524,13 @@ struct MultiCorderSheet: View {
                     NumberField(L("비트레이트"), value: Bindable(engine).multiCorderSettings.videoKbps, in: 2000...150000, unit: "kbps", step: 2000)
                     DiskTestRow(folder: engine.multiCorderSettings.folder)
                 }
+                Section { EncodeLoadSection() }
                 Section(L("녹화할 입력")) {
                     ForEach(engine.inputs) { i in
                         MultiCorderInputRow(input: i, number: engine.number(of: i))
+                    }
+                    if let note = engine.isoDelayNote {
+                        Text(note).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -1467,21 +1563,29 @@ struct MultiCorderInputRow: View {
 struct KeyboardShortcuts: View {
     @Environment(SwitcherEngine.self) var engine
 
+    /// 3.0.2: a key held down repeats: Space flipped Program back and forth.
+    private func once(_ run: () -> Void) {
+        if TypingKeys.toField() { return }      // 3.0.5: a field has the cursor: Space / Return are typed there, no cut
+        if let ev = NSApp.currentEvent, ev.type == .keyDown, ev.isARepeat { return }
+        run()
+    }
+
     var body: some View {
         ZStack {
-            Button("Cut") { engine.cut() }.keyboardShortcut(.space, modifiers: [])
-            Button("Quick Play") { engine.transition(slot: 1) }.keyboardShortcut(.return, modifiers: [])
-            Button("FTB") { engine.toggleFTB() }.keyboardShortcut("b", modifiers: [.command, .shift])
+            Button("Cut") { once { engine.cut() } }.keyboardShortcut(.space, modifiers: [])
+            Button("Quick Play") { once { engine.transition(slot: 1) } }.keyboardShortcut(.return, modifiers: [])
+            Button("FTB") { once { AirKeyConfirm.run("FadeToBlack", [:], engine) { engine.toggleFTB() } } }.keyboardShortcut("b", modifiers: [.command, .shift])
             ForEach(1..<5) { n in
-                Button("Transition \(n)") { engine.transition(slot: n) }
+                Button("Transition \(n)") { once { engine.transition(slot: n) } }
                     .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: [.option])
             }
             ForEach(1..<5) { n in    // 2.9.4: Stinger 1–4 (⌥1–4 are the transitions; ⇧ changes the digit)
-                Button("Stinger \(n)") { engine.stinger(n) }
+                Button("Stinger \(n)") { once { engine.stinger(n) } }
                     .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: [.control, .option])
             }
             ForEach(1..<10) { n in
                 Button("Preview \(n)") {
+                    if TypingKeys.toField() { return }      // a digit typed into a field
                     if engine.inputs.count >= n { engine.setPreview(engine.inputs[n - 1].id) }
                 }
                 .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: [])
@@ -1494,6 +1598,7 @@ struct KeyboardShortcuts: View {
         .frame(width: 0, height: 0)
         .opacity(0)
         .accessibilityHidden(true)
+        .onAppear { TypingKeys.install(windowID: ShortcutManager.windowID) }
     }
 }
 
@@ -1542,7 +1647,7 @@ struct DelayStatusChips: View {
     @Environment(SwitcherEngine.self) var engine
 
     var body: some View {
-        ForEach(engine.outputs.filter { $0.running && $0.config.delaySeconds > 0 }) { o in
+        ForEach(engine.outputs.filter { $0.running && $0.runOrStored.delaySeconds > 0 }) { o in
             DelayChip(output: o)
         }
     }
@@ -1577,8 +1682,8 @@ private struct DelayChip: View {
                     .background(Theme.live)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                     .hmBevel(cornerRadius: Theme.radius)
-                    .help(L("지연 중인 구간을 버리고 바로 실시간으로 내보냅니다 (아직 안 나간 장면이 시청자에게 가지 않음)"))
-                    .confirmationDialog(L("지연 구간을 버릴까요?"), isPresented: $confirm) {
+                    .help(L("딜레이 중인 구간을 버리고 바로 실시간으로 내보냅니다 (아직 안 나간 장면이 시청자에게 가지 않음)"))
+                    .confirmationDialog(L("딜레이 구간을 버릴까요?"), isPresented: $confirm) {
                         Button(L("DUMP — 지금 실시간으로"), role: .destructive) { output.dumpDelay() }
                     }
             }
@@ -1587,8 +1692,10 @@ private struct DelayChip: View {
 }
 
 /// STREAM button while a stream is on but not connected: orange, blinking once a second.
-struct BlinkingOrangeLabel: View {
+struct BlinkingLabel: View {
+    static let orange = Color(red: 0.96, green: 0.52, blue: 0.04)
     let text: String
+    let note: String
     let mono: Bool
 
     var body: some View {
@@ -1596,14 +1703,14 @@ struct BlinkingOrangeLabel: View {
             let lit = Int(ctx.date.timeIntervalSinceReferenceDate * 2) % 2 == 0
             HStack(spacing: 6) {
                 Text(text)
-                Text(L("연결 안 됨")).font(.system(size: 10, weight: .semibold))
+                Text(note).font(.system(size: 10, weight: .semibold))
             }
             .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(lit ? .white : .orange)
+            .foregroundColor(lit ? .white : Self.orange)
             .lineLimit(1)
             .padding(.horizontal, 14)
             .frame(height: 30)
-            .background(lit ? Color.orange : Color.orange.opacity(0.18))
+            .background(lit ? Self.orange : Self.orange.opacity(0.18))
         }
     }
 }
@@ -1636,6 +1743,7 @@ private struct MixerLinkButton: View {
                             engine.applyRemoteControl()
                             remoteOn = APIAccess.enabled
                         }
+                        LinkButtonNote()
                     } else {
                         Text(link).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                         HStack {

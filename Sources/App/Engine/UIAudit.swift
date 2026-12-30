@@ -15,7 +15,7 @@ enum UIAudit {
                                "on air", "record", "reset", "초기화", "기본값", "export", "내보내기", "connect", "연결",
                                "닫기", "close", "취소", "cancel", "새 프로젝트", "new project", "열기", "open…", "체험 시작",
                                "start demo", "돌아가기", "back to my project", "go live", "external", "external display", "multicorder",
-                               "upload", "업로드", "install", "설치", "download", "내려받", "update", "업데이트", "github",
+                               "upload", "업로드", "install", "설치", "download", "내려받", "update", "업데이트", "되돌리기", "go back", "github",
                                "website", "웹사이트", "report", "보고", "fullscreen", "전체 화면", "browse", "찾아보기",
                                "choose…", "선택…", "파일", "file", "folder", "폴더", "camera", "카메라 권한", "permission", "권한",
                                "restart", "다시 시작", "relaunch", "send", "보내기", "call", "통화", "fade to black", "ftb"]
@@ -29,14 +29,22 @@ enum UIAudit {
 
     // NSObject's attribute API: SwiftUI's accessibility elements answer it, and it needs no casts per element class
     private static func attr(_ e: Any, _ a: NSAccessibility.Attribute) -> Any? { (e as? NSObject)?.accessibilityAttributeValue(a) }
-    private static func kids(_ e: Any) -> [Any] { attr(e, .children) as? [Any] ?? [] }
+    // 3.0.2: both ways in. On macOS 27 the old one leaves out most of SwiftUI's buttons (REC, CUT, AUTO)
+    private static func kids(_ e: Any) -> [Any] {
+        var out = attr(e, .children) as? [Any] ?? [], seen = Set(out.map { ObjectIdentifier($0 as AnyObject) })
+        for c in (e as? NSAccessibilityProtocol)?.accessibilityChildren() ?? [] where seen.insert(ObjectIdentifier(c as AnyObject)).inserted { out.append(c) }
+        return out
+    }
     private static func role(_ e: Any) -> NSAccessibility.Role? {
-        (attr(e, .role) as? String).map { NSAccessibility.Role(rawValue: $0) }
+        (attr(e, .role) as? String).map { NSAccessibility.Role(rawValue: $0) } ?? (e as? NSAccessibilityProtocol)?.accessibilityRole()
     }
     private static func label(_ e: Any) -> String {
         for a in [NSAccessibility.Attribute.description, .title, .help, .value] {
             if let s = attr(e, a) as? String, !s.isEmpty { return s }
         }
+        if let p = e as? NSAccessibilityProtocol { for s in [p.accessibilityLabel(), p.accessibilityTitle()] { if let s, !s.isEmpty { return s } } }
+        // a plain text button in a hidden window has no name of its own: the text inside it
+        for c in kids(e) { if role(c) == .staticText { let s = label(c); if !s.isEmpty { return s } } }
         return ""
     }
     private static func enabled(_ e: Any) -> Bool { attr(e, .enabled) as? Bool ?? true }
@@ -88,6 +96,32 @@ enum UIAudit {
             return x.range(of: "(^|[^a-z])" + NSRegularExpression.escapedPattern(for: w) + "($|[^a-z])",
                            options: .regularExpression) != nil
         }
+    }
+
+    /// 3.0.2 QC (TestPressButton): one button of one window, pressed through accessibility (what a click does).
+    /// `match` = a part of its label, `nth` = which of the matches (1-based). Returns the pressed label, or the labels
+    /// of that window's buttons when nothing matched.
+    static func pressOne(window: String, match: String, nth: Int, frameOnly: Bool = false) -> String {
+        // SwiftUI makes its accessibility elements only once something asks for them this way; a first call may still find few
+        NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        let hidden = NSApp.isHidden      // QC runs it hidden: its windows are there, but none is visible
+        guard let w = NSApp.windows.first(where: { ($0.isVisible || hidden) && ($0.title.localizedCaseInsensitiveContains(window)
+                || ($0.identifier?.rawValue ?? "").localizedCaseInsensitiveContains(window)) }) else { return "no window " + window }
+        let all = controls(w)
+        let hits = match == "*" ? all : all.filter { $0.label.localizedCaseInsensitiveContains(match) }     // * = the nth button of all
+        guard nth >= 1, nth <= hits.count else { return "no match; buttons: " + all.map(\.label).joined(separator: " | ") }
+        if frameOnly {
+            // where it is, in the window's content points from the top-left (what ClickWindow takes): the element's
+            // accessibility frame (screen, top-left origin) minus the content view's top-left on the same screen
+            guard let pos = (attr(hits[nth - 1].el, .position) as? NSValue)?.pointValue,
+                  let size = (attr(hits[nth - 1].el, .size) as? NSValue)?.sizeValue, let cv = w.contentView,
+                  let primary = NSScreen.screens.first else { return "no frame" }
+            let c = w.convertToScreen(cv.convert(cv.bounds, to: nil))
+            let x = pos.x - c.minX, y = pos.y - (primary.frame.maxY - c.maxY)
+            return String(format: "frame %.1f,%.1f,%.1f,%.1f", x, y, size.width, size.height)
+        }
+        doPress(hits[nth - 1].el)
+        return "pressed: " + hits[nth - 1].label
     }
 
     /// Value=file[,press][,window id or title part]

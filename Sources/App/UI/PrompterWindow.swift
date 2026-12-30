@@ -122,8 +122,9 @@ struct PrompterWindow: View {
     private var editor: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let s = selected, let i = draft.index(of: s) {
-                TextField(L("블록 이름"), text: $draft.blocks[i].name).textFieldStyle(.roundedBorder).font(.headline)
-                TextEditor(text: $draft.blocks[i].text)
+                let block = $draft.blocks.row(i)      // by id: the cursor may still be in a block that was deleted
+                TextField(L("블록 이름"), text: block.name).textFieldStyle(.roundedBorder).font(.headline)
+                TextEditor(text: block.text)
                     .font(.system(size: 15))
                     .scrollContentBackground(.hidden).background(Color.black.opacity(0.25))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -394,10 +395,11 @@ struct PrompterPreview: NSViewRepresentable {
 
 /// Keys while the Teleprompter window is in front and no text field is being typed in.
 private struct PrompterKeys: NSViewRepresentable {
-    func makeNSView(context: Context) -> KeyView { KeyView() }
-    func updateNSView(_ v: KeyView, context: Context) {}
+    func makeNSView(context: Context) -> KeyView { let v = KeyView(); v.tool = context.environment.viewerTool; return v }
+    func updateNSView(_ v: KeyView, context: Context) { v.tool = context.environment.viewerTool }
 
     final class KeyView: NSView {
+        var tool: ToolKind?
         private var monitor: Any?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -411,6 +413,8 @@ private struct PrompterKeys: NSViewRepresentable {
                     return ev
                 }
                 if !ev.modifierFlags.intersection([.command, .control, .option]).isEmpty { return ev }
+                if !ToolKeys.shared.allows(self.tool) { return ev }     // ToolViewer: another tool was clicked last
+                if ShortcutManager.shared.claim(ev) != nil { return ev }     // the operator's shortcut
                 let e = PrompterEngine.shared
                 switch ev.keyCode {
                 case 49: e.toggle()                 // space
@@ -560,12 +564,13 @@ private struct PrompterNetwork: View {
             if on && !remoteOn {
                 Text(L("원격 제어가 꺼져 있어 링크가 열리지 않습니다.")).font(.caption).foregroundColor(.orange)
                 Button(L("원격 제어 켜기")) { APIAccess.enableForLinks(); engine.applyRemoteControl(); remoteOn = APIAccess.enabled }
+                LinkButtonNote()
             }
             if on {
                 PrompterLinkRow(title: L("제어 링크 (PIN 필요)"), link: PrompterRemote.controlLink)
                 HStack(spacing: 12) {
                     Text("PIN").foregroundColor(.secondary)
-                    Text(pr.pin).font(.system(size: 26, weight: .bold, design: .monospaced))
+                    Text(PrompterPairing.shown(pr.pin)).font(.system(size: 26, weight: .bold, design: .monospaced))
                     Spacer()
                     if pr.remoteControl { Label(L("브라우저가 제어 중"), systemImage: "dot.radiowaves.left.and.right").foregroundColor(.green) }
                     Button(L("제어 가져오기")) { pr.takeOver() }

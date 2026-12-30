@@ -1,6 +1,7 @@
 import Foundation
 import Metal
 import CoreVideo
+import QuartzCore
 import IOSurface
 import CoreGraphics
 import CoreText
@@ -278,8 +279,30 @@ final class MetalMixer {
     /// Writable textures for the pool's IOSurfaces (the pool recycles a handful of surfaces,
     /// so we build each MTLTexture once instead of every frame).
     /// Output texture per pool buffer, with the flush round it was last used in (render thread only).
-    private var outTextures: [IOSurfaceID: (tex: MTLTexture, round: Int)] = [:]
-    private var flushRound = 0
+    private var outTextures: [IOSurfaceID: (tex: MTLTexture, used: CFTimeInterval, bytes: Int)] = [:]
+    /// A texture used lately belongs to a buffer that is alive anyway: dropping it saves nothing, and it would be made again for the
+    /// next frame. Only older ones can hold memory on their own: gone after 2 s, earlier when they hold over 1/32 of the Mac's memory.
+    private static let textureMemory = Int(ProcessInfo.processInfo.physicalMemory / 32)
+    private static let textureAge = 2.0, textureBusy = 0.25
+    /// Letting go of a texture costs a kernel call each: 65 at once held up Program for 12-20 ms while a blocked
+    /// disk kept many buffers in use. They are let go here instead, never on the render thread.
+    private static let textureRelease = DispatchQueue(label: "HongMix.textures", qos: .utility)
+    private func letGo(_ old: [MTLTexture]) {
+        guard !old.isEmpty else { return }
+        Self.textureRelease.asyncAfter(deadline: .now() + 0.1) { withExtendedLifetime(old) {} }      // later, so that the last reference is this one
+    }
+    private func trimTextures(_ now: CFTimeInterval) {
+        var old: [MTLTexture] = [], idle: [(id: IOSurfaceID, used: CFTimeInterval, bytes: Int)] = []
+        for (k, e) in outTextures where now - e.used > Self.textureBusy { idle.append((k, e.used, e.bytes)) }
+        var held = idle.reduce(0) { $0 + $1.bytes }
+        guard held > Self.textureMemory || idle.contains(where: { now - $0.used > Self.textureAge }) else { return }
+        for e in idle.sorted(by: { $0.used < $1.used }) {
+            guard now - e.used > Self.textureAge || held > Self.textureMemory else { break }
+            if let gone = outTextures.removeValue(forKey: e.id) { old.append(gone.tex) }
+            held -= e.bytes
+        }
+        letGo(old)
+    }
 
     init?(format: VideoFormat) {
         self.format = format
@@ -522,7 +545,7 @@ final class MetalMixer {
     /// first wait takes the time and the rest return at once; each is still checked, never assumed.
     private func waitPending() {
         guard !pending.isEmpty else { return }
-        for c in pending { c.waitUntilCompleted() }
+        for c in pending { waitNoted(c) }
         pending.removeAll(keepingCapacity: true)
     }
 
@@ -537,6 +560,16 @@ final class MetalMixer {
         return c
     }
 
+    /// 3.0.6: waits over 6 ms of this tick, in seconds: until the GPU began, its work, until this thread went on (render thread).
+    var slowWaits: [(queue: Double, gpu: Double, wake: Double)] = []
+
+    private func waitNoted(_ c: MTLCommandBuffer) {
+        let from = CACurrentMediaTime()
+        c.waitUntilCompleted()
+        let to = CACurrentMediaTime()
+        if to - from > 0.006, slowWaits.count < 8 { slowWaits.append((c.gpuStartTime - from, c.gpuEndTime - c.gpuStartTime, to - c.gpuEndTime)) }
+    }
+
     private func submit(_ cmd: MTLCommandBuffer, keep: [CVMetalTexture], wait: Bool? = nil) {
         if !SwitcherEngine.legacyGPUWaits {
             gpuOrderValue &+= 1
@@ -546,7 +579,7 @@ final class MetalMixer {
         if !mustWait, !keep.isEmpty { cmd.addCompletedHandler { _ in withExtendedLifetime(keep) {} } }  // before commit
         cmd.commit()
         if mustWait {
-            cmd.waitUntilCompleted()
+            waitNoted(cmd)
             withExtendedLifetime(keep) {}
             waitPending()          // earlier ones are done by now (same queue): only empties the list
         } else {
@@ -557,10 +590,11 @@ final class MetalMixer {
     private func outputTexture(_ pb: CVPixelBuffer) -> MTLTexture? {
         guard let surf = CVPixelBufferGetIOSurface(pb)?.takeUnretainedValue() else { return nil }
         let id = IOSurfaceGetID(surf)
-        if let e = outTextures[id], e.tex.iosurface === surf { outTextures[id]!.round = flushRound; return e.tex }
+        let now = CACurrentMediaTime()
+        if let e = outTextures[id], e.tex.iosurface === surf { outTextures[id]!.used = now; return e.tex }
         guard let t = ctx.writableTexture(for: pb) else { return nil }
-        if outTextures.count > 64 { outTextures.removeAll() }
-        outTextures[id] = (t, flushRound)
+        if let same = outTextures.updateValue((t, now, IOSurfaceGetAllocSize(surf)), forKey: id) { letGo([same.tex]) }
+        trimTextures(now)
         return t
     }
 
@@ -643,18 +677,19 @@ final class MetalMixer {
     }
 
     /// Renders tiles into a new frame (black background), labels included.
-    func renderTiles(_ tiles: [TileSpec]) -> CVPixelBuffer? { renderTiles(batch: [tiles]).first ?? nil }
+    /// `view`: the MultiView they belong to.
+    func renderTiles(_ tiles: [TileSpec], view: UUID? = nil) -> CVPixelBuffer? { renderTiles(batch: [tiles], view: view).first ?? nil }
 
     /// Several tile frames in one command buffer: the render thread waits for the GPU once per batch
     /// instead of once per frame (MultiCorder ISO recordings).
-    func renderTiles(batch: [[TileSpec]]) -> [CVPixelBuffer?] {
+    func renderTiles(batch: [[TileSpec]], view: UUID? = nil) -> [CVPixelBuffer?] {
         guard !batch.isEmpty, let cmd = orderedCommand() else { return batch.map { _ in nil } }
         var keep: [CVMetalTexture] = []
         var cpuLabels: [(CVPixelBuffer, [TileSpec])] = []
         let outs = batch.map { tiles -> CVPixelBuffer? in
             guard let out = encodeTiles(tiles, cmd, &keep) else { return nil }
             // labelImage skips tiles without a label: no filtered copy of the list per frame
-            if tiles.contains(where: { $0.label != nil }), !encodeLabels(tiles, into: out, cmd) {
+            if tiles.contains(where: { $0.label != nil }), !encodeLabels(tiles, view, into: out, cmd) {
                 cpuLabels.append((out, tiles.filter { $0.label != nil }))
             }
             return out
@@ -721,6 +756,9 @@ final class MetalMixer {
         let below, centered, live: Bool
     }
     private var labelCache: [LabelKey: LabelImage] = [:]
+    /// The label a cell showed last, per MultiView: two of them have cells at the same place.
+    private struct LabelPlace: Hashable { let view: UUID?; let x, y, w, h: CGFloat; let below: Bool }
+    private var lastLabels: [LabelPlace: LabelImage] = [:]
     private lazy var labelPipeline: MTLRenderPipelineState? = {
         let rd = MTLRenderPipelineDescriptor()
         rd.vertexFunction = ctx.library.makeFunction(name: "displayVertex")
@@ -736,9 +774,9 @@ final class MetalMixer {
     }()
 
     /// Blends the tiles' labels over `out` (encoded after the tiles). False: no GPU path, draw on the CPU.
-    private func encodeLabels(_ tiles: [TileSpec], into out: CVPixelBuffer, _ cmd: MTLCommandBuffer) -> Bool {
+    private func encodeLabels(_ tiles: [TileSpec], _ view: UUID?, into out: CVPixelBuffer, _ cmd: MTLCommandBuffer) -> Bool {
         guard let pso = labelPipeline, let outTex = outputTexture(out) else { return false }
-        let images = tiles.compactMap { labelImage($0) }
+        let images = tiles.compactMap { labelImage($0, view) }
         guard !images.isEmpty else { return true }
         let rp = MTLRenderPassDescriptor()
         rp.colorAttachments[0].texture = outTex
@@ -784,13 +822,14 @@ final class MetalMixer {
 
     /// A label drawn once into its own small bitmap, placed on the frame's pixel grid so the bar's
     /// (fractional) edges and the text land exactly where the CPU path draws them.
-    private func labelImage(_ tile: TileSpec) -> LabelImage? {
+    private func labelImage(_ tile: TileSpec, _ view: UUID?) -> LabelImage? {
         guard let text = tile.label else { return nil }
         let W = format.width, H = format.height
         let r = tile.rect
         let key = LabelKey(text: text, x: r.minX, y: r.minY, w: r.width, h: r.height,
                            below: tile.labelBelow, centered: tile.labelCentered, live: tile.labelLive)
-        if let im = labelCache[key] { return im }
+        let place = LabelPlace(view: view, x: r.minX, y: r.minY, w: r.width, h: r.height, below: tile.labelBelow)
+        if let im = labelCache[key] { rememberLabel(im, place); return im }
         let barH = MultiViewConfig.labelBarHeight(frameHeight: CGFloat(H))
         let fontSize = barH / 1.5
         let line = labelLine(text, fontSize: fontSize, maxWidth: r.width - fontSize, live: tile.labelLive)
@@ -804,7 +843,8 @@ final class MetalMixer {
                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info) else { return nil }
         // frame rows are flipped in CG: frame y = bar.maxY sits at bitmap y = y1 - bar.maxY
         let local = CGRect(x: bar.minX - CGFloat(x0), y: CGFloat(y1) - bar.maxY, width: bar.width, height: bar.height)
-        drawLabel(line, below: tile.labelBelow, bar: local, fontSize: fontSize, in: cg)
+        // a title is being painted at this moment (TitleInk): this frame keeps the label that was there, the next one tries again
+        guard TitleInk.paintIfFree({ drawLabel(line, below: tile.labelBelow, bar: local, fontSize: fontSize, in: cg) }) else { return lastLabels[place] }
         guard let data = cg.data else { return nil }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: bw, height: bh, mipmapped: false)
         d.usage = [.shaderRead]
@@ -813,7 +853,14 @@ final class MetalMixer {
         if labelCache.count >= 256 { labelCache.removeAll() }
         let im = LabelImage(texture: tex, x: x0, y: y0)
         labelCache[key] = im
+        rememberLabel(im, place)
         return im
+    }
+
+    private func rememberLabel(_ im: LabelImage, _ place: LabelPlace) {
+        if lastLabels[place]?.texture === im.texture { return }
+        if lastLabels.count >= 256 { lastLabels.removeAll() }     // cells of MultiViews that are gone
+        lastLabels[place] = im
     }
 
     /// The label text; a name wider than `maxWidth` ends in "…" (it never runs past the cell).
@@ -861,9 +908,7 @@ final class MetalMixer {
     func flushCache() {
         waitPending()          // nothing in flight may still use a texture the flush lets go
         CVMetalTextureCacheFlush(readCache, 0)
-        // a texture keeps its buffer's memory alive: drop the ones not used since the last flush (the pool
-        // freed those buffers, e.g. a MultiView switched off), instead of holding up to 64 until a mass purge
-        outTextures = outTextures.filter { $0.value.round == flushRound }
-        flushRound &+= 1
+        // a texture keeps its buffer's memory alive: drop the ones the pool no longer uses (e.g. a MultiView switched off)
+        trimTextures(CACurrentMediaTime())
     }
 }

@@ -1,6 +1,8 @@
 #define MC_SRT_INTERNAL 1
 #include "mc_srt.h"
 #include "mc_util.h"
+#include "mc_core.h"
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,7 +32,48 @@ struct mc_srt {
     double win_loss_pct;
     uint8_t pend[1500];          // remainder of a message when the caller asked for less than 1316 bytes
     int pend_off, pend_len;
+    int64_t given;               // sender, its own thread only: bytes handed to libsrt
+    int limited;
+    int64_t maxbw;               // before mc_srt_limit
+    int64_t tr_rx_ns, tr_wait_us;   // QC picture trace (input thread only)
+    int port_held;               // listener: its port in g_ports, else 0
+    char port_host[64];
 };
+
+/* The ports this app listens on, from the start of the wait until the link is closed. libsrt itself refuses a second listener
+ * only while the first still waits; later both would share the port, and a receiver that comes back could land on the wrong output. */
+#define MAX_PORTS 128
+static struct { int port; char host[64]; } g_ports[MAX_PORTS];
+static pthread_mutex_t g_ports_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int any_host(const char *h) { return !*h || !strcmp(h, "0.0.0.0") || !strcmp(h, "::"); }
+
+static int port_claim(mc_srt *s, const char *host, int port) {
+    char h[64];
+    snprintf(h, sizeof(h), "%s", any_host(host) ? "" : host);
+    int slot = -1, busy = 0;
+    pthread_mutex_lock(&g_ports_lock);
+    for (int i = 0; i < MAX_PORTS && !busy; i++) {
+        if (!g_ports[i].port) { if (slot < 0) slot = i; continue; }
+        busy = g_ports[i].port == port && (!*h || !*g_ports[i].host || !strcmp(h, g_ports[i].host));
+    }
+    if (!busy && slot >= 0) {
+        g_ports[slot].port = s->port_held = port;
+        memcpy(g_ports[slot].host, h, sizeof(h));
+        memcpy(s->port_host, h, sizeof(h));
+    }
+    pthread_mutex_unlock(&g_ports_lock);
+    return !busy;
+}
+
+static void port_release(mc_srt *s) {
+    if (!s->port_held) return;
+    pthread_mutex_lock(&g_ports_lock);
+    for (int i = 0; i < MAX_PORTS; i++)
+        if (g_ports[i].port == s->port_held && !strcmp(g_ports[i].host, s->port_host)) { g_ports[i].port = 0; break; }
+    pthread_mutex_unlock(&g_ports_lock);
+    s->port_held = 0;
+}
 
 static pthread_once_t g_srt_once = PTHREAD_ONCE_INIT;
 static void srt_init_once(void) { srt_startup(); srt_setloglevel(3 /* LOG_ERR */); }
@@ -79,9 +122,10 @@ static int resolve(const char *host, int port, struct sockaddr_storage *ss, int 
     return 0;
 }
 
-static void set_opts(SRTSOCKET s, const char *q, int is_sender, int *latency_ms_out) {
+/* -1 = the library does not take the passphrase (it must have 10-79 characters): without it, everything would go out unencrypted. */
+static int set_opts(SRTSOCKET s, const char *q, int is_sender, int *latency_ms_out) {
     char v[512];
-    int yes = 1, no = 0;
+    int yes = 1, no = 0, ok = 0;
     SRT_TRANSTYPE tt = SRTT_LIVE;
     srt_setsockflag(s, SRTO_TRANSTYPE, &tt, sizeof(tt));
     srt_setsockflag(s, SRTO_SENDER, is_sender ? &yes : &no, sizeof(int));
@@ -94,18 +138,42 @@ static void set_opts(SRTSOCKET s, const char *q, int is_sender, int *latency_ms_
     srt_setsockflag(s, SRTO_LATENCY, &latency, sizeof(int));
     *latency_ms_out = latency;
     url_param(q, "passphrase", v, sizeof(v));
-    if (*v) srt_setsockflag(s, SRTO_PASSPHRASE, v, (int)strlen(v));
+    size_t pl = strlen(v);      // checked here too: some libsrt versions take 80, others do not
+    if (pl && (srt_setsockflag(s, SRTO_PASSPHRASE, v, (int)pl) == SRT_ERROR || pl < 10 || pl > 79)) ok = -1;
     url_param(q, "pbkeylen", v, sizeof(v));
     if (*v) { int k = atoi(v); srt_setsockflag(s, SRTO_PBKEYLEN, &k, sizeof(int)); }
     url_param(q, "streamid", v, sizeof(v));
     if (*v) srt_setsockflag(s, SRTO_STREAMID, v, (int)strlen(v));
     url_param(q, "maxbw", v, sizeof(v));
     if (*v) { int64_t bw = atoll(v); srt_setsockflag(s, SRTO_MAXBW, &bw, sizeof(bw)); }
+    /* 3.0.6: more of libsrt's own settings, by its names, for those who know them (as OBS and ffmpeg take them). Left out = its defaults.
+       inputbw in bytes a second as there. A value libsrt refuses is left out and noted. */
+    static const struct { const char *name; SRT_SOCKOPT opt; int wide; } more[] = {
+        { "inputbw", SRTO_INPUTBW, 1 }, { "mininputbw", SRTO_MININPUTBW, 1 }, { "oheadbw", SRTO_OHEADBW, 0 }, { "snddropdelay", SRTO_SNDDROPDELAY, 0 },
+        { "rcvlatency", SRTO_RCVLATENCY, 0 }, { "peerlatency", SRTO_PEERLATENCY, 0 }, { "lossmaxttl", SRTO_LOSSMAXTTL, 0 }, { "fc", SRTO_FC, 0 },
+        { "sndbuf", SRTO_SNDBUF, 0 }, { "rcvbuf", SRTO_RCVBUF, 0 }, { "iptos", SRTO_IPTOS, 0 }, { "ipttl", SRTO_IPTTL, 0 } };
+    for (size_t i = 0; i < sizeof(more) / sizeof(more[0]); i++) {
+        url_param(q, more[i].name, v, sizeof(v));
+        if (!*v) continue;
+        int64_t w = atoll(v); if (w > 10000 && (strstr(more[i].name, "latency") || strstr(more[i].name, "delay"))) w /= 1000;      /* FFmpeg-style µs, as latency above */
+        int n = (int)w;
+        if (srt_setsockflag(s, more[i].opt, more[i].wide ? (void *)&w : (void *)&n, more[i].wide ? (int)sizeof(w) : (int)sizeof(n)) == SRT_ERROR)
+            fprintf(stderr, "mc_srt: %s=%s was not taken: %s\n", more[i].name, v, srt_getlasterror_str());
+    }
     int conntimeo = 4000;
     srt_setsockflag(s, SRTO_CONNTIMEO, &conntimeo, sizeof(int));
     int to = 200;
     srt_setsockflag(s, SRTO_RCVTIMEO, &to, sizeof(int));
     srt_setsockflag(s, SRTO_SNDTIMEO, &to, sizeof(int));
+    return ok;
+}
+
+/* A sender must not go on without its passphrase. (An input that received so far still does: nothing of ours leaves the Mac.) */
+static mc_srt *refused(mc_srt *s, SRTSOCKET sock, char *err, int errlen) {
+    snprintf(err, errlen, "SRT 암호는 10–79자여야 합니다");
+    srt_close(sock);
+    mc_srt_close(s);
+    return NULL;
 }
 
 static void peer_name(SRTSOCKET s, char *out, size_t n) {
@@ -159,8 +227,13 @@ mc_srt *mc_srt_open(const char *url, int is_sender, int (*interrupt)(void *), vo
     struct sockaddr_storage addr;
     int alen = 0;
     if (strcmp(mode, "listener") == 0) {
+        if (!port_claim(s, host, port)) {
+            snprintf(err, errlen, "SRT 포트 %d번은 다른 입력이나 출력이 이미 쓰고 있습니다", port);
+            mc_srt_close(s);
+            return NULL;
+        }
         SRTSOCKET ls = srt_create_socket();
-        set_opts(ls, q, is_sender, &s->latency_ms);
+        if (set_opts(ls, q, is_sender, &s->latency_ms) < 0 && is_sender) return refused(s, ls, err, errlen);
         if (resolve(hl ? host : "0.0.0.0", port, &addr, &alen) < 0 || srt_bind(ls, (struct sockaddr *)&addr, alen) < 0 ||
             srt_listen(ls, 1) < 0) {
             snprintf(err, errlen, "SRT 리스너 열기 실패 (포트 %d): %s", port, srt_getlasterror_str());
@@ -187,6 +260,9 @@ mc_srt *mc_srt_open(const char *url, int is_sender, int (*interrupt)(void *), vo
                 SRTSOCKET a = srt_accept(ls, (struct sockaddr *)&pa, &pl);
                 if (a != SRT_INVALID_SOCK) {
                     s->sock = a;
+                    // one link per port: left open, a second sender would get "connected" and be ignored; now it is refused
+                    srt_close(ls);
+                    s->listen_sock = SRT_INVALID_SOCK;
                     break;
                 }
             }
@@ -194,7 +270,7 @@ mc_srt *mc_srt_open(const char *url, int is_sender, int (*interrupt)(void *), vo
         srt_epoll_release(eid);
     } else {
         SRTSOCKET cs = srt_create_socket();
-        set_opts(cs, q, is_sender, &s->latency_ms);
+        if (set_opts(cs, q, is_sender, &s->latency_ms) < 0 && is_sender) return refused(s, cs, err, errlen);
         if (strcmp(mode, "rendezvous") == 0) {
             int yes = 1;
             srt_setsockflag(cs, SRTO_RENDEZVOUS, &yes, sizeof(int));
@@ -238,7 +314,12 @@ int mc_srt_read(mc_srt *s, uint8_t *buf, int size) {
     for (;;) {
         if (s->interrupt && s->interrupt(s->opaque)) return AVERROR_EXIT;
         int direct = size >= 1500;
+        int64_t q0 = mc_pic_trace_on() ? mc_now_us() : 0;
         int n = srt_recvmsg(s->sock, direct ? (char *)buf : (char *)s->pend, direct ? size : (int)sizeof(s->pend));
+        if (q0) {
+            s->tr_wait_us += mc_now_us() - q0;
+            if (n > 0) s->tr_rx_ns = (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        }
         if (n > 0 && !direct) {
             int c = size < n ? size : n;
             memcpy(buf, s->pend, c);
@@ -254,6 +335,15 @@ int mc_srt_read(mc_srt *s, uint8_t *buf, int size) {
     }
 }
 
+void mc_srt_limit(mc_srt *s, int kbps) {
+    if (!s || s->sock == SRT_INVALID_SOCK || (kbps <= 0 && !s->limited)) return;
+    int len = sizeof(s->maxbw);
+    if (!s->limited && srt_getsockflag(s->sock, SRTO_MAXBW, &s->maxbw, &len) != 0) return;
+    int64_t bw = kbps > 0 ? kbps * 125LL : s->maxbw;
+    if (kbps > 0 && s->maxbw > 0 && s->maxbw < bw) bw = s->maxbw;
+    if (srt_setsockflag(s->sock, SRTO_MAXBW, &bw, sizeof(bw)) == 0) s->limited = kbps > 0;
+}
+
 int mc_srt_write(mc_srt *s, const uint8_t *buf, int size) {
     int done = 0;
     while (done < size) {
@@ -266,6 +356,7 @@ int mc_srt_write(mc_srt *s, const uint8_t *buf, int size) {
             return AVERROR(EIO);
         }
         done += chunk;
+        s->given += chunk;
     }
     return size;
 }
@@ -290,6 +381,9 @@ void mc_srt_get_stats(mc_srt *s, mc_srt_stats *o) {
         if (s->is_sender) {
             o->rate_mbps = st.mbpsSendRate;
             o->pkts = pkts = st.pktSentTotal;
+            /* libsrt counts 44 bytes of headers with each packet that waits or was thrown away */
+            o->given = s->given;
+            o->taken = s->given - ((int64_t)st.byteSndBuf - 44LL * st.pktSndBuf) - ((int64_t)st.byteSndDropTotal - 44LL * st.pktSndDropTotal);
             o->lost = loss = st.pktSndLossTotal;
             o->retransmitted = st.pktRetransTotal;
             o->dropped = st.pktSndDropTotal;
@@ -327,6 +421,12 @@ int mc_srt_backlog_ms(mc_srt *s) {
     return b > 0 ? b : 0;
 }
 
+void mc_srt_trace_take(mc_srt *s, int64_t *rx_ns, int64_t *wait_us) {
+    *rx_ns = s ? s->tr_rx_ns : 0;
+    *wait_us = s ? s->tr_wait_us : 0;
+    if (s) s->tr_wait_us = 0;
+}
+
 void mc_srt_close(mc_srt *s) {
     if (!s) return;
     pthread_mutex_lock(&s->lock);
@@ -334,6 +434,7 @@ void mc_srt_close(mc_srt *s) {
     if (s->sock != SRT_INVALID_SOCK) srt_close(s->sock);
     if (s->listen_sock != SRT_INVALID_SOCK) srt_close(s->listen_sock);
     s->sock = s->listen_sock = SRT_INVALID_SOCK;
+    port_release(s);
     pthread_mutex_unlock(&s->lock);
     pthread_mutex_destroy(&s->lock);
     free(s);
@@ -349,7 +450,9 @@ mc_srt *mc_srt_open(const char *u, int s, int (*i)(void *), void *o, char *e, in
 }
 int mc_srt_read(mc_srt *s, uint8_t *b, int n) { (void)s; (void)b; (void)n; return AVERROR(ENOSYS); }
 int mc_srt_write(mc_srt *s, const uint8_t *b, int n) { (void)s; (void)b; (void)n; return AVERROR(ENOSYS); }
+void mc_srt_limit(mc_srt *s, int kbps) { (void)s; (void)kbps; }
 void mc_srt_get_stats(mc_srt *s, mc_srt_stats *o) { (void)s; memset(o, 0, sizeof(*o)); }
 void mc_srt_close(mc_srt *s) { (void)s; }
 int mc_srt_backlog_ms(mc_srt *s) { (void)s; return 0; }
+void mc_srt_trace_take(mc_srt *s, int64_t *rx_ns, int64_t *wait_us) { (void)s; *rx_ns = *wait_us = 0; }
 #endif

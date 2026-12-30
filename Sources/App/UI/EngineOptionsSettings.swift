@@ -111,20 +111,28 @@ struct EngineOptionsSettings: View {
     @AppStorage(NDIReceiveUYVY.key) private var ndiUYVY = false
     @ViewState private var displayHz: Double = 0
     @AppStorage(OutputChannel.recordAutoRetryKey) private var recordAutoRetry = true
+    @AppStorage(OutputChannel.sharedEncodeKey) private var sharedEncode = true
+    @AppStorage(OutputChannel.followLineKey) private var followLine = true
     @AppStorage(OutputChannel.deckLinkScheduledKey) private var dlScheduled = false
     @AppStorage(DeckLinkHotplug.key) private var dlHotplug = false
     @AppStorage(InputFrameSync.key) private var frameSync = false
+    @AppStorage(InputFrameSync.captureKey) private var captureSync = InputFrameSync.captureDefault
     @AppStorage(AudioBlockClock.key) private var ownClock = false
     @AppStorage(SwitcherEngine.singleGPUWaitKey) private var singleGPUWait = false
     @AppStorage(AudioUnderflow.concealKey) private var concealUnderflow = true      // 248: on by default
     @AppStorage(LiveLipSync.networkKey) private var lipSyncNetwork = true
+    @AppStorage(LiveSoundSync.key) private var soundStamps = LiveSoundSync.onByDefault
     @AppStorage(LiveLipSync.captureKey) private var lipSyncCapture = false
+    @AppStorage(LiveLipSync.deckLinkKey) private var lipSyncDeckLink = true
+    @AppStorage(LiveLipSync.cameraKey) private var lipSyncCamera = true
+    @AppStorage(LiveLipSync.screenKey) private var lipSyncScreen = true
     @AppStorage(AudioUnderflow.jitterKey) private var adaptiveJitter = false
     @AppStorage("browserPopupMode") private var popupMode = 0
     @AppStorage(ChromiumLoad.alwaysKey) private var chromiumAlways = false
     @AppStorage(ChromiumLoad.outOfProcessKey) private var chromiumOOP = false
     @AppStorage(TileGridAppKit.key) private var tileAppKit = true
     @AppStorage(TileGrid.key) private var tileMetal = false
+    @ViewState private var macModeAuto = MacAppearance.changesByItself      // read again when the operator comes back from System Settings
 
     var body: some View {
         Form {
@@ -136,6 +144,19 @@ struct EngineOptionsSettings: View {
                         .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            Section(L("맥 화면 모드")) {
+                HStack(spacing: 10) {
+                    Label(macModeAuto ? L("지금: 자동 — '다크'로 고정하는 것이 안전합니다") : L("지금: 고정됨"),
+                          systemImage: macModeAuto ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundColor(macModeAuto ? .orange : .green)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button(L("설정 열기")) { NSWorkspace.shared.open(MacAppearance.settings) }.fixedSize()
+                }
+                Text(L("왜 필요한가: 맥이 밝은 모드와 어두운 모드 사이를 바꾸면 열려 있는 모든 창을 한꺼번에 다시 그립니다. 그 순간 방송 화면이 1~4장 늦을 수 있습니다. '자동'이면 해가 뜨고 질 때 방송 중에도 바뀝니다. HongMix 창은 맥의 모드와 상관없이 항상 어둡습니다."))
+                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in macModeAuto = MacAppearance.changesByItself }
             Section(L("입력 타일")) {
                 Toggle(L("AppKit 타일 (빠른 스크롤)"), isOn: $tileAppKit)
                 Text(L("켜면 입력 타일 스크롤이 훨씬 부드럽습니다(끊김 98% 감소). 끄면 2.9.5 방식."))
@@ -154,10 +175,21 @@ struct EngineOptionsSettings: View {
                         .help(L("출력이 켜져 있으면 먼저 종료할지 묻습니다."))
                 }
             }
+            Section(L("캡처 카드 · 카메라")) {
+                Toggle(L("입력 프레임 싱크"), isOn: $captureSync)
+                Text(L("장면이 고르지 않게 들어와도 반복과 건너뜀을 줄입니다. 화면이 최대 1프레임 늦어집니다. 입력을 다시 열면 적용됩니다."))
+                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Section(L("녹화 · 출력")) {
                 Toggle(L("녹화 실패 시 새 파일로 자동 재시작"), isOn: $recordAutoRetry)
                 Text(L("디스크 쓰기 오류로 녹화가 멈추면 2·5·10초 뒤 새 파일로 다시 시작합니다 (최대 5번). 직접 정지하면 다시 시작하지 않습니다."))
                     .font(.caption).foregroundColor(.secondary)
+                Toggle(L("같은 설정의 출력은 한 번만 인코딩"), isOn: $sharedEncode)
+                Text(L("같은 화면을 같은 인코딩 설정으로 내보내는 스트림끼리, 녹화끼리 인코더 하나를 함께 씁니다. 받는 곳 하나가 느리거나 끊겨도 나머지는 그대로 나갑니다. 설정이 하나라도 다르면 따로 인코딩합니다. 이미 켜진 출력과 함께 쓰면 시작이 최대 1초 늦을 수 있습니다. 인코더에 문제가 생기면 함께 쓰는 출력이 모두 잠깐 끊길 수 있습니다. 출력을 다음에 시작할 때부터 적용됩니다."))
+                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle(L("인터넷이 느리면 VBR 스트림 화질 자동으로 낮추기"), isOn: $followLine)
+                Text(L("인터넷이 스트림의 비트레이트보다 느려지면 화면을 건너뛰는 대신 비트레이트를 낮추고, 다시 빨라지면 천천히 되돌립니다. 녹화와 다른 스트림은 그대로입니다. CBR, UDP, 30초 넘는 지연 송출은 낮추지 않습니다."))
+                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 Toggle(isOn: $dlScheduled.offGuard("dlscheduled")) { untested(L("DeckLink 예약 재생 (카드 클럭, 실험적)")) }
                 Text(L("DeckLink 출력을 카드 클럭으로 내보냅니다 (3프레임 미리 채움, 모자라면 마지막 프레임 반복). 출력을 다시 시작하면 적용됩니다."))
                     .font(.caption).foregroundColor(.secondary)
@@ -170,7 +202,7 @@ struct EngineOptionsSettings: View {
                 Text(L("NDI 입력을 BGRA 대신 UYVY(4:2:2)로 받아 입력마다 메모리와 복사량을 절반으로 줄입니다. 알파가 있는 소스는 그대로 BGRA로 받습니다. NDI 입력을 다시 시작하면 적용됩니다."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(isOn: $frameSync.offGuard("framesync")) { untested(L("입력 프레임 싱크 (실험적)")) }
-                Text(L("입력 프레임이 틱 경계에 걸려 반복·건너뜀이 생길 때 고르는 시점을 반 프레임 옮깁니다. 입력마다 프레임 2장을 더 씁니다. 앱을 다시 시작하면 적용됩니다."))
+                Text(L("입력 프레임이 틱 경계에 걸려 반복·건너뜀이 생길 때 고르는 시점을 반 프레임 옮깁니다. 캡처 카드와 카메라는 위의 설정을 따릅니다. 입력마다 프레임 2장을 더 씁니다. 앱을 다시 시작하면 적용됩니다."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(isOn: $singleGPUWait.offGuard("singlegpuwait")) { untested(L("GPU 대기 한 번 (실험적)")) }
                 Text(L("Program·Preview·버스·디스플레이가 패스마다가 아니라 프레임마다 한 번만 GPU를 기다립니다. 렌더는 조금 빨라지지만, 시험에서 NDI로 되돌려 받는 소리의 끊김이 늘었습니다. 앱을 다시 시작하면 적용됩니다."))
@@ -184,14 +216,24 @@ struct EngineOptionsSettings: View {
                 Toggle(L("NDI·SRT 입력 립싱크"), isOn: $lipSyncNetwork)
                 Text(L("NDI·OMT·SRT 입력의 소리는 끊기지 않게 120ms 버퍼를 거쳐 나갑니다. 켜면(기본) 그 입력의 영상도 같은 시간만큼 늦춰 소리와 맞춥니다. 끄면 영상이 소리보다 약 7프레임 먼저 나갑니다. 바로 적용됩니다."))
                     .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                if lipSyncNetwork {
+                    Toggle(L("SRT·RTMP 소리를 시간 기록으로 맞추기"), isOn: $soundStamps)
+                    Text(L("소리를 그 소리의 영상과 정확히 맞춥니다. 소리를 뭉쳐서 보내는 송출기는 필요한 만큼 더 늦춥니다 (120ms부터 최대 400ms). 늘릴 때 영상이 잠깐 멈출 수 있고, 나중에 다시 그럴 수도 있지만 점점 드물어집니다. 바로 적용됩니다."))
+                        .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 Toggle(isOn: $lipSyncCapture.offGuard("lipsynccapture")) { untested(L("캡처 입력 립싱크 (실험적)")) }
                 Text(L("DeckLink·카메라·화면 캡처 입력의 영상도 소리 버퍼만큼(120ms) 늦춥니다. 실제 장비로는 아직 시험하지 못했습니다. 바로 적용됩니다."))
                     .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                if lipSyncCapture {
+                    Toggle("DeckLink", isOn: $lipSyncDeckLink)
+                    Toggle(L("카메라·캡처 카드"), isOn: $lipSyncCamera)
+                    Toggle(L("화면 캡처"), isOn: $lipSyncScreen)
+                }
                 Toggle(isOn: $adaptiveJitter.offGuard("adaptivejitter")) { untested(L("NDI·SRT 적응형 오디오 버퍼 (실험적)")) }
                 Text(L("NDI·네트워크 스트림 입력의 소리가 늦게 와서 버퍼가 비면 버퍼를 최대 1프레임까지 늘리고, 20초 동안 괜찮으면 천천히 줄입니다. 립싱크를 지키려고 1프레임을 넘지 않습니다 (늘어난 시간은 통계에 표시). 바로 적용됩니다."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(L("Chromium 항상 미리 준비"), isOn: $chromiumAlways)
-                Text(L("끄면(기본) 마지막 세션에 Chromium 브라우저 입력이 있을 때만 시작할 때 Chromium을 준비합니다. 그 밖에는 브라우저 입력을 다음 시작까지 Safari/WebKit으로 표시합니다. Chromium은 앱 전체의 메모리 관리를 바꾸므로 쓰지 않을 때는 올리지 않는 편이 안전합니다. 앱을 다시 시작하면 적용됩니다."))
+                Text(L("끄면(기본) 마지막 세션에 Chromium 브라우저 입력이 있을 때만 시작할 때 Chromium을 준비합니다. 그 밖에 추가한 브라우저 입력은 도우미 프로그램(HongMix Web Host)에서 Chromium으로 엽니다. Chromium은 앱 전체의 메모리 관리를 바꾸므로 쓰지 않을 때는 올리지 않는 편이 안전합니다. 앱을 다시 시작하면 적용됩니다."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(isOn: $chromiumOOP.offGuard("chromiumoop")) { untested(L("Chromium 별도 프로세스 (실험적)")) }
                 Text(L("Chromium을 HongMix 안에 올리지 않고 작은 도우미 프로그램(HongMix Web Host)에서 돌립니다. Chromium이 앱 전체의 메모리 관리를 바꾸지 않아 NDI 수신과 함께 쓸 때 더 안전합니다. 도우미가 멈추면 브라우저 입력을 1·2·4초 뒤 다시 엽니다. 화면은 GPU로 넘겨받아 한 번 더 복사합니다. 켜면 브라우저 입력을 언제든 Chromium으로 열 수 있습니다. 앱을 다시 시작하면 적용됩니다."))

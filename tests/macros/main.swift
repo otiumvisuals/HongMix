@@ -123,4 +123,17 @@ for f in ["Cut", "PreviewInput", "OverlayInput1", "OverlayInput1Out", "StartStop
           "TalentStartPause", "TalentReset", "TalentAddTime", "Audio", "CutDirect", "Fade", "PlayPause", "MacroPage", "MacroPress", "MacroPanelOn", "MacroPanelOff"] {
     check(names.contains(f), "starter keys use a real function: \(f)")
 }
+// what the editor offers goes out under the right name (a key for Delay B used to move the channel selected in Replay)
+let byName = Dictionary(uniqueKeysWithValues: fns.map { ($0.name, $0.args) })
+for f in ["ReplayDelayMode", "ReplayDelaySet", "ReplayDelayLive", "ReplayDelayHold", "ReplayDelayNudge", "ReplayDelayLock"] {
+    let c = byName[f]?.first { $0.name == "Channel" }
+    check(c?.values == ["A", "B"] && c?.optional == false && MacroFunction.needsChannel(f), "\(f): a required channel, A or B")
+}
+check(byName["ReplayDelayLive"]?.count == 1 && byName["ReplayDelaySet"]?.map(\.name) == ["Channel", "Value"], "LIVE has only the channel, Set also seconds")
+check(!MacroFunction.needsChannel("ReplayDelayBoth") && !MacroFunction.needsChannel("ReplayPlay"), "both channels, and Replay itself, need none")
+check(byName["ReplaySetSource"]?.map(\.name) == ["Input", "Value"] && byName["ReplaySetSource"]?.first?.type == "input", "a Replay camera has its input")
+let twice = fns.filter { Set($0.args.map { $0.name.lowercased() }).count != $0.args.count }.map(\.name)
+check(twice.isEmpty, "no function has two fields of one name \(twice)")
+let stand = fns.filter { $0.args.contains { a in a.format.hasPrefix("Channel=") || a.values.contains { ["N", "path", "input", "Type"].contains($0) } } }.map(\.name)
+check(stand.isEmpty, "no list offers a word that only stands for something \(stand)")
 print(failed == 0 ? "ALL PASS" : "\(failed) FAILED"); exit(failed == 0 ? 0 : 1)

@@ -10,6 +10,8 @@ struct GeneralSettings: View {
     @AppStorage(VideohubEngine.enabledKey) private var videohub = false
     @AppStorage(HyperDeckEngine.enabledKey) private var hyperdeck = false
     @AppStorage(ToolsMenu.key) private var toolsMenu = false
+    @AppStorage(FeaturesAfterNew.key) private var featuresAfterNew = false
+    @AppStorage(BarTools.onKey) private var barToolsOn = false      // 3.0.2 (#147)
     @AppStorage(InputConfig.newVideoLoopKey) private var newVideoLoop = false
     @AppStorage(InputTileRate.key) private var tileFPS = 6
     @AppStorage(TileScroll.key) private var tileScrollPause = false
@@ -20,7 +22,12 @@ struct GeneralSettings: View {
     @AppStorage("onAirShowsConnection") private var onAirShowsConnection = false
     @AppStorage(SwitcherEngine.lightUnseenKey) private var lightUnseen = false
     @AppStorage(TallyRule.key) private var tallyOneRule = false
+    @AppStorage(SwitchSafety.previewWaitsKey) private var previewWaits = SwitchSafety.previewWaitsDefault
+    @AppStorage(SwitchSafety.emptyStaysKey) private var emptyPreviewStays = SwitchSafety.emptyStaysDefault
+    @AppStorage(SwitchSafety.asksAirKeysKey) private var asksAirKeys = SwitchSafety.asksAirKeysDefault
+    @AppStorage(SwitchSafety.asksDelaySourceKey) private var asksDelaySource = SwitchSafety.asksDelaySourceDefault
     @AppStorage(AudioDeviceClock.key) private var followDeviceClock = false
+    @AppStorage(DeviceFade.key) private var ftbDevices = false
     @AppStorage(MuteOnly.key) private var muteOnly = false
     @AppStorage("auPluginsExperimental") private var auPlugins = false
     @ObservedObject private var focus = FocusGuard.shared
@@ -46,39 +53,53 @@ struct GeneralSettings: View {
             .pickerStyle(.radioGroup)
             Text(L("바꾸면 화면이 바로 새 언어로 바뀝니다. 송출·녹화는 그대로 계속됩니다."))
                 .font(.caption).foregroundColor(.secondary)
+            // 3.0.2 (승훈): each description sits in its toggle's row (one text column, one switch column; no divider
+            // between a switch and its own text)
             Section(L("추가 기능")) {
                 Text(L("한 번에 켜고 열려면 파일 › 기능 켜기… (⌘N)를 쓰세요. 쓰는 중인 기능은 끌 수 없습니다."))
                     .font(.caption).foregroundColor(.secondary)
-                Toggle(L("Remote Guests (VDO.Ninja)"), isOn: Binding(
+                Toggle(isOn: $featuresAfterNew) {      // 3.0.2 (#142)
+                    Text(L("[새로 만들기] 후 기능 켜기 창 열기"))
+                    Text(L("새 프로젝트를 만든 뒤 기능 켜기 창을 띄워, 이번 방송에 쓸 기능을 바로 고르게 합니다. 끄면(기본) 아무 창도 뜨지 않습니다."))
+                }
+                Toggle(isOn: $barToolsOn) {      // 3.0.2 (#147, otiumvisuals): the same switch as in ⋯ Tools
+                    Text(L("사용한 도구를 아래 바에 표시"))
+                    Text(L("⋯ 도구에서 연 도구(PTZ, CCU, Talent Cue, Video Cue, H 타이틀 데스크, MultiLayouts, Remote Guests)가 그 뒤로 아래 바에 버튼으로 남습니다. 버튼을 오른쪽 클릭 › 바에서 제거. 끄면(기본) 바는 그대로입니다."))
+                }
+                Toggle(isOn: Binding(
                     get: { remoteGuests },
                     set: { on in
                         if !on, FeatureCenter.refuseOff("remoteguests") { return }      // 3.0.1: in a call
                         remoteGuests = on
                         if !on { GuestCallEngine.shared.stop() }      // off ends a running call (nothing left hidden)
-                    }))
-                Text(L("원격 게스트를 브라우저 링크로 받습니다 (VDO.Ninja, 무료, 앱·계정 필요 없음): 아래쪽 버튼, 입력 추가 › Remote Guest. 끄면(기본) 아무것도 보이지 않습니다."))
-                    .font(.caption).foregroundColor(.secondary)
-                Toggle(L("Blackmagic Videohub"), isOn: Binding(
+                    })) {
+                    Text(L("Remote Guests (VDO.Ninja)"))
+                    Text(L("원격 게스트를 브라우저 링크로 받습니다 (VDO.Ninja, 무료, 앱·계정 필요 없음): 아래쪽 버튼, 입력 추가 › Remote Guest. 끄면(기본) 아무것도 보이지 않습니다."))
+                }
+                Toggle(isOn: Binding(
                     get: { videohub },
                     set: { on in
                         if !on, FeatureCenter.refuseOff("videohub") { return }
                         videohub = on
                         if on { VideohubEngine.shared.start() } else { VideohubEngine.shared.disconnect() }
-                    }))
-                Text(L("네트워크의 Videohub 라우터를 Tools › Videohub 창과 API (VideohubRoute Value=출력,입력)로 전환합니다. 끄면(기본) 아무것도 보이지 않습니다."))
-                    .font(.caption).foregroundColor(.secondary)
-                Toggle(L("Blackmagic HyperDeck"), isOn: Binding(
+                    })) {
+                    Text(L("Blackmagic Videohub"))
+                    Text(L("네트워크의 Videohub 라우터를 Tools › Videohub 창과 API (VideohubRoute Value=출력,입력)로 전환합니다. 끄면(기본) 아무것도 보이지 않습니다."))
+                }
+                Toggle(isOn: Binding(
                     get: { hyperdeck },
                     set: { on in
                         if !on, FeatureCenter.refuseOff("hyperdeck") { return }
                         hyperdeck = on
                         if on { HyperDeckEngine.shared.start() } else { HyperDeckEngine.shared.disconnect() }
-                    }))
-                Text(L("네트워크의 HyperDeck을 재생 장치로 씁니다 (Tools › HyperDeck, API HyperDeckPlay 등). 연결한 입력이 Program에 오르면 재생, 내려가면 정지합니다. 끄면(기본) 아무것도 보이지 않습니다."))
-                    .font(.caption).foregroundColor(.secondary)
-                Toggle(L("Tools 메뉴와 ToolViewer"), isOn: $toolsMenu.offGuard("toolsmenu"))
-                Text(L("메뉴 막대의 윈도우 옆에 도구 창을 모은 Tools 메뉴를 둡니다. ToolViewer (⇧⌘T)는 도구 4개까지 한 화면에 보여 줍니다 (두 번째 모니터용). 끄면(기본) 메뉴는 예전 그대로입니다."))
-                    .font(.caption).foregroundColor(.secondary)
+                    })) {
+                    Text(L("Blackmagic HyperDeck"))
+                    Text(L("네트워크의 HyperDeck을 재생 장치로 씁니다 (Tools › HyperDeck, API HyperDeckPlay 등). 연결한 입력이 Program에 오르면 재생, 내려가면 정지합니다. 끄면(기본) 아무것도 보이지 않습니다."))
+                }
+                Toggle(isOn: $toolsMenu.offGuard("toolsmenu")) {
+                    Text(L("Tools 메뉴와 ToolViewer"))
+                    Text(L("메뉴 막대의 윈도우 옆에 도구 창을 모은 Tools 메뉴를 둡니다. ToolViewer (⇧⌘T)는 도구 4개까지 한 화면에 보여 줍니다 (두 번째 모니터용). 끄면(기본) 메뉴는 예전 그대로입니다."))
+                }
             }
             Section(L("충돌 안전망")) {
                 Toggle(L("Backstage: HongMix가 멈춰도 Talent Display·사회자 링크 유지, 자동 재시작"), isOn: Binding(
@@ -169,8 +190,23 @@ struct GeneralSettings: View {
                     get: { tallyOneRule }, set: { tallyOneRule = $0; TallyRule.set($0) }))
                 Text(L("켜면 Program·오버레이에 보이는 레이어, MultiLayout 상자, 가상 입력의 원본도 방송 중(빨강)으로 알리고, 전환 중 들어오는 소스도 MultiView 테두리가 빨강이 됩니다. 끄면(기본) 이전 버전과 같습니다."))
                     .font(.caption).foregroundColor(.secondary)
+                Toggle(L("전환 중에 고른 Preview는 전환이 끝난 뒤 적용"), isOn: $previewWaits)
+                Text(L("켜면 AUTO, T-bar, 스팅어가 진행되는 동안 고른 Preview가 기다렸다가 전환이 끝나면 들어갑니다. 끄면 지금 들어오는 화면이 그 입력으로 바로 바뀝니다(이전 버전과 같음). ME 1에만 해당합니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(L("Preview가 비어 있으면 CUT과 T-bar를 무시"), isOn: $emptyPreviewStays)
+                Text(L("켜면 빈 Preview로 전환해 Program이 검은 화면이 되는 일을 막습니다. 끄면 검은 화면으로 전환합니다(이전 버전과 같음)."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(L("녹화·송출·검은 화면(FTB) 단축키는 먼저 묻기"), isOn: $asksAirKeys)
+                Text(L("켜면(기본) 키보드 단축키로 녹화나 송출을 시작하거나 멈출 때, NDI·DeckLink 출력을 멈출 때, 검은 화면으로 갈 때 먼저 묻습니다. Return과 Esc는 취소이고, 같은 단축키를 다시 눌러도 실행되지 않습니다. 질문에 답할 때까지 컷 키(Space, 숫자)는 동작하지 않습니다(Space도 취소). 검은 화면에서 돌아올 때와 화면의 버튼, API, Companion, MIDI, X-Touch, 매크로는 이 질문을 하지 않습니다. 매크로나 스크립트를 실행하는 단축키도 묻지 않습니다. 끄면 바로 실행합니다(이전 버전과 같음)."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(L("나가는 화면을 딜레이에서 다른 소스로 바꿀 때 먼저 묻기"), isOn: $asksDelaySource)
+                Text(L("켜면(기본) 켜져 있는 출력, Output 2–4, 모니터가 딜레이를 내보내는 동안 딜레이가 없는 소스를 고르면 먼저 묻습니다. API와 Companion 명령은 묻지 않습니다. 끄면 바로 바뀝니다(이전 버전과 같음)."))
+                    .font(.caption).foregroundColor(.secondary)
                 Toggle(L("오디오 출력이 장치 클럭을 따라감"), isOn: $followDeviceClock)
                 Text(L("켜면 오디오 장치의 클럭에 맞춰 아주 조금(최대 ±0.5%) 리샘플해서, 긴 방송에서 소리가 밀리거나 끊기는 것을 막습니다. 출력 장치를 다시 시작할 때 적용됩니다. 끄면(기본) 이전 버전과 같습니다."))
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle(L("FTB가 오디오 장치 출력도 줄이기"), isOn: $ftbDevices)
+                Text(L("켜면 USB·Dante 같은 오디오 장치로 나가는 버스 소리도 FTB와 함께 사라집니다. 끄면(기본) 장치 소리는 FTB 중에도 계속 나갑니다. 헤드폰은 항상 그대로입니다. 바로 적용됩니다."))
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(L("Audio Unit 플러그인 (실험적)"), isOn: Binding(get: { auPlugins }, set: { if !$0, auPlugins, FeatureCenter.refuseOff("auplugins") { return }; auPlugins = $0; AUHost.shared.setEnabled($0) }))
                 Text(L("켜면 오디오 채널·버스·Master에 Audio Unit 플러그인을 걸 수 있습니다. 플러그인은 HongMix 밖의 별도 프로세스에서 돌고, 너무 느리거나 멈춘 플러그인은 자동으로 건너뜁니다(소리는 원음으로 계속). 끄면(기본) 플러그인을 쓰지 않습니다."))
@@ -202,6 +238,7 @@ struct GeneralSettings: View {
                     .font(.caption).foregroundColor(.secondary)
                 Toggle(L("새 버전이 있으면 위쪽 막대에 표시"), isOn: $updateBadge).disabled(!updateCheck)
                 AboutUpdateHint()
+                PreviousVersionRow()
             }
         }
         .formStyle(.grouped)

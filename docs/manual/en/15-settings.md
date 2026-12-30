@@ -1,4 +1,4 @@
-<sub>HongMix 3.0.0 Manual · [Contents](README.md)</sub>
+<sub>HongMix 3.0.2 Manual · [Contents](README.md)</sub>
 
 # 15. Settings tabs
 
@@ -101,6 +101,40 @@ Based on PR #141 by Niels Gietelink (@otiumvisuals). Thank you!
 > [!TIP]
 > After an event, back up your recordings and then clean up here. Plenty of free disk space before the next show is what lets the recording safety features work properly.
 
+## Added in 3.0.5
+
+- **Ask before shortcuts for recording, streaming and black (FTB)** (Settings › General, on by default): a shortcut that starts or stops a recording or a stream, or goes to black, asks first. Return and Esc cancel. The API and Companion never ask.
+- **Ask before a running output changes from a Delay to another source** (Settings › General, on by default): keeps the live picture from going out at once by mistake.
+- **Keys of the tool window in front come first** (shortcut window, off by default): when on, a window like Replay, PTZ or Teleprompter gets the keys it uses while it is in front.
+- **Encode outputs with the same settings once** (Settings › Engine › Recording · outputs, on by default): streams that send the same picture with the same settings share one encoder, and so do recordings. An output with another size or bitrate gets its own encoder. If the encoder has a problem, all the outputs that share it can break up for a moment. Applies the next time an output starts.
+- **NDI connection** (Settings › Network): if a receiver finds HongMix but stays black, choose **TCP only**. Takes effect the next time HongMix starts.
+- **Keep live sound out** (Replay settings › Delay, off by default): while Program shows a Delay, only the Delay's own sound goes out.
+- **Low memory warning**: shown at the top right of the main window when the Mac runs short of memory. Close other apps or use fewer inputs.
+
+## Added in 3.0.3
+
+- **Pin tools to the bottom bar**: in **Turn On Features** (⌘N), click **[Pin]** next to a tool to put its button on the main window's bottom bar (blue edge). Click it again (**Pinned**), or right-click the button › **Remove from bar**, to take it off. This is separate from **Show used tools on the bottom bar** (3.0.2): pinned tools show even with that option off.
+- **Replay window**: REPLAY SOURCES shows big live pictures, and each CAM has its own sound choice. In CLIP BIN you can edit the name and IN / OUT of a saved clip ([Chapter 10](10-replay-captions.md#the-replay-window)).
+- **API functions**: `ReplayTrimIn`, `ReplayTrimOut`, `ReplaySetEventName`, `ReplayCameraSound`.
+- **TCP 8099**: with a password set, it works only from this Mac and the listed IPs (default for new setups). There is also a limit on repeated wrong passwords ([Chapter 13](13-external-control.md)).
+- **Browser inputs**: one added while HongMix is running opens in Chromium at once (helper program HongMix Web Host).
+
+## Added in 3.0.2
+
+- **Settings › General › Open Turn On Features after [New]** (off by default): opens the [Turn On Features](02-main-window.md#turn-on-features-n) window after a new project. On the very first launch, the start window points to **Turn On Features…**.
+- **Tool buttons on the bottom bar** (off by default): turn on **⋯ Tools › Show used tools on the bottom bar** (also in Settings › General), and each tool you open (PTZ, CCU, Talent Cue, Video Cue, H Title Desk, MultiLayouts, Remote Guests) keeps a button. Right-click › **Remove from bar**.
+- **Using the control API from scripts:** a script on this Mac that sends commands over HTTP should include the header `X-HongMix-Local: 1`. Without it, the command is treated like one from another device ([Chapter 12](12-web-remote.md#enable-remote-control)).
+- **Allow commands from the browser address bar and bookmarks** (Settings › Web server, off by default): when off, a browser can send commands only from the web remote. Companion, Stream Deck and scripts keep working.
+
+### Space Replay keeps free on the disk
+
+So that the program recording can go on when Replay has filled its share, Replay leaves **30 GB** free (it was 5 GB; this applies to existing projects too). It can look back that much less.
+
+- Choose 5, 10, 20, 30, 50 or 100 GB under **Replay settings › Storage › Space to Keep Free**.
+- With less than **your choice + 10 GB** available when it starts (40 GB with the default), it keeps **only 5 GB** free this time, records, and tells you.
+- If you change the storage folder while recording, the current buffer goes on in the old folder. The new folder is used the next time a new buffer starts.
+- With auto-delete off, Replay stops recording when only that much is left (it goes on while a channel is set to Delay).
+
 ## About
 
 Version and build, credits, contact, and open-source **View notices**.
@@ -127,7 +161,7 @@ Press a key to attach a function. You can also set an input number or name and a
 - **Input frame sync** (off): moves the pick point when input frames land on the tick boundary and repeat or skip. Applies after restarting the app.
 - **Audio on its own clock** (off, 2.9.5): the audio mix runs every 10 ms apart from the video render, so output sound keeps going when the render stalls briefly. Replay and ISO sound may be about 10–20 ms late. Applies after restarting the app.
 - **One GPU wait** (off, experimental, 2.9.5): Program, Preview, buses and displays wait for the GPU once per frame instead of once per pass. Rendering is a little faster, but in testing sound received back over NDI had more dropouts, so the default stays the 2.9.4 timing. Applies after restarting the app.
-- **Always prepare Chromium** (off, 2.9.5): when off, Chromium is prepared at launch only if the last session has a Chromium browser input; otherwise browser inputs show in Safari/WebKit until the next launch (Chromium changes how the whole app manages memory, so it is safer not to load it when unused). Applies after restarting the app.
+- **Always prepare Chromium** (off, 2.9.5): when off, Chromium is prepared at launch only if the last session has a Chromium browser input; a browser input added later opens Chromium in the helper program, HongMix Web Host (Chromium changes how the whole app manages memory, so it is safer not to load it when unused). Applies after restarting the app.
 - **Browser popups**: open in this input (default, as before) or block. Applies when the page reopens.
 - **Receive NDI as UYVY** (off, experimental, 3.0.0): NDI inputs arrive as UYVY (4:2:2) instead of BGRA, halving the memory and copying per input. Sources with alpha (key/fill) still arrive as BGRA. Color is converted as BT.709 for HD and up, BT.601 for SD, video levels. Applies when the NDI input restarts.
 - **Display refresh hint** (3.0.0): when the main display's refresh rate doesn't match the project frame rate (for example a 120 Hz ProMotion or 60 Hz screen with a 59.94 or 50 project), a short note appears at the top of this tab. Setting System Settings › Displays › Refresh Rate to match the project (59.94 Hz, 50 Hz …) makes thumbnails and previews move more smoothly. Outputs are not affected.

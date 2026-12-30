@@ -1,4 +1,4 @@
-<sub>HongMix 3.0.0 Manual · [Contents](README.md)</sub>
+<sub>HongMix 3.0.2 Manual · [Contents](README.md)</sub>
 
 # 13. External control
 
@@ -28,7 +28,7 @@ The TCP API is a one-line text protocol that controllers use for instant feedbac
 | `VERSION` · `QUIT` | Version, close the connection |
 
 > [!IMPORTANT]
-> **The HTTP password does not cover TCP 8099.** A TCP client can't be asked for a password, so by default port 8099 follows only **Allow** and **Only these IPs**. To restrict it when a password is set, turn on **With a password, TCP 8099 only from this Mac and the listed IPs** in **Settings › Web server** (off by default). Then TCP works from this Mac and from the IPs in the list only. See [Chapter 12](12-web-remote.md#enable-remote-control).
+> **With a password set, TCP 8099 works only from this Mac and the listed IPs**, because a TCP client can't be asked for a password. If you turn off **With a password, TCP 8099 only from this Mac and the listed IPs** in **Settings › Web server** (on by default), port 8099 asks for no password and follows only **Allow** and **Only these IPs**. The exception: with **Settings › Network › Require password on TCP too** on, TCP asks for the password itself, so no IP list is needed (if you turned the IP option above on yourself, the list still applies). Setups that already used a password in an earlier version stay open; we recommend turning this on. See [Chapter 12](12-web-remote.md#enable-remote-control).
 
 ## Bitfocus Companion / Stream Deck
 
@@ -38,6 +38,11 @@ In Companion, use the **HongMix module** (hongmix-switcher). Every HongMix funct
 2. Add a **HongMix** connection and enter the Mac's IP (`127.0.0.1` on the same Mac), port **8088**, and the password if one is set in HongMix.
 3. In HongMix, turn remote control on with **Devices on the network**. **Links only** blocks Companion.
 4. Drag buttons from the presets, or pick any function from the action list.
+
+> [!IMPORTANT]
+> **Companion on the same Mac as HongMix needs module 0.7.0 (3.0.2).** Commands from an older module are treated as coming from another device: files outside the allowed folders do not open, and changing a stream to a different server address clears the saved stream key.
+>
+> **0.7.2 (3.0.5):** reconnects by itself, and input numbers follow the project. Install the new module from the release.
 
 > [!NOTE]
 > HongMix's HTTP and TCP API also works with tools made for vMix, so Companion and Stream Deck buttons you already have keep working after changing only the IP.
@@ -55,6 +60,8 @@ http://<Mac IP>:8088/api/?Function=ShowInputProperties&Input=2&Value=3
 ```
 
 Calling `/api/` with no function returns the XML status. It includes `<inputSrtStats>` for each SRT input, plus `<hmVideoCue>`, `<hmMultiLayout>`, `<hmOutputs>` and HyperDeck and Videohub state, for your own scripts to read. The Companion HongMix module uses the lighter state push (below).
+
+Since 3.0.2, opening these addresses from the browser's address bar or a bookmark is blocked by default. To use it, turn on **Settings › Web server › Allow commands from the browser address bar and bookmarks**.
 
 > [!NOTE]
 > **Format string** In the API, Companion and the web remote, `format` is `"1080p 50"` as before (it briefly changed to no space in 2.8.9 and was restored in 2.9.0). The new fields `formatLabel` (`"1080p50"`) and `scan` (`"p"` or `"i"`) are provided alongside.
@@ -111,6 +118,30 @@ Function=OverlayInput2In&Input=Name Title
 > [!TIP]
 > **Use it when** you have to press several buttons in the same order every time, such as an opening or closing. Put `ScriptStart` on a single Stream Deck button and mistakes go down.
 
+## Macro Panel
+
+<img src="../../screenshots/3.0.2/macro-panel-en.png" width="640" alt="Macro Panel">
+
+**Window › Macro Panel** (3.0.2). A page of buttons you make yourself, like a Stream Deck inside HongMix. No device or Companion is needed. One button can run several actions in a row.
+
+1. Press **Edit**. Add ready-made buttons (switching, inputs, overlays, recording and streaming …) or click an empty place to make your own.
+2. In the button editor, choose the text, icon, picture and color, then add actions. Search finds every HongMix function. **Wait first** puts a pause before an action.
+3. Each button has three sets of actions: **Press**, **Hold** (kept down for half a second) and **Release**. Example for a camera: Press = start to pan, Release = stop.
+4. Press **Done**. While you edit, the buttons do nothing.
+
+- **Lamps**: a button lights up by itself from what its first action does (Program red, Preview green, recording red …). You can add your own conditions too.
+- **Live values**: text such as `{rec}` shows the recording time. **Insert live value** lists all of them.
+- Up to 50 pages with 16 × 10 buttons each. The buttons are saved in the project. **… › Export** and **Load pages** move them to another project.
+- **Stop All** stops every action that is still waiting.
+- The panel can also be a column in the lower part of the main window.
+
+> [!IMPORTANT]
+> **Recording and streaming stop only when you hold.** The ready-made REC, STREAM and Replay REC buttons start with a short press. To stop, keep the button down for half a second, so one touch by mistake doesn't end your show. If you make such a button yourself, put the stop action under **Hold**.
+
+- **From another device** (Companion on another computer, a tally tablet …) buttons can't be pressed until you turn on **… › Allow Pressing from Other Devices**, because the actions run with this Mac's rights. Companion on the same Mac works right away with module 0.7.0.
+- API: `MacroPress`, `MacroHold`, `MacroPanelOn` / `MacroPanelOff`, `MacroPage`, `MacroStopAll`.
+- If you save the project in HongMix 3.0.1 or older, the Macro Panel buttons are lost. Keep a copy first.
+
 ## MIDI
 
 **Settings › MIDI**:
@@ -164,7 +195,7 @@ The HongMix module for Bitfocus Companion: every HongMix function as a button, w
 [← 12. Web remote and Web server](12-web-remote.md) · [Contents](README.md) · [14. HyperDeck and Videohub →](14-hyperdeck-videohub.md)
 
 ## TCP sign-in and tokens (2.9.4)
-Turn on **Settings › Network › Require password on TCP too** and TCP 8099 clients must send `AUTH <password or token>` as their first line (reply `AUTH OK` / `AUTH ER`). A client that sends nothing within 10 s, or another command first, is disconnected. After 5 wrong tries in a minute, that device waits a minute. This Mac isn't exempt.
+Turn on **Settings › Network › Require password on TCP too** and TCP 8099 clients must send `AUTH <password or token>` as their first line (reply `AUTH OK` / `AUTH ER`). A client that sends nothing within 10 s, or another command first, is disconnected. After 5 wrong tries in a minute, that device waits a minute. This Mac isn't exempt. Also, after 60 wrong tries a minute from all devices together, other devices must wait out that minute. This Mac, devices that signed in before and listed IPs are exempt.
 **TCP tokens** can be used instead of the password. A "Switch only" token can cut, run transitions, stingers and overlays, set volume and mute, and go to the next/previous rundown item; files, settings and output start/stop are refused (`FUNCTION ER Not allowed with this token`). "Full" equals the password. A token is shown in full only when it's made, so copy it then.
 - Note: TCP tools that can't send AUTH won't connect. Check yours before turning this on. The Companion HongMix module uses HTTP and isn't affected. Off = as before, no sign-in.
 

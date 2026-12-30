@@ -172,6 +172,8 @@ struct VPTZMotion {
     private(set) var follow: VPTZBox?
     var followSettings = VPTZFollowSettings()
     private(set) var lastT = -1.0
+    /// Changes when the operator takes over: a detection that started before may not move the box any more.
+    private(set) var followToken = 0
 
     /// After this long without a step (nobody drew the input) the follow box jumps to where it belongs.
     static let gapSnap = 0.5
@@ -193,7 +195,7 @@ struct VPTZMotion {
     }
 
     mutating func joystick(x: Double, y: Double, z: Double, now: Double, hold: Double = 0.5) {
-        joy = (max(-1, min(1, x)), max(-1, min(1, y)), max(-1, min(1, z)))
+        joy = (max(-2, min(2, x)), max(-2, min(2, y)), max(-2, min(2, z)))   // 3.0.2: ±2 (PTZ Control Speed > 60 %)
         joyUntil = (joy.x == 0 && joy.y == 0 && joy.z == 0) ? 0 : now + hold
         if joyUntil > 0 { ease = nil }
     }
@@ -202,6 +204,46 @@ struct VPTZMotion {
     mutating func setFollow(_ target: VPTZBox?) {
         follow = target.map { geo.clamp($0) }
         if target == nil { vx = 0; vy = 0 }
+    }
+
+    /// Follow ends (manual take-over).
+    mutating func release() {
+        followToken &+= 1
+        setFollow(nil)
+    }
+
+    /// The detector's "person found": `acquire` = first sight, `back` = found after going wide. false = the
+    /// operator took over since the detector got `token`, nothing moved.
+    @discardableResult
+    mutating func steerFound(person: CGRect, width: Double, settings: VPTZFollowSettings, acquire: Bool, back: Bool,
+                             token: Int, now: Double) -> Bool {
+        guard token == followToken else { return false }
+        let base = follow ?? box
+        let t = VPTZFollow.target(person: person, current: VPTZBox(cx: base.cx, cy: base.cy, w: width),
+                                  geo: geo, settings: settings)
+        followSettings = settings
+        if acquire, ease == nil, VPTZFollow.far(box, t, settings) {
+            // first sight (or found again): one eased move onto the person instead of the slow spring
+            // crawl (real footage: 2.4–4.4 s to settle with the spring alone)
+            setFollow(t)
+            move(to: t, duration: VPTZFollow.acquireSeconds(settings), now: now)
+        } else if back || (ease == nil && abs(box.w - t.w) > 0.002) {
+            setFollow(t)
+            move(to: t, duration: 1.5, now: now)   // size back to the operator's box, gently
+        } else {
+            setFollow(t)
+        }
+        return true
+    }
+
+    /// The detector's "person lost, go wide". Same rule as `steerFound`.
+    @discardableResult
+    mutating func steerWide(token: Int, now: Double) -> Bool {
+        guard token == followToken else { return false }
+        let full = geo.full
+        setFollow(full)
+        move(to: full, duration: 1.5, now: now)
+        return true
     }
 
     mutating func setGeometry(_ g: VPTZGeometry) {
@@ -349,10 +391,20 @@ struct VirtualPTZConfig: Codable, Equatable {
     var following = false
     /// Followed person: 0…3 = A…D.
     var followSlot = 0
+    /// Auto-follow's chosen box width. Saved only while following: `box` may be the whole picture then
+    /// ("go wide when lost"). nil in older projects.
+    var followWidth: Double?
+    /// The width to go back to after loading (older projects: the saved box's); nil = not following.
+    var startFollowWidth: Double? { following ? followWidth ?? box.w : nil }
     /// Moves and preset recalls: eased (default) or instant.
     var smooth = true
     var moveSeconds = 1.5
     var mode: VPTZCameraMode = .cut
+    /// 3.0.2 (#150): PTZ Control surface — Speed (joystick and zoom, 0.05…1) and Smooth (ease in / out, 0…2 s).
+    /// Here, not in VirtualPTZDrive.swift: the math compiles on its own (scripts/test-all.sh virtualptz).
+    static let defaultDriveSpeed = 0.6, defaultDriveSmooth = 0.3
+    var driveSpeed = VirtualPTZConfig.defaultDriveSpeed
+    var driveSmooth = VirtualPTZConfig.defaultDriveSmooth
 
     init() {}
     init(from decoder: Decoder) throws {
@@ -363,10 +415,16 @@ struct VirtualPTZConfig: Codable, Equatable {
         follow = v(.follow, VPTZFollowSettings())
         following = v(.following, false)
         followSlot = max(0, min(3, v(.followSlot, 0)))
+        let fw: Double = v(.followWidth, 0)
+        followWidth = fw.isFinite && fw > 0 ? min(1, fw) : nil
         smooth = v(.smooth, true)
         let s: Double = v(.moveSeconds, 1.5)
         moveSeconds = s.isFinite ? min(10, max(0.2, s)) : 1.5
         mode = v(.mode, VPTZCameraMode.cut)
+        let sp: Double = v(.driveSpeed, VirtualPTZConfig.defaultDriveSpeed)
+        driveSpeed = sp.isFinite ? min(1, max(0.05, sp)) : VirtualPTZConfig.defaultDriveSpeed
+        let sm: Double = v(.driveSmooth, VirtualPTZConfig.defaultDriveSmooth)
+        driveSmooth = sm.isFinite ? min(2, max(0, sm)) : VirtualPTZConfig.defaultDriveSmooth
     }
 
     var moveDuration: Double { smooth ? moveSeconds : 0 }

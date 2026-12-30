@@ -21,16 +21,35 @@ enum APIState {
     private static var cache: [String: (rev: Int, at: CFTimeInterval, value: String)] = [:]
     private static var revisionSub: AnyCancellable?
 
-    private static func watch(_ e: SwitcherEngine) {
-        guard revisionSub == nil else { return }
-        revisionSub = e.switchEvents.receive(on: DispatchQueue.main).sink { _ in revision &+= 1 }
+    /// After every API command (main thread): the next read builds fresh, polls in between still share it.
+    static func invalidate() { revision &+= 1; asked = CACurrentMediaTime() }
+    private static var asked: CFTimeInterval = 0
+    private static var kept: (rev: Int, at: CFTimeInterval, value: [String: Any])?
+
+    /// Read now, and kept a moment for `recentState`.
+    static func freshState(_ e: SwitcherEngine) -> [String: Any] {
+        let v = state(e)
+        kept = (revision, CACurrentMediaTime(), v)
+        return v
+    }
+    /// For the Macro Panel: what Companion's push just read is good enough, it is not all read twice.
+    static func recentState(_ e: SwitcherEngine) -> [String: Any] {
+        watch(e)
+        let now = CACurrentMediaTime()
+        if let k = kept, k.rev == revision, now - k.at < APIRules.stateMaxAge(sinceCommand: now - asked) { return k.value }
+        return freshState(e)
     }
 
-    private static func cached(_ key: String, _ e: SwitcherEngine, maxAge: CFTimeInterval = 0.1, _ build: () -> String) -> String {
+    fileprivate static func watch(_ e: SwitcherEngine) {
+        guard revisionSub == nil else { return }
+        revisionSub = e.switchEvents.receive(on: DispatchQueue.main).sink { _ in revision &+= 1; StatePush.shared.wake() }
+    }
+
+    private static func cached(_ key: String, _ e: SwitcherEngine, _ build: () -> String) -> String {
         dispatchPrecondition(condition: .onQueue(.main))
         watch(e)
         let now = CACurrentMediaTime()
-        if let c = cache[key], c.rev == revision, now - c.at < maxAge { return c.value }
+        if let c = cache[key], c.rev == revision, now - c.at < APIRules.stateMaxAge(sinceCommand: now - asked) { return c.value }
         let v = build()
         cache[key] = (revision, now, v)
         return v
@@ -81,11 +100,11 @@ enum APIState {
         d["outputs"] = e.outputs.map { o -> [String: Any] in
             let failed = o.health == .failing     // 2.9.6: also between reconnect tries
             return ["name": o.config.name, "kind": o.config.kind.rawValue, "running": o.running,
-                    "state": Int(o.state), "error": failed ? o.message : "", "output": o.config.bus,
+                    "state": Int(o.state), "error": failed ? APIProcessor.publicText(o) : "", "output": o.config.bus,
                     "warning": o.config.streamAddressWarnings().first ?? ""]   // 3.0.0 (#124)
         }
         d["buses"] = e.busSettings.enumerated().map { b, s -> [String: Any] in
-            ["bus": busName(b), "name": s.name, "volume": Int((CompanionState.fin(Double(s.volume)) * 100).rounded()),
+            ["bus": busName(b), "name": s.name, "volume": safeInt((CompanionState.fin(Double(s.volume)) * 100).rounded()),
              "muted": s.muted, "enabled": b == 0 || s.enabled]
         }
         let mm = e.audioMixer.busMeter(0)
@@ -149,7 +168,9 @@ final class StatePush {
             RunLoop.main.add(t, forMode: .common)
             timer = t
             resetBase = true
+            APIState.watch(e)
         }
+        quiet = 0
         tick()
     }
 
@@ -160,14 +181,27 @@ final class StatePush {
 
     private let work = DispatchQueue(label: "HongMix.statepush", qos: .utility)
     private var busy = false                                       // main: a tick is still on `work`
+    private var quiet = 0, beat = 0                                // main: looks in a row without a change (#153)
+    private var lastLook: CFTimeInterval = 0                       // main: when the state was last read
+
+    /// Main: a cut, or a command came in: full rate at once. Never more than 15 reads a second for it (commands
+    /// that change nothing, a MIDI fader at rest): right after a read, the timer takes the next one.
+    func wake() {
+        guard quiet > 0 else { return }
+        quiet = 0
+        if CACurrentMediaTime() - lastLook >= 1.0 / 15 { tick() }
+    }
     private var resetBase = false                                  // main → work: the subscriber set emptied
 
     /// Main: the state is read here (engine objects are main-thread); flattening, the diff and JSON run on `work`
     /// (2.9.5: ~0.7 ms with 30 inputs, kept off the main thread). A tick still running skips this one.
     private func tick() {
         guard let e = engine, !subs.isEmpty, !busy else { return }
+        beat &+= 1
+        if quiet >= 30, beat % 3 != 0 { return }   // #153: nothing changed for 2 s: 5 looks a second until something does
         busy = true
-        let doc = APIState.state(e)
+        lastLook = CACurrentMediaTime()
+        let doc = APIState.freshState(e)
         var full: [Sub] = [], patch: [Sub] = []
         for s in subs.values {
             if s.needsFull { s.needsFull = false; full.append(s) } else { patch.append(s) }
@@ -177,8 +211,8 @@ final class StatePush {
         let box = UncheckedBox(value: doc)
         work.async { [weak self] in
             guard let self else { return }
-            self.send(box.value, reset: reset, full: full, patch: patch)
-            DispatchQueue.main.async { self.busy = false }
+            let changed = self.send(box.value, reset: reset, full: full, patch: patch)
+            DispatchQueue.main.async { self.busy = false; self.quiet = changed ? 0 : self.quiet + 1 }
         }
     }
 
@@ -186,7 +220,8 @@ final class StatePush {
     private var last: [String: Any] = [:]
     private var lastMeters: CFTimeInterval = 0
 
-    private func send(_ doc: [String: Any], reset: Bool, full: [Sub], patch: [Sub]) {
+    /// Returns whether anything changed since the last look.
+    private func send(_ doc: [String: Any], reset: Bool, full: [Sub], patch: [Sub]) -> Bool {
         if reset { last = [:] }
         var flat = StateDiff.flatten(doc)
         let now = CACurrentMediaTime()
@@ -203,6 +238,7 @@ final class StatePush {
         } else if !p.isEmpty, !patch.isEmpty, let l = StateDiff.line(["patch": p]) {
             for s in patch { s.send(false, l) }
         }
+        return !hadBase || !p.isEmpty
     }
 }
 
@@ -218,9 +254,14 @@ final class StateWebSocket {
     private let closedLock = OSAllocatedUnfairLock(initialState: false)   // set once, from any thread
     private var closed: Bool { closedLock.withLock { $0 } }
     private let inFlight = OSAllocatedUnfairLock(initialState: 0)   // sends not yet taken by the network
-    private static var open = 0   // main
+    private static var open: [String] = []   // main: the device of each open socket
 
-    init(_ conn: NWConnection, queue: DispatchQueue) { self.conn = conn; self.queue = queue }
+    private let peer: String
+
+    init(_ conn: NWConnection, queue: DispatchQueue) {
+        self.conn = conn; self.queue = queue
+        peer = APIAccess.host(of: conn) ?? "?"
+    }
 
     /// HTTP queue: answer the upgrade, then subscribe on main.
     func start(key: String, engine: SwitcherEngine) {
@@ -229,8 +270,10 @@ final class StateWebSocket {
         conn.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
         receive()
         DispatchQueue.main.async {
-            guard StateWebSocket.open < 16 else { self.close(polite: false); return }
-            StateWebSocket.open += 1
+            guard StateWebSocket.open.count < 16, APIRules.liveAllowed(peer: self.peer, open: StateWebSocket.open) else {
+                self.close(polite: false); return
+            }
+            StateWebSocket.open.append(self.peer)
             let s = StatePush.Sub { [weak self] _, json in self?.sendText(json) }
             self.sub = s
             StatePush.shared.add(s, engine: engine)
@@ -280,7 +323,7 @@ final class StateWebSocket {
         DispatchQueue.main.async {
             if let s = self.sub {
                 StatePush.shared.remove(s.id)
-                StateWebSocket.open = max(0, StateWebSocket.open - 1)
+                if let i = StateWebSocket.open.firstIndex(of: self.peer) { StateWebSocket.open.remove(at: i) }
                 self.sub = nil
             }
         }

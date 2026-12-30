@@ -12,6 +12,10 @@ enum UISnapshots {
         switch name.lowercased() {
         case "focusapproval": return alert(FocusGuard.approvalAlert(), to: path)
         case "focusinfo": return alert(FocusGuard.infoAlert(), to: path)
+        case "encodingtest":    // 3.0.2: the popup, with the counts of TestEncoderTest "plan=…" or the project's
+            return view(EncodingTestSheet(plan: plan ?? EncodingPlan(engine)) {}.environment(engine), size: nil, to: path)
+        case "startup-narrow", "startup-wide":
+            return view(StartupCheckView(onClose: {}).environment(engine), size: NSSize(width: name.lowercased().hasSuffix("wide") ? 1160 : 760, height: 760), to: path)
         case "startup":
             return view(StartupCheckView(onClose: {}).environment(engine), size: NSSize(width: 820, height: 700), to: path)
         // pre-show check with a forced update state: "preflight-update" (newer 2.9.1), "preflight-update:latest",
@@ -28,6 +32,30 @@ enum UISnapshots {
             upd.forced = forced
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { upd.forced = nil }
             return view(StartupCheckView(onClose: {}).environment(engine), size: NSSize(width: 820, height: 900), to: path)
+        // 3.0.4: "updatebar:offer|down|check|ready|live|done|back|<failure>[:width]" — every state of the update bar (made up)
+        case let n where n.hasPrefix("updatebar:"):
+            let a = n.split(separator: ":").map(String.init), k = a.count > 1 ? a[1] : "offer"
+            let s = UpdateState(phase: .started, from: k == "back" ? "3.0.4" : "3.0.3", to: k == "back" ? "3.0.3" : "3.0.4", toBuild: "1", revert: k == "back", reason: nil)
+            let p: UpdateInstaller.Phase
+            switch k {
+            case "down": p = .downloading(done: 125_000_000, total: 201_000_000)
+            case "check": p = .checking
+            case "ready": p = .ready("3.0.4")
+            case "network": p = .failed(.network)
+            case "file": p = .failed(.file)
+            case "space": p = .failed(.space)
+            case "place": p = .failed(.place)
+            case "copy": p = .failed(.copy)
+            case "onair": p = .failed(.onAir)
+            case "replace": p = .failed(.update(.replace))
+            case "crash": p = .failed(.update(.crash))
+            case "quit": p = .failed(.update(.quit))
+            default: p = .idle
+            }
+            UpdateInstaller.shared.forced = (p, k == "done" || k == "back" ? s : nil, k == "live" ? "REC" : nil)
+            UpdateCheck.shared.forced = .newer(version: "3.0.4", url: UpdateCheck.fallbackPage)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { UpdateInstaller.shared.forced = nil; UpdateCheck.shared.forced = nil }
+            return view(UpdateBanner().frame(width: CGFloat(a.count > 2 ? Double(a[2]) ?? 760 : 760)).background(Color(white: 0.12)), size: nil, to: path)
         // 2.9.1: FX settings popover per kind ("fxeditor:gate" …), first input with audio, read-only copy of its FX
         case let n where n.hasPrefix("fxeditor"):
             let k = PluginKind(rawValue: String(n.split(separator: ":").last ?? "")) ?? .gate
@@ -46,6 +74,22 @@ enum UISnapshots {
                             }
                         }.environment(engine).background(Color(white: 0.16)),
                         size: nil, to: path)
+        // 3.0.2: "frameloss:losing:168", "frameloss:past:168", "frameloss:off" (made-up numbers), "framelosspopover" (what it says now)
+        case let n where n.hasPrefix("frameloss:"):
+            let a = n.split(separator: ":").map(String.init)
+            FrameLossNotice.shared.preview(a.count > 1 ? a[1] : "off", Int64(a.count > 2 ? a[2] : "") ?? 168)
+            return nil
+        // 3.0.2: "recstop:disk|space|write|unknown[:tries, 6 = gave up[:kind 0-2]]", "recstop:off" (made up), "recstoppopover" (what it says now)
+        case let n where n.hasPrefix("recstop:"):
+            let a = n.split(separator: ":").map(String.init)
+            RecordingStop.shared.preview(a.count > 1 ? a[1] : "off", Int(a.count > 2 ? a[2] : "") ?? 0, Int(a.count > 3 ? a[3] : "") ?? 0)
+            return nil
+        case "quitscreen":
+            return view(QuitPanelPicture().frame(width: QuitPanelView.size.width, height: QuitPanelView.size.height).background(Color(white: 0.16)), size: QuitPanelView.size, to: path)
+        case "recstoppopover":
+            return view(RecordingStopPopover(close: {}).environment(engine).background(Color(white: 0.16)), size: nil, to: path)
+        case "framelosspopover":
+            return view(FrameLossPopover(close: {}).background(Color(white: 0.16)), size: nil, to: path)
         case "display":
             return view(DisplaySettingsPanel().environment(engine), size: nil, to: path)
         case "talentframe":     // the frame a MultiView Talent cell gets (TalentFrames)
@@ -60,9 +104,13 @@ enum UISnapshots {
         case "talentcue":
             return view(TalentCueWindow().environment(engine).background(Color(white: 0.12)),
                         size: NSSize(width: 1100, height: 760), to: path)
-        case "replay":
-            return view(ReplayView().environment(engine).background(Color(white: 0.08)),
-                        size: NSSize(width: 1640, height: 1100), to: path)
+        case "replay", "replaydecks", "replaytake", "replaymonitor", "replaymin", "replaymonitormin":
+            // 3.0.2: replaydecks / replaymonitor pick the tab first; …min = the window's minimum size with Simple Delay
+            let n = name.lowercased(), d = UserDefaults.standard
+            ReplayView.qcMessage = n == "replaytake" ? ReplayEngine.shared.replayToProgram() : nil      // presses Clip TAKE
+            if n != "replay" { d.set(n.hasPrefix("replaymonitor"), forKey: ReplayView.monitorTabKey) }
+            let size = n.hasSuffix("min") ? ReplayView.delayMinSize : NSSize(width: 1640, height: 1100)
+            return view(ReplayView().environment(engine).background(Color(white: 0.08)), size: size, to: path)
         case "clipstudio":
             return view(ClipStudioWindow().environment(engine), size: NSSize(width: 1180, height: 760), to: path)
         case "macros", "macros:edit":
@@ -131,6 +179,13 @@ enum UISnapshots {
             let add = n.hasPrefix("captioncorrections:") ? String(name.dropFirst("captioncorrections:".count)) : ""
             return view(CaptionCorrectionsSheet(captions: engine.captions, addFrom: add, done: {}).padding(4).background(Color(white: 0.12)),
                         size: NSSize(width: 700, height: 560), to: path)
+        // 3.0.2 (#150): the same panel offscreen (layout / KO-EN fit; the picture may be black): "ptzvirtual-<width>"
+        case let n where n.hasPrefix("ptzvirtual-"):
+            guard let v = engine.inputs.compactMap({ $0 as? VirtualInput }).first(where: { $0.ptz != nil }) else { return "No Virtual PTZ input" }
+            let w = CGFloat(Double(n.dropFirst("ptzvirtual-".count)) ?? 1000)
+            return view(VirtualPTZControlBody(input: v).environment(engine).padding(16).frame(width: w, height: 560, alignment: .topLeading)
+                            .background(Color(white: 0.12)),
+                        size: NSSize(width: w, height: 560), to: path)
         case "ptzvirtual":         // 3.0.1: Tools › PTZ Control panel of the first Virtual PTZ input (live picture: real window)
             guard let v = engine.inputs.compactMap({ $0 as? VirtualInput }).first(where: { $0.ptz != nil }) else { return "No Virtual PTZ input" }
             return window(VirtualPTZControlBody(input: v).environment(engine).padding(12).frame(width: 1000, height: 560),
@@ -139,9 +194,22 @@ enum UISnapshots {
             guard let r = GTImportSample.result() else { return "sample failed" }
             return view(GTImportSheet(result: r, save: { _ in }, cancel: {}).environment(engine).background(Color(white: 0.12)),
                         size: NSSize(width: 800, height: 700), to: path)
+        case "recordsettings":  // 3.0.2: the encoding load in the recording and MultiCorder settings
+            return view(OutputsSheet(focusKind: .record).environment(engine), size: NSSize(width: 1060, height: 760), to: path)
+        case "multicordersettings":
+            return view(MultiCorderSheet().environment(engine), size: nil, to: path)
+        case "replaykeep", "replaykeepmenu":        // 3.0.2: the storage part alone; …menu = the menu's items as a list
+            return view(Form { Section(L("저장 위치")) { ReplayKeepRows(inline: name.lowercased() == "replaykeepmenu") } }.formStyle(.grouped)
+                            .background(Color(white: 0.12)), size: NSSize(width: 632, height: 300), to: path)
         case "replaysettings":
             return view(ReplaySettingsSheet().environment(engine).background(Color(white: 0.12)),
                         size: NSSize(width: 720, height: 980), to: path)
+        case "macros", "macros:edit":
+            MacroPanel.shared.editing = name == "macros:edit"
+            return view(MacroPanelWindow().environment(engine), size: NSSize(width: 1040, height: 640), to: path)
+        case "macros:module":
+            return view(MacroPanelModule(module: ModuleConfig(kind: .macros)).environment(engine).background(Color(white: 0.12)),
+                        size: NSSize(width: 340, height: 300), to: path)
         case "videocue":
             return view(VideoCueWindow().environment(engine).background(Color(white: 0.12)),
                         size: NSSize(width: 1100, height: 720), to: path)
@@ -299,6 +367,10 @@ enum UISnapshots {
             let k = CCUEngine.shared.cameras(engine).firstIndex { $0.id == id } ?? 0
             return view(CCUConnectionSheet(input: i, key: k) {}.environment(engine).background(Color(white: 0.13)),
                         size: NSSize(width: 520, height: 470), to: path)
+        case let n where n.hasPrefix("features-"):      // a given width ("features-640"): nothing may be cut
+            let w = CGFloat(Double(n.dropFirst("features-".count)) ?? 640)
+            return view(FeaturesView(snapshot: true).environment(engine).background(Color(white: 0.13)),
+                        size: NSSize(width: w, height: 2700), to: path)
         case "features":     // 3.0.1 Turn On Features (⌘N), full height
             return view(FeaturesView(snapshot: true).environment(engine).background(Color(white: 0.13)),
                         size: NSSize(width: 720, height: 2700), to: path)
@@ -329,6 +401,12 @@ enum UISnapshots {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { ReplaySettingsSheet.height = 720 }
             return view(ReplaySettingsSheet().environment(engine).background(Color(white: 0.12)),
                         size: NSSize(width: 632, height: 1532), to: path)
+        // 3.0.2 (#147): the bottom bar at a given width ("bottombar-1280"), to check the pinned tools fit
+        case let n where n.hasPrefix("bottombar-"):
+            let w = CGFloat(Double(n.dropFirst("bottombar-".count)) ?? 1280)
+            return view(BottomBar(sheet: .constant(nil), outputsSheet: .constant(nil)).environment(engine)
+                            .frame(width: w, height: 46).background(Color(white: 0.09)),
+                        size: NSSize(width: w, height: 46), to: path)
         case "topbar":
             return view(TopBar().environment(engine).padding(4).background(Color(white: 0.09)),
                         size: NSSize(width: 1500, height: 44), to: path)
@@ -350,6 +428,8 @@ enum UISnapshots {
         case "remote":          // Settings › Network › Remote control (build 110)
             return view(Form { RemoteControlSection() }.formStyle(.grouped).environment(engine)
                             .frame(width: 640, height: 460), size: NSSize(width: 640, height: 460), to: path)
+        case "preflight":     // 3.0.6: the check before a stream, as it opens
+            return view(PreflightSheet(proceedTitle: L("그래도 송출 시작"), onProceed: {}).environment(engine), size: nil, to: path)
         case "cleanup":
             return view(MacCleanupPanel().padding(10).frame(width: 800), size: nil, to: path)
         case "healthbanner":
@@ -370,6 +450,15 @@ enum UISnapshots {
             return view(OutputEditor(output: OutputChannel(config: c)).environment(engine).frame(width: 740, height: 1000),
                         size: NSSize(width: 740, height: 1000), to: path)   // 3.0.0: the Outputs sheet's stream editor minimum (was 620)
         default:
+            // 3.0.2 (#143): "outputeditor:<output name>[:height]" — Edit Output of that output as it is now (running or
+            // not), 740 wide like the Outputs sheet's editor
+            if name.hasPrefix("outputeditor:") {
+                let p = name.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+                guard let o = engine.outputs.first(where: { $0.config.name == p[1] }) else { return "No output \(p[1])" }
+                let h = CGFloat(p.count > 2 ? Double(p[2]) ?? 1000 : 1000)
+                return view(OutputEditor(output: o).environment(engine).frame(width: 740, height: h),
+                            size: NSSize(width: 740, height: h), to: path)
+            }
             // "inputmonitor-<n>": open the monitor window of input n (captured from the screen — it shows video)
             // "props-<n>-<tab>": Input Settings of input n on a tab (3 = Position, 6 = Layers) — 2.1.4
             let parts = name.lowercased().split(separator: "-")
@@ -642,6 +731,18 @@ enum UISnapshots {
             if let token { NotificationCenter.default.removeObserver(token) }
         }
         return nil
+    }
+
+    static var plan: EncodingPlan?
+    /// "1,1,2,4,h264,h264,hevc,hevc,hd,59.94"
+    static func encodingPlan(_ t: String) -> EncodingPlan? {
+        let w = t.components(separatedBy: ",")
+        guard w.count == 10, let a = Int(w[0]), let b = Int(w[1]), let c = Int(w[2]), let d = Int(w[3]), let f = Double(w[9]) else { return nil }
+        var p = EncodingPlan()
+        p.streams = a; p.record = b; p.cameras = c; p.replay = d
+        p.streamCodec = w[4]; p.recordCodec = w[5]; p.cameraCodec = w[6]; p.replayCodec = w[7]
+        p.uhd = w[8] == "4k"; p.fps = EncodingPlan.rates.min { abs($0 - f) < abs($1 - f) }!
+        return p
     }
 
     private static func view<V: View>(_ v: V, size: NSSize?, to path: String) -> String? {

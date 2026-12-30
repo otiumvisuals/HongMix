@@ -1,4 +1,4 @@
-<sub>HongMix 3.0.0 Manual · [Contents](README.md)</sub>
+<sub>HongMix 3.0.2 Manual · [Contents](README.md)</sub>
 
 # 11. On-air safety
 
@@ -31,8 +31,21 @@ HongMix checks at every launch whether a new version is out and tells you.
 
 - **What it checks:** it fetches **only the latest version number** from GitHub. No server or account is needed, and nothing about your project or Mac is sent.
 - **When:** at every launch and on **Check again** in the Pre-show Check, only when you are not recording or streaming. With no internet it says "No internet connection — can't check for updates" and checks once more when the connection comes back.
-- **Where it shows:** in **Pre-show Check › Network**, as "New version %@ is available · Updating is recommended" with a download link. There is no popup and nothing installs automatically. You can keep using this version, so install after the show.
-- **How to turn it off:** turn off **Settings › About › Updates › Check for updates**. Turning off **Test internet speed in the pre-show check** also turns the update check off.
+- **Where it shows:** as a yellow bar at the top of the **Pre-show Check**. There is no popup, and nothing is downloaded or installed before you click.
+- **How to turn it off:** ✕ on the bar turns off the notice for this version only. Turn off **Settings › About › Updates › Check for updates** to stop checking. Turning off **Test internet speed** in the pre-show check also stops it.
+
+**Update Now**
+
+1. Click **Update Now** at the top of the Pre-show Check. You can keep using HongMix while it downloads, and **Cancel** stops it at any time.
+2. The file is checked when it has arrived. A file without the HongMix maintainer's signature, or one that was changed, is deleted and never installed.
+3. Click **Install and Restart**. HongMix quits, opens as the new version and brings back your project. **Later** keeps the download ready.
+
+- Nothing is downloaded or installed while recording, streaming or recording replay. A recording that starts during the download stops it at once.
+- If the new version does not start, the previous version and its settings come back by themselves.
+- **Going back:** click Go Back on the green bar after an update, or in **Settings › About › Updates**. One previous version is kept; you can delete it in Settings › About.
+- Settings and projects are backed up before each update in `~/Library/Application Support/HongMix/Updates/Settings Backup` (the last three).
+- macOS may ask again for Screen Recording, Camera and Microphone after an update. Don't update right before a show.
+- If it says HongMix can't be replaced where it is, install the PKG yourself once. Versions that only show **Open Download Page** are also installed by hand.
 
 <img src="../../screenshots/2.9.0/preflight-update-en.png" width="640" alt="New version notice in the Pre-show Check">
 
@@ -56,9 +69,38 @@ Sometimes macOS widget helpers (live widgets such as deliveries and sports score
 
 <img src="../../screenshots/2.9.0/healthbanner-en.png" width="640" alt="System health banner">
 
+## Keep the Mac's appearance on Dark
+
+**Why:** when the Mac changes between light and dark, it redraws every open window at once, and 1–4 pictures on air can come late. With the appearance on **Auto** this happens at sunrise and sunset, also during a show.
+
+1. Look at **Settings › Engine › Mac appearance** for the present state.
+2. If it says Auto, click **Open Settings** and choose **Dark** in macOS Appearance.
+
+- On Auto, the **Pre-flight Check** shows it as a warning too. If nothing else is wrong, it opens for it only once after HongMix starts.
+- HongMix's own windows are always dark, whatever the Mac uses. HongMix never changes the Mac's setting.
+
 ## Signal loss and failover
 
 Set a **Backup input** for every live input (input settings › General › **Signal Loss / Failover**, [Chapter 3](03-inputs.md#signal-loss-and-backup)).
+
+## Frames lost and recording stopped notices (3.0.2)
+
+They appear only in the top bar of your screen, never on Program or in a file.
+
+### Frames lost · N
+It reads **Frames lost** while frames are being lost and **Lost earlier** after it stops. Click it to see which output lost how many, and whether the program picture is OK. **OK** clears the notice.
+
+What to do:
+- **The Mac is asked to compress more than it can** → turn off a recording you don't need. Run the [Encoding Test](09-outputs.md#encoding-test-and-load-warning-302) before the show.
+- **The disk is writing slowly** → record to another disk.
+
+### ⚠ REC STOPPED
+Appears when a recording, MultiCorder or Replay should be recording and isn't. Click it for the **Recording stopped** panel, which gives the reason when it is known (disk not found, no space left, can't write).
+
+What to do:
+1. Check the disk connection and its free space.
+2. For a recording or MultiCorder, press **Record to Another Folder** to carry on. It applies to this recording only; your saved setting stays.
+3. The files up to the stop are still on that disk. Check them after the show.
 
 ## Incident Log (black box)
 

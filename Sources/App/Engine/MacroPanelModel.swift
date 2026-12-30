@@ -38,6 +38,26 @@ struct MacroRule: Codable, Equatable, Identifiable {
     var color = "#D21F1F"
     /// Shown instead of the key's own text while the rule holds; empty = keep the text.
     var text = ""
+    /// The input's name when it was chosen, for a path that names one (as in a step).
+    var inputName = ""
+
+    init() {}
+    private enum K: String, CodingKey { case id, path, op, value, color, text, inputName }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        path = try c.decode(String.self, forKey: .path)
+        op = try c.decode(Op.self, forKey: .op)
+        value = (try? c.decode(String.self, forKey: .value)) ?? ""
+        color = (try? c.decode(String.self, forKey: .color)) ?? "#D21F1F"
+        text = (try? c.decode(String.self, forKey: .text)) ?? ""
+        inputName = (try? c.decode(String.self, forKey: .inputName)) ?? ""
+    }
+    /// "input:<key>.tally" → the key.
+    var inputRef: String? {
+        guard path.hasPrefix("input:"), let dot = path.lastIndex(of: ".") else { return nil }
+        return String(path[path.index(path.startIndex, offsetBy: 6)..<dot])
+    }
 }
 
 /// One this build can't read (damaged, or from a newer version) doesn't lose the rest.
@@ -75,9 +95,9 @@ struct MacroKey: Codable, Equatable {
         textColor = (try? c.decode(String.self, forKey: .textColor)) ?? ""
         symbol = (try? c.decode(String.self, forKey: .symbol)) ?? ""
         image = try? c.decode(Data.self, forKey: .image)
-        press = (try? c.decode([MacroAction].self, forKey: .press)) ?? []
-        hold = (try? c.decode([MacroAction].self, forKey: .hold)) ?? []
-        release = (try? c.decode([MacroAction].self, forKey: .release)) ?? []
+        press = ((try? c.decode([Lossy<MacroAction>].self, forKey: .press)) ?? []).compactMap(\.value)
+        hold = ((try? c.decode([Lossy<MacroAction>].self, forKey: .hold)) ?? []).compactMap(\.value)
+        release = ((try? c.decode([Lossy<MacroAction>].self, forKey: .release)) ?? []).compactMap(\.value)
         lamp = (try? c.decode(Bool.self, forKey: .lamp)) ?? true
         rules = ((try? c.decode([Lossy<MacroRule>].self, forKey: .rules)) ?? []).compactMap(\.value)
     }
@@ -421,10 +441,42 @@ struct MacroFunction: Identifiable, Equatable {
                 Arg(name: a["name"] as? String ?? "Value", type: a["type"] as? String ?? "text", optional: a["optional"] as? Bool ?? false,
                     values: (a["values"] as? [Any] ?? []).map { "\($0)" }, format: a["format"] as? String ?? "")
             }
+            let offered = MacroFunction.offered(name, args)
             return names(name).map {
-                MacroFunction(name: $0, category: f["category"] as? String ?? "", en: f["en"] as? String ?? "", ko: f["ko"] as? String ?? "", args: args)
+                MacroFunction(name: $0, category: f["category"] as? String ?? "", en: f["en"] as? String ?? "", ko: f["ko"] as? String ?? "", args: offered)
             }
         }
+    }
+
+    /// The fields the editor offers. Read as written, a few entries of the list would send the wrong thing: "Channel=A|B" is
+    /// listed as a Value (HongMix then took the channel selected in Replay, so a key for B moved A), and some lists hold a
+    /// word that stands for something ("N", "path"). The Companion module does the same (functions.js).
+    static func offered(_ name: String, _ args: [Arg]) -> [Arg] {
+        func text(_ n: String, _ format: String, optional: Bool = false) -> Arg { Arg(name: n, type: "text", optional: optional, values: [], format: format) }
+        let input = args.first { $0.type == "input" }
+        switch name {
+        case "PluginOff", "PluginOnOff":
+            return [Arg(name: "Input", type: "input", optional: true, values: [], format: ""), text("Value", "[bus,]denoise|gate|eq|comp")]
+        case "AddInput": return [text("Value", "Type|path")]
+        case "SetTablePage": return (input.map { [$0] } ?? []) + [text("SelectedName", "table", optional: true), text("Value", "1, 2, … | Next | Previous")]
+        case "GuestCallReturnVideo": return [text("Value", "program | preview | 1, 2, …")]
+        case "ReplaySetSource":
+            return [Arg(name: "Input", type: "input", optional: true, values: [], format: ""),
+                    Arg(name: "Value", type: "enum", optional: false, values: ["1", "2", "3", "4"], format: "")]
+        case "ReplayExportEvent": return [text("Selection", "1, 2, …"), text("Value", "horizontal | vertical | square", optional: true)]
+        case "ScheduleAdd": return [text("Value", "HH:MM[:SS],Function[,Input[,Value]]"), text("SelectedName", "name", optional: true)]
+        default: break
+        }
+        return args.map { a in
+            guard a.format.hasPrefix("Channel=") else { return a }
+            return Arg(name: "Channel", type: "enum", optional: false, values: a.format.dropFirst(8).split(separator: "|").map(String.init), format: "")
+        }
+    }
+    /// A Replay Delay function that works on one channel: a key must name it. The API's default, the channel selected in
+    /// Replay, is one the operator does not see on the key, and LIVE on the wrong table goes on air at once.
+    static func needsChannel(_ function: String) -> Bool {
+        let f = function.trimmingCharacters(in: .whitespaces).lowercased()
+        return f.hasPrefix("replaydelay") && f != "replaydelayboth"
     }
 
     /// "OverlayInput1–8In" → 8 names, "Bus[A–G]Audio" → 7, "{Fade,Wipe}" → 2.

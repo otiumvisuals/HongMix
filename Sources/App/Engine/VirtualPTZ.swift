@@ -146,8 +146,10 @@ final class VirtualPTZEngine: ObservableObject {
         for v in vs {
             guard let src = v.originalID, let c = v.vptz, let live = v.ptz else { continue }
             if c.following {
+                let m = live.peek
+                if v.followWidth == nil { v.followWidth = m.resting.w }   // kept: going wide must not replace it
                 need[src, default: []].append(VPTZDetector.Follower(live: live, settings: c.follow, slot: c.followSlot,
-                                                                     width: v.followWidth ?? live.peek.box.w))
+                                                                     width: v.followWidth ?? m.resting.w, token: m.followToken))
             } else if need[src] == nil {
                 need[src] = []
             }
@@ -177,7 +179,10 @@ final class VirtualPTZEngine: ObservableObject {
     func settingsChanged(_ v: VirtualInput) {
         guard let live = v.ptz, let c = v.vptz else { return }
         live.with { $0.followSettings = c.follow }
-        if !c.following { live.with { $0.setFollow(nil) } }
+        if !c.following {
+            live.with { $0.release() }
+            v.followWidth = nil
+        }
         refreshDetectors()
     }
 
@@ -390,7 +395,7 @@ final class VirtualPTZEngine: ObservableObject {
         }
         func num(_ d: Double) -> Double? {
             if value.isEmpty { return d }
-            guard let x = Double(value.replacingOccurrences(of: ",", with: ".")), x.isFinite else { return nil }
+            guard let x = apiDouble(value.replacingOccurrences(of: ",", with: ".")) else { return nil }
             return x
         }
         switch fn {
@@ -407,17 +412,17 @@ final class VirtualPTZEngine: ObservableObject {
             step(v, zoom: max(-0.9, min(4, s)), e: e)
         case "virtualptzsetbox":
             let p = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-            let n = p.prefix(3).compactMap { Double($0) }.filter(\.isFinite)
+            let n = p.prefix(3).compactMap { apiDouble($0) }
             guard n.count == 3, n[2] > 0 else { return "Value=x,y,w (top-left and width, 0…1 of the source)[,smooth]" }
             let g = v.ptz!.peek.geo
             let h = g.height(n[2])
             setBox(v, VPTZBox(cx: n[0] + n[2] / 2, cy: n[1] + h / 2, w: n[2]), animated: p.dropFirst(3).first?.lowercased() == "smooth", e: e)
         case "virtualptzrecallpreset":
-            guard let n = Int(value) else { return "Value=preset number" }
+            guard let n = apiInt(value) else { return "Value=preset number" }
             if !recall(v, preset: n, e: e) { return "No preset \(n)" }
         case "virtualptzsavepreset":
             let p = value.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            guard let n = p.first.flatMap({ Int($0) }), (1...99).contains(n) else { return "Value=preset number (1–99)[,name]" }
+            guard let n = p.first.flatMap({ apiInt($0) }), (1...99).contains(n) else { return "Value=preset number (1–99)[,name]" }
             save(v, preset: n, name: p.count > 1 ? p[1] : nil)
         case "virtualptzfollowon", "virtualptzfollowoff", "virtualptzfollowonoff":
             let cur = v.vptz?.following ?? false
@@ -428,6 +433,12 @@ final class VirtualPTZEngine: ObservableObject {
         case "virtualptzspeed":
             guard let s = Double(value), s.isFinite else { return "Value=0…1 (0 = smooth, 1 = fast)" }
             v.vptz?.follow.speed = max(0, min(1, s))
+        case "virtualptzjoystickspeed":       // 3.0.2 (#150): PTZ Control Speed knob (joystick, zoom fader, keys)
+            guard let s = Double(value), s.isFinite else { return "Value=0.05…1 (default 0.6)" }
+            v.vptz?.driveSpeed = max(0.05, min(1, s))
+        case "virtualptzsmooth":              // 3.0.2 (#150): PTZ Control Smooth knob (ease in / out, seconds)
+            guard let s = Double(value), s.isFinite else { return "Value=0…2 seconds (default 0.3)" }
+            v.vptz?.driveSmooth = max(0, min(2, s))
         case "virtualptzmode":
             guard let m = VPTZCameraMode.allCases.first(where: { $0.rawValue == value.lowercased() }) else { return "Value=Cut|Glide" }
             v.vptz?.mode = m
@@ -461,6 +472,8 @@ final class VPTZDetector {
         var slot: Int
         /// The box size the operator chose (back to it after "go wide when person lost").
         var width: Double
+        /// `VPTZMotion.followToken` when this follower was made.
+        var token: Int
     }
 
     /// One-shot searches (create sheet, API): one at a time, low priority.
@@ -561,7 +574,7 @@ final class VPTZDetector {
             return "[\(f.slot),\(r(m.box.cx)),\(r(m.box.cy)),\(r(m.box.w)),\(r(t.cx)),\(r(t.cy))]"
         }
         let line = "{\"t\":\(r(now)),\"p\":[\(people.joined(separator: ","))],\"f\":[\(fs.joined(separator: ","))]}\n"
-        h.write(Data(line.utf8))
+        try? h.write(contentsOf: Data(line.utf8))
     }
 
     private func steer(_ f: Follower, _ ppl: [VPTZPeopleTracker.Person], _ now: Double) {
@@ -571,21 +584,8 @@ final class VPTZDetector {
             let back = wide.remove(key) != nil
             let acquire = locked.insert(key).inserted
             f.live.with { m in
-                let base = m.follow ?? m.box
-                let t = VPTZFollow.target(person: p.box, current: VPTZBox(cx: base.cx, cy: base.cy, w: f.width),
-                                          geo: m.geo, settings: f.settings)
-                m.followSettings = f.settings
-                if acquire, m.ease == nil, VPTZFollow.far(m.box, t, f.settings) {
-                    // first sight (or found again): one eased move onto the person instead of the slow spring
-                    // crawl (real footage: 2.4–4.4 s to settle with the spring alone)
-                    m.setFollow(t)
-                    m.move(to: t, duration: VPTZFollow.acquireSeconds(f.settings), now: now)
-                } else if back || (m.ease == nil && abs(m.box.w - t.w) > 0.002) {
-                    m.setFollow(t)
-                    m.move(to: t, duration: 1.5, now: now)   // size back to the operator's box, gently
-                } else {
-                    m.setFollow(t)
-                }
+                _ = m.steerFound(person: p.box, width: f.width, settings: f.settings, acquire: acquire, back: back,
+                                 token: f.token, now: now)
             }
             return
         }
@@ -595,11 +595,7 @@ final class VPTZDetector {
         lostSince[key] = since
         if f.settings.wideWhenLost, now - since > 2, !wide.contains(key) {
             wide.insert(key)
-            f.live.with { m in
-                let full = m.geo.full
-                m.setFollow(full)
-                m.move(to: full, duration: 1.5, now: now)
-            }
+            f.live.with { m in _ = m.steerWide(token: f.token, now: now) }
         }
     }
 }

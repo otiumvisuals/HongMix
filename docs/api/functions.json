@@ -627,8 +627,8 @@
   "name": "SetMultiCorder",
   "section": "Output & Recording",
   "params": "Input, Value=On|Off",
-  "en": "Ticks or unticks the input for MultiCorder (anything but Off = on).",
-  "ko": "입력의 'MultiCorder 녹화' 체크를 켜거나 끕니다 (Off가 아니면 켭니다).",
+  "en": "Ticks or unticks the input for MultiCorder (anything but Off = on). Takes effect at the next start.",
+  "ko": "입력의 'MultiCorder 녹화' 체크를 켜거나 끕니다 (Off가 아니면 켭니다). 다음 시작부터 적용됩니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -738,8 +738,8 @@
   "name": "SetOutputOrientation",
   "section": "Output & Recording",
   "params": "Value=output,0|90|180|270[,h][,v]",
-  "en": "Rotates an output and optionally flips it horizontally (h) or vertically (v).",
-  "ko": "출력을 회전하고, h·v를 주면 좌우·상하로 뒤집습니다.",
+  "en": "Rotates an output and optionally flips it horizontally (h) or vertically (v). Takes effect at the next start.",
+  "ko": "출력을 회전하고, h·v를 주면 좌우·상하로 뒤집습니다. 다음 시작부터 적용됩니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -826,8 +826,8 @@
   "name": "SetRecordingFormat",
   "section": "Output & Recording",
   "params": "Value=[recording name,]Project|1080p|720p50…",
-  "en": "Sets a recording's size (smaller than the project) and frame rate (same or half), from the next start.",
-  "ko": "녹화별 해상도(프로젝트보다 작게)와 프레임레이트(같게·절반)를 정합니다. 다음 녹화부터 적용됩니다.",
+  "en": "Sets a recording's size (smaller than the project) and frame rate (same or half). Takes effect at the next start.",
+  "ko": "녹화별 해상도(프로젝트보다 작게)와 프레임레이트(같게·절반)를 정합니다. 다음 시작부터 적용됩니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -848,8 +848,8 @@
   "name": "SetRecordAudioTracks",
   "section": "Output & Recording",
   "params": "Value=bus letters, e.g. AB (empty = off)",
-  "en": "Records the listed buses as extra audio tracks in every recording.",
-  "ko": "모든 녹화에 적은 버스를 추가 오디오 트랙으로 넣습니다 (빈 값 = 끔).",
+  "en": "Records the listed buses as extra audio tracks in every recording. Refused while any recording is running.",
+  "ko": "모든 녹화에 적은 버스를 추가 오디오 트랙으로 넣습니다 (빈 값 = 끔). 녹화가 하나라도 실행 중이면 거절합니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -870,8 +870,8 @@
   "name": "SetRecordBackup",
   "section": "Output & Recording",
   "params": "Value=folder (empty = off)",
-  "en": "Sets a backup recording folder for every recording output (next start).",
-  "ko": "모든 녹화 출력의 백업 녹화 폴더를 정합니다 (다음 녹화부터, 빈 값 = 끔).",
+  "en": "Sets a backup recording folder for every recording output. Takes effect at the next start.",
+  "ko": "모든 녹화 출력의 백업 녹화 폴더를 정합니다 (빈 값 = 끔). 다음 시작부터 적용됩니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -892,8 +892,8 @@
   "name": "SetRecordSpill",
   "section": "Output & Recording",
   "params": "Value=on|off[,folder]",
-  "en": "Continues recording on another disk when the main disk is full (next start).",
-  "ko": "주 디스크가 가득 차면 다른 디스크에서 이어서 녹화합니다 (다음 녹화부터).",
+  "en": "Continues recording on another disk when the main disk is full. Takes effect at the next start.",
+  "ko": "주 디스크가 가득 차면 다른 디스크에서 이어서 녹화합니다. 다음 시작부터 적용됩니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -941,8 +941,8 @@
   "name": "SetDelay",
   "section": "Output & Recording",
   "params": "Value=seconds",
-  "en": "Sets the broadcast delay of all stream and recording outputs (up to 6 hours, from the next start).",
-  "ko": "모든 송출·녹화 출력의 방송 지연을 정합니다 (최대 6시간, 다음 시작부터).",
+  "en": "Sets the broadcast delay of all stream and recording outputs (up to 6 hours). Takes effect at the next start.",
+  "ko": "모든 송출·녹화 출력의 방송 지연을 정합니다 (최대 6시간). 다음 시작부터 적용됩니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -1053,8 +1053,8 @@
   "name": "StopStreaming",
   "section": "Streaming",
   "params": "[Value=n]",
-  "en": "Stops the stream outputs (Value as StartStreaming).",
-  "ko": "송출 출력을 멈춥니다 (Value는 StartStreaming과 같음).",
+  "en": "Stops the stream outputs (Value as StartStreaming). Note: Value=0 stops every stream that sends Output 1, not only the first one (also a stream whose name ends in 0).",
+  "ko": "송출 출력을 멈춥니다 (Value는 StartStreaming과 같음). 주의: Value=0은 첫 번째 송출 하나가 아니라 Output 1을 보내는 송출을 모두 멈춥니다 (이름이 0으로 끝나는 송출도).",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": false,
@@ -1183,8 +1183,8 @@
   "name": "StreamingSetURL",
   "section": "Streaming",
   "params": "Value=URL or index,URL",
-  "en": "Sets the server of stream output index (0-based, default 0); srt:// sets an SRT address, anything else an RTMP server. Adds a stream output if there is none.",
-  "ko": "송출 출력(0부터, 기본 0)의 서버를 바꿉니다. srt://는 SRT 주소, 그 밖에는 RTMP 서버로 설정합니다. 송출 출력이 없으면 하나 만듭니다.",
+  "en": "Sets the server of stream output index (0-based, default 0); srt:// sets an SRT address, anything else an RTMP server. Adds a stream output if there is none. Takes effect at the next start.",
+  "ko": "송출 출력(0부터, 기본 0)의 서버를 바꿉니다. srt://는 SRT 주소, 그 밖에는 RTMP 서버로 설정합니다. 송출 출력이 없으면 하나 만듭니다. 다음 시작부터 적용됩니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": false,
@@ -1205,8 +1205,8 @@
   "name": "StreamingSetKey",
   "section": "Streaming",
   "params": "Value=key or index,key",
-  "en": "Sets the stream key.",
-  "ko": "스트림 키를 바꿉니다.",
+  "en": "Sets the stream key. Takes effect at the next start.",
+  "ko": "스트림 키를 바꿉니다. 다음 시작부터 적용됩니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": false,
@@ -1227,8 +1227,8 @@
   "name": "StreamingSetUsername",
   "section": "Streaming",
   "params": "Value=name or index,name",
-  "en": "Sets the RTMP user name.",
-  "ko": "RTMP 사용자 이름을 바꿉니다.",
+  "en": "Sets the RTMP user name. Takes effect at the next start.",
+  "ko": "RTMP 사용자 이름을 바꿉니다. 다음 시작부터 적용됩니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": false,
@@ -1249,8 +1249,8 @@
   "name": "StreamingSetPassword",
   "section": "Streaming",
   "params": "Value=password or index,password",
-  "en": "Sets the RTMP password.",
-  "ko": "RTMP 암호를 바꿉니다.",
+  "en": "Sets the RTMP password. Takes effect at the next start.",
+  "ko": "RTMP 암호를 바꿉니다. 다음 시작부터 적용됩니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": false,
@@ -1271,8 +1271,8 @@
   "name": "StreamingSetVerifyTLS",
   "section": "Streaming",
   "params": "Value=On/Off or index,On/Off",
-  "en": "Turns TLS certificate checking for RTMPS/HTTPS on or off (default On). Off only for a server with a self-signed certificate.",
-  "ko": "RTMPS/HTTPS의 TLS 인증서 확인을 켜거나 끕니다 (기본 켜짐). 자체 서명 인증서 서버에서만 끄세요.",
+  "en": "Turns TLS certificate checking for RTMPS/HTTPS on or off (default On). Off only for a server with a self-signed certificate. Takes effect at the next start.",
+  "ko": "RTMPS/HTTPS의 TLS 인증서 확인을 켜거나 끕니다 (기본 켜짐). 자체 서명 인증서 서버에서만 끄세요. 다음 시작부터 적용됩니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -3606,7 +3606,7 @@
   "en": "Quits and relaunches the browser (tabs restored) so its hidden windows keep drawing for capture; needs Value=confirm.",
   "ko": "가려진 창도 계속 그리도록 브라우저를 종료 후 다시 엽니다 (탭은 복원). Value=confirm이 필요합니다.",
   "aliases": [],
-  "scope": "all",
+  "scope": "this Mac only",
   "hongmix_extension": true,
   "args": [
    {
@@ -8596,6 +8596,340 @@
   "safe": true
  },
  {
+  "name": "ReplayDelayMode",
+  "section": "Replay",
+  "params": "Channel=A|B, Value=On|Off|Toggle",
+  "en": "Switches a replay channel between Replay and Delay (plays the recording at now − N).",
+  "ko": "리플레이 채널을 리플레이 ↔ 딜레이(녹화를 '지금 − N'에 재생)로 바꿉니다.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.2",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "Channel=A|B"
+   },
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "On",
+     "Off",
+     "Toggle"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "ReplayDelaySet",
+  "section": "Replay",
+  "params": "Channel=A|B, Value=seconds",
+  "en": "Sets the Delay (0 = LIVE). Never more than the replay buffer keeps; applies on air without asking.",
+  "ko": "딜레이 시간을 정합니다(0 = LIVE). 리플레이 버퍼가 담을 수 있는 만큼만; 온에어 중에도 묻지 않고 적용합니다.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.2",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "Channel=A|B"
+   },
+   {
+    "name": "Value",
+    "type": "number",
+    "optional": false,
+    "unit": "s"
+   }
+  ]
+ },
+ {
+  "name": "ReplayDelayLive",
+  "section": "Replay",
+  "params": "Channel=A|B",
+  "en": "Delay to LIVE (no delay).",
+  "ko": "딜레이를 LIVE(딜레이 없음)로.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.2",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "Channel=A|B"
+   }
+  ]
+ },
+ {
+  "name": "ReplayDelayHold",
+  "section": "Replay",
+  "params": "Channel=A|B, [Value=On|Off]",
+  "en": "Holds the Delay picture (the delay grows) or resumes; empty = toggle.",
+  "ko": "딜레이 화면을 멈춤(딜레이가 늘어남)/이어서. 비우면 전환.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.2",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "Channel=A|B"
+   },
+   {
+    "name": "Value",
+    "type": "bool",
+    "optional": true,
+    "values": [
+     "On",
+     "Off"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "ReplayDelayNudge",
+  "section": "Replay",
+  "params": "Channel=A|B, Value=seconds (+/-)",
+  "en": "Changes the Delay by seconds (+ = more delay, as far back as the recording goes).",
+  "ko": "딜레이를 초 단위로 바꿉니다(+ = 딜레이 늘림, 녹화가 남아 있는 만큼).",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.2",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "Channel=A|B"
+   },
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "seconds (+/-)"
+   }
+  ]
+ },
+ {
+  "name": "ReplayDelayLock",
+  "section": "Replay",
+  "params": "Channel=A|B, Value=On|Off|Toggle",
+  "en": "Locks the Delay (value, Hold and LIVE can't be changed).",
+  "ko": "딜레이 잠금(값·멈춤·LIVE 변경 막기).",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.2",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "Channel=A|B"
+   },
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "On",
+     "Off",
+     "Toggle"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "ReplayDelayBoth",
+  "section": "Replay",
+  "params": "Value=seconds",
+  "en": "Sets the same Delay on every channel in Delay mode.",
+  "ko": "딜레이 모드인 모든 채널에 같은 딜레이를 적용합니다.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.2",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "number",
+    "optional": false,
+    "unit": "s"
+   }
+  ]
+ },
+ {
+  "name": "ReplayDelaySoundOnly",
+  "section": "Replay",
+  "params": "Value=On|Off|Toggle",
+  "en": "While Program, ME 2 or Preview shows a Delay, outputs of that picture with Master sound send only the Delay's sound (off by default; saved with the project).",
+  "ko": "Program, ME 2, Preview에 딜레이가 보이는 동안, 그 화면을 Master 소리로 보내는 출력에 딜레이 소리만 내보냅니다(기본 꺼짐, 프로젝트에 저장).",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.5",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "On",
+     "Off",
+     "Toggle"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "ReplayTrimIn",
+  "section": "Replay",
+  "params": "Value=seconds, [Value2=clip number]",
+  "en": "Moves the IN point of a saved clip by seconds (+ = later). Value2 empty = the last clip.",
+  "ko": "저장한 클립의 IN 지점을 초 단위로 옮깁니다(+ = 뒤로). Value2를 비우면 마지막 클립.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.3",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "number",
+    "optional": false,
+    "unit": "s"
+   },
+   {
+    "name": "Value2",
+    "type": "text",
+    "optional": true,
+    "format": "clip number"
+   }
+  ]
+ },
+ {
+  "name": "ReplayTrimOut",
+  "section": "Replay",
+  "params": "Value=seconds, [Value2=clip number]",
+  "en": "Moves the OUT point of a saved clip by seconds (+ = later). Value2 empty = the last clip.",
+  "ko": "저장한 클립의 OUT 지점을 초 단위로 옮깁니다(+ = 뒤로). Value2를 비우면 마지막 클립.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.3",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "number",
+    "optional": false,
+    "unit": "s"
+   },
+   {
+    "name": "Value2",
+    "type": "text",
+    "optional": true,
+    "format": "clip number"
+   }
+  ]
+ },
+ {
+  "name": "ReplaySetEventName",
+  "section": "Replay",
+  "params": "[Value=name], [Value2=clip number]",
+  "en": "Names a saved clip (up to 80 characters; empty = no name). Value2 empty = the last clip.",
+  "ko": "저장한 클립의 이름을 정합니다(80자까지, 비우면 이름 없음). Value2를 비우면 마지막 클립.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.3",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": true,
+    "format": "name"
+   },
+   {
+    "name": "Value2",
+    "type": "text",
+    "optional": true,
+    "format": "clip number"
+   }
+  ]
+ },
+ {
+  "name": "ReplayCameraSound",
+  "section": "Replay",
+  "params": "Value=1-4, [Value2=Own|None|Master|A–G|input]",
+  "en": "Chooses the sound recorded with a CAM: its own (default), none, Master, bus A–G or another input. Applies from then on.",
+  "ko": "CAM과 함께 녹화할 소리를 고릅니다: 그 카메라 소리(기본), 없음, Master, 버스 A–G, 다른 입력. 바꾼 때부터 적용됩니다.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "category": "Replay",
+  "state": [],
+  "since": "3.0.3",
+  "safe": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "number",
+    "optional": false,
+    "min": 1,
+    "max": 4
+   },
+   {
+    "name": "Value2",
+    "type": "text",
+    "optional": true,
+    "format": "Own|None|Master|A–G|input"
+   }
+  ]
+ },
+ {
   "name": "ReplaySetSpeed",
   "section": "Replay",
   "params": "Value=speed (1 = normal; above 4 = percent)",
@@ -9498,7 +9832,7 @@
   "section": "Rundown & Schedule",
   "params": "Value=page/key or the key's text",
   "en": "Runs a Macro Panel key's hold steps and then its release steps, as if it was held for half a second and let go.",
-  "ko": "매크로 패널 버튼을 길게 눌렀다 뗀 것처럼 길게 동작과 뗌 동작을 실행합니다.",
+  "ko": "매크로 패널 버튼을 길게 눌렀다 뗀 것처럼 '길게 누를 때'와 '손 뗄 때' 동작을 실행합니다.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -9520,7 +9854,7 @@
   "section": "Rundown & Schedule",
   "params": "Value=page/key or the key's text",
   "en": "A button elsewhere (Companion, a controller) goes down on a Macro Panel key: press steps, or hold steps after half a second. Send MacroPanelOff when it is let go.",
-  "ko": "다른 곳의 버튼(Companion, 컨트롤러)이 매크로 패널 버튼을 누르기 시작합니다: 누름 동작, 또는 0.5초 뒤 길게 동작. 뗄 때 MacroPanelOff를 보내세요.",
+  "ko": "다른 곳의 버튼(Companion, 컨트롤러)이 매크로 패널 버튼을 누르기 시작합니다: '누를 때' 동작, 또는 0.5초 뒤 '길게 누를 때' 동작. 뗄 때 MacroPanelOff를 보내세요.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -9540,9 +9874,9 @@
  {
   "name": "MacroPanelOff",
   "section": "Rundown & Schedule",
-  "params": "Value=page/key or the key's text",
-  "en": "The button is let go: runs the key's release steps.",
-  "ko": "버튼에서 손을 뗍니다: 뗌 동작을 실행합니다.",
+  "params": "Value=page/key or the key's text&Duration=ms the button was down (optional)",
+  "en": "The button is let go: runs the key's release steps. Hold steps that stop a recording or a stream run only now, and only when Duration says it was down for at least 500 ms; without Duration use MacroHold.",
+  "ko": "버튼에서 손을 뗍니다: '손 뗄 때' 동작을 실행합니다. 녹화·송출을 정지하는 '길게 누를 때' 동작은 이때, Duration이 500 ms 이상일 때만 실행됩니다. Duration을 보낼 수 없으면 MacroHold를 쓰세요.",
   "aliases": [],
   "scope": "all",
   "hongmix_extension": true,
@@ -9551,7 +9885,7 @@
     "name": "Value",
     "type": "text",
     "optional": false,
-    "format": "page/key or the key's text"
+    "format": "page/key or the key's text&Duration=ms the button was down (optional)"
    }
   ],
   "category": "Rundown",
@@ -12534,7 +12868,7 @@
  {
   "name": "KeyWindow",
   "section": "Test hooks",
-  "params": "Value=title,keycode[,shift|cmd]",
+  "params": "Value=title,keycode[,shift|cmd|down|up]",
   "en": "Sends a key press to that window, as from a real keyboard (never touches the keyboard).",
   "ko": "그 창에 키 누름을 보냅니다. 실제 키보드처럼 처리됩니다 (키보드는 건드리지 않음).",
   "aliases": [],
@@ -12545,7 +12879,7 @@
     "name": "Value",
     "type": "text",
     "optional": false,
-    "format": "title,keycode[,shift|cmd]"
+    "format": "title,keycode[,shift|cmd|down|up]"
    }
   ],
   "category": "System",
@@ -12634,7 +12968,7 @@
   "en": "Returns the view classes under that point.",
   "ko": "그 위치에 있는 뷰 클래스 이름을 돌려줍니다.",
   "aliases": [],
-  "scope": "all",
+  "scope": "this Mac only",
   "hongmix_extension": true,
   "args": [
    {
@@ -13536,6 +13870,62 @@
   "safe": true
  },
  {
+  "name": "VirtualPTZJoystickSpeed",
+  "section": "Remote",
+  "params": "[Input=Virtual PTZ], Value=0.05…1",
+  "en": "PTZ Control Speed knob of a Virtual PTZ input: how fast the joystick, zoom fader and W A S D · Q E keys move it (0.05…1, default 0.6). VirtualPTZSpeed (follow speed) is separate.",
+  "ko": "가상 PTZ 입력의 PTZ Control 속도 노브: 조이스틱·줌 페이더·W A S D · Q E 키로 움직이는 빠르기 (0.05…1, 기본 0.6). 따라가기 속도(VirtualPTZSpeed)와는 따로입니다.",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "since": "3.0.2",
+  "args": [
+   {
+    "name": "Input",
+    "type": "input",
+    "optional": true,
+    "format": "Virtual PTZ"
+   },
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "0.05…1"
+   }
+  ],
+  "category": "PTZ",
+  "state": [],
+  "safe": true
+ },
+ {
+  "name": "VirtualPTZSmooth",
+  "section": "Remote",
+  "params": "[Input=Virtual PTZ], Value=0…2",
+  "en": "PTZ Control Smooth knob of a Virtual PTZ input: seconds to ease in and out of a joystick / zoom / key move (0…2, default 0.3).",
+  "ko": "가상 PTZ 입력의 PTZ Control 부드럽게 노브: 조이스틱·줌·키 움직임이 서서히 시작·정지하는 시간 (0…2초, 기본 0.3).",
+  "aliases": [],
+  "scope": "all",
+  "hongmix_extension": true,
+  "since": "3.0.2",
+  "args": [
+   {
+    "name": "Input",
+    "type": "input",
+    "optional": true,
+    "format": "Virtual PTZ"
+   },
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "0…2"
+   }
+  ],
+  "category": "PTZ",
+  "state": [],
+  "safe": true
+ },
+ {
   "name": "FeaturesWindow",
   "section": "Windows & UI",
   "params": "",
@@ -13897,6 +14287,313 @@
   "safe": false
  },
  {
+  "name": "TestCaptionLine",
+  "section": "Test hooks",
+  "params": "Value",
+  "en": "Sends one finished Live Captions line (Value=line or line|translation; \"clear\" clears; \"off\" ends test mode) to the closed-caption outputs, without the recogniser. Returns sent/skipped counts and the pairs waiting per output.",
+  "ko": "인식기 없이 실시간 자막의 다 말한 한 줄(Value=문장 또는 문장|번역, \"clear\"는 지우기, \"off\"는 시험 끝)을 숨김 자막 출력으로 보냅니다. 보낸·건너뛴 줄 수와 출력마다 남은 양을 알려 줍니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.2",
+  "safe": false
+ },
+ {
+  "name": "TestReplayDelayPending",
+  "section": "Test hooks",
+  "params": "Value=A|B,change|live|toobig|clear",
+  "en": "Shows a Delay channel's question box (change on air, LIVE on air, too long for the buffer) for close-ups; clear removes it.",
+  "ko": "딜레이 채널의 질문 상자(온에어 중 변경, 온에어 중 LIVE, 버퍼보다 긺)를 화면 확인용으로 띄웁니다; clear 로 닫습니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "A|B,change|live|toobig|clear"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.2",
+  "safe": false
+ },
+ {
+  "name": "TestPressButton",
+  "section": "Test hooks",
+  "params": "Value=window|label part[|n[|frame]]",
+  "en": "Presses one button of a window through accessibility, the same as a click (QC); answers with the pressed label, or the window's button labels when nothing matched. With |frame it only answers where the button is (window content points from the top-left).",
+  "ko": "창의 버튼 하나를 접근성(accessibility)으로 누릅니다 — 클릭과 같습니다(QC). 누른 버튼 이름을, 없으면 그 창의 버튼 이름들을 돌려줍니다. |frame 을 붙이면 누르지 않고 위치(창 내용 기준, 왼쪽 위부터 포인트)만 돌려줍니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "window|label part[|n[|frame]]"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.2",
+  "safe": false
+ },
+ {
+  "name": "TestReplayCamFrames",
+  "section": "Test hooks",
+  "params": "",
+  "en": "Where the Replay window's per-channel CAM buttons are now (window points, centre and size), for click tests (QC).",
+  "ko": "리플레이 창의 채널별 CAM 버튼 위치(창 기준 포인트, 가운데·크기)를 돌려줍니다 — 클릭 시험용(QC).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [],
+  "category": "System",
+  "state": [],
+  "since": "3.0.2",
+  "safe": false
+ },
+ {
+  "name": "TestClipClock",
+  "section": "Test hooks",
+  "params": "Value=mode,phase,ppm",
+  "en": "Shifts or drifts the clip clock for timing tests (QC).",
+  "ko": "클립 시계를 밀거나 어긋나게 합니다 — 타이밍 시험용(QC).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "since": "3.0.2",
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "mode,phase,ppm"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "safe": false
+ },
+ {
+  "name": "TestEncodeLoad",
+  "section": "Test hooks",
+  "params": "Value=text",
+  "en": "Counts as if encoding needed that many percent (100 = as it is), for the encoder-load warnings (QC).",
+  "ko": "인코딩이 그만큼(%) 필요한 것처럼 셉니다(100 = 실제대로) — 인코더 부하 경고 시험용(QC).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "since": "3.0.2",
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "text"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "safe": false
+ },
+ {
+  "name": "TestEncoderTest",
+  "section": "Test hooks",
+  "params": "Value=start|cancel|clear|old|report",
+  "en": "Runs, stops or clears the Encoder Test without its window, or returns its report (QC).",
+  "ko": "인코딩 테스트를 창 없이 시작·취소·지우기 하거나 결과를 돌려줍니다(QC).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "since": "3.0.2",
+  "args": [
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "start",
+     "cancel",
+     "clear",
+     "old",
+     "report"
+    ]
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "safe": false
+ },
+ {
+  "name": "TestFirstRun",
+  "section": "Test hooks",
+  "params": "Value=text",
+  "en": "Shows, moves on or closes the first-launch screen (QC).",
+  "ko": "첫 실행 화면을 띄우거나 단계를 바꾸거나 닫습니다(QC).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "since": "3.0.2",
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "text"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "safe": false
+ },
+ {
+  "name": "TestRecordingStop",
+  "section": "Test hooks",
+  "params": "Value=close|folder:/path",
+  "en": "Presses the buttons of the \"recording stopped\" notice (QC).",
+  "ko": "\"녹화가 멈췄습니다\" 알림의 버튼을 누릅니다(QC).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "since": "3.0.2",
+  "args": [
+   {
+    "name": "Value",
+    "type": "file",
+    "optional": false,
+    "format": "close|folder:/path"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "safe": false
+ },
+ {
+  "name": "TestReplayClear",
+  "section": "Test hooks",
+  "params": "",
+  "en": "Presses \"Delete all recorded footage and events\" in the Replay settings, with its question (QC).",
+  "ko": "리플레이 설정의 \"녹화본과 이벤트 모두 지우기\"를 누릅니다. 확인 창도 그대로 뜹니다 (점검용).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "since": "3.0.2",
+  "args": [],
+  "category": "System",
+  "state": [],
+  "safe": false
+ },
+ {
+  "name": "TestReplayTrace",
+  "section": "Test hooks",
+  "params": "Value=text",
+  "en": "Records and returns Replay timing details, and sets up disk and stall tests (QC).",
+  "ko": "리플레이 타이밍 기록을 남기고 돌려주며, 디스크·멈춤 시험을 준비합니다(QC).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "since": "3.0.2",
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "text"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "safe": false
+ },
+ {
+  "name": "TestGuestReturn",
+  "section": "Test hooks",
+  "params": "Value=|crash|viewurl",
+  "en": "Remote Guests return feed: its state and which page sends it (webkit / cef); crash ends the WebKit page as if its process died (QC). viewurl returns the link a guest sees the return feed at.",
+  "ko": "Remote Guests 리턴 피드의 상태와 보내는 페이지(webkit / cef)를 돌려줍니다. crash 는 WebKit 페이지 프로세스가 죽은 것처럼 만듭니다(QC). viewurl 은 게스트가 리턴 피드를 보는 링크를 돌려줍니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "|crash|viewurl"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.2",
+  "safe": false
+ },
+ {
+  "name": "TestVPTZDrive",
+  "section": "Test hooks",
+  "params": "Value=x,y,z|raw:x,y,z",
+  "en": "Drives the selected Virtual PTZ input the way the PTZ Control surface does (rates −1…1, with its Speed / Smooth; 0,0,0 = release), or raw: the engine joystick as 3.0.1 sent it (QC).",
+  "ko": "선택한 가상 PTZ 입력을 PTZ Control 조종판처럼 움직입니다(−1…1, 속도·부드럽게 적용; 0,0,0 = 놓기). raw: 는 3.0.1처럼 엔진 조이스틱을 바로 씁니다(QC).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "text",
+    "optional": false,
+    "format": "x,y,z|raw:x,y,z"
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.2",
+  "safe": false
+ },
+ {
+  "name": "TestVPTZBox",
+  "section": "Test hooks",
+  "params": "",
+  "en": "The selected Virtual PTZ input's box now: cx,cy,w (QC).",
+  "ko": "선택한 가상 PTZ 입력의 지금 상자: cx,cy,w (QC).",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [],
+  "category": "System",
+  "state": [],
+  "since": "3.0.2",
+  "safe": false
+ },
+ {
+  "name": "TestWindowIDs",
+  "section": "Test hooks",
+  "params": "",
+  "en": "Lists every window's identifier (+ visible, − not) and whether the app is hidden.",
+  "ko": "모든 창의 식별자(+ 보임, − 안 보임)와 앱이 숨겨져 있는지 알려 줍니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [],
+  "category": "System",
+  "state": [],
+  "since": "3.0.2",
+  "safe": false
+ },
+ {
   "name": "TestRestoreBackup",
   "section": "Test hooks",
   "params": "Value=1–3",
@@ -13983,6 +14680,35 @@
   "category": "System",
   "state": [],
   "since": "3.0.1",
+  "safe": false
+ },
+ {
+  "name": "TestUpdate",
+  "section": "Test hooks",
+  "params": "Value=state|start|cancel|install|later|back",
+  "en": "Does what the update bar's buttons do; state reports the updater's state.",
+  "ko": "업데이트 막대의 버튼과 같은 동작을 합니다. state는 업데이트 상태를 알려 줍니다.",
+  "aliases": [],
+  "scope": "this Mac only",
+  "hongmix_extension": true,
+  "args": [
+   {
+    "name": "Value",
+    "type": "enum",
+    "optional": false,
+    "values": [
+     "state",
+     "start",
+     "cancel",
+     "install",
+     "later",
+     "back"
+    ]
+   }
+  ],
+  "category": "System",
+  "state": [],
+  "since": "3.0.4",
   "safe": false
  }
 ]

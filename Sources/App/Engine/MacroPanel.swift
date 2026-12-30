@@ -7,6 +7,8 @@ import Combine
 final class MacroPanel: ObservableObject {
     static let shared = MacroPanel()
     static let defaultsKey = "macroPanelDefault"
+    /// A key's steps run with this Mac's rights. Another device may press keys only with this option (off).
+    static let remoteKey = "macroPanelRemotePress"
     /// The panel in the window; module columns use their module's id.
     static let windowPanel = "window"
 
@@ -34,11 +36,13 @@ final class MacroPanel: ObservableObject {
     /// not stop the camera first and start it after.
     private struct Run: Hashable { var place: Place; var release: Bool }
     private var tasks: [Run: Task<Void, Never>] = [:]
+    private var rest: [Run: [MacroAction]] = [:]      // what those tasks still have to do
+    private var depth = 0                             // keys that press keys, right now
     private var starts: [Double] = []                 // uptimes of the last second (a macro that presses itself)
     private var trips = 0                             // times the loop protection stopped everything
     /// Keys held down now: one per panel (the mouse), and per key for MacroPanelOn. The key as it was when pressed, so
     /// its release steps still run (a PTZ stop) when it is changed or deleted meanwhile.
-    private var held: [String: (place: Place, key: MacroKey, panel: String?, holding: DispatchWorkItem?)] = [:]
+    private var held: [String: (place: Place, key: MacroKey, panel: String?, holding: DispatchWorkItem?, since: Double)] = [:]
     private var undoStack: [MacroPanelDoc] = []
     private var lastEdit: (what: String, at: Double) = ("", 0)
 
@@ -46,14 +50,14 @@ final class MacroPanel: ObservableObject {
 
     /// `modules` = the project's columns, which keep the page they show.
     func load(_ d: MacroPanelDoc?, modules: [ModuleConfig], engine e: SwitcherEngine) {
-        stopAll()
+        stopAll(cameras: false)                       // its inputs go with it, PTZManager stops their moves
         for h in held.values { h.holding?.cancel() }
         held = [:]
         engine = e
         doc = d ?? .blank()
         shown = Dictionary(modules.filter { $0.kind == .macros }.compactMap { m in m.options["page"].flatMap(UUID.init(uuidString:)).map { (m.id.uuidString, $0) } },
                            uniquingKeysWith: { a, _ in a })
-        failed = [:]; selected = nil; undoStack = []; canUndo = false; lastEdit = ("", 0)
+        failed = [:]; selected = nil; editing = false; undoStack = []; canUndo = false; lastEdit = ("", 0)
         refresh()
     }
     var saved: MacroPanelDoc? { doc.isBlank ? nil : doc }
@@ -71,9 +75,21 @@ final class MacroPanel: ObservableObject {
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(doc).write(to: url, options: .atomic)
     }
+    /// Reads the file away from the main thread (a slow network disk must not stop the picture), then adds its pages.
+    func importPages(from url: URL, then done: @escaping (Error?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = Result { () throws -> MacroPanelDoc in
+                let n = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard n <= 50_000_000 else { throw CocoaError(.fileReadTooLarge) }
+                return try JSONDecoder().decode(MacroPanelDoc.self, from: Data(contentsOf: url))
+            }
+            DispatchQueue.main.async {
+                do { try self.add(r.get()); done(nil) } catch { done(error) }
+            }
+        }
+    }
     /// Adds the file's pages after the ones here (nothing is replaced).
-    func importPages(from url: URL) throws {
-        let file = try JSONDecoder().decode(MacroPanelDoc.self, from: Data(contentsOf: url))
+    private func add(_ file: MacroPanelDoc) throws {
         var new = file.pages
         guard new.contains(where: { !$0.isEmpty }) else { throw CocoaError(.fileReadCorruptFile) }
         let ids = Dictionary(uniqueKeysWithValues: new.map { ($0.id.uuidString, UUID()) })
@@ -141,6 +157,7 @@ final class MacroPanel: ObservableObject {
     func disappeared(_ panel: String) {
         visible[panel, default: 1] -= 1
         if visible[panel]! <= 0 { visible[panel] = nil }
+        if panel == Self.windowPanel, visible[panel] == nil { editing = false; selected = nil }      // open again on air: the keys work
         if visible.isEmpty { timer?.invalidate(); timer = nil; switchSub = nil }
     }
 
@@ -148,7 +165,7 @@ final class MacroPanel: ObservableObject {
 
     private func refresh() {
         guard let e = engine, !visible.isEmpty else { return }
-        let state = APIState.state(e), now = Date()
+        let state = APIState.recentState(e), now = Date()
         var new: [UUID: [MacroPos: MacroFace]] = [:]
         for panel in visible.keys {
             let p = page(in: panel)
@@ -162,6 +179,10 @@ final class MacroPanel: ObservableObject {
         for pos in p.positions {
             guard var k = p[pos] else { continue }
             k.updateSteps { s in if s.args["input"] != nil, let i = Self.input(s, e) { s.args["input"] = i.id.uuidString } }
+            for r in k.rules.indices {                 // a condition finds its input like a step does
+                guard let ref = k.rules[r].inputRef, APIProcessor.resolveInput(ref, e) == nil, let i = Self.only(k.rules[r].inputName, e) else { continue }
+                k.rules[r].path = k.rules[r].path.replacingOccurrences(of: "input:" + ref, with: "input:" + i.id.uuidString)
+            }
             out[pos] = MacroFace(k, state, now: now) { Self.lookup($0, $1, e) }
         }
         return out
@@ -169,7 +190,13 @@ final class MacroPanel: ObservableObject {
 
     /// The input a step works on: by its key, or by name (an imported page, an input removed and added again).
     private static func input(_ s: MacroAction, _ e: SwitcherEngine) -> InputSource? {
-        APIProcessor.resolveInput(s.args["input"] ?? "", e) ?? (s.inputName.isEmpty ? nil : e.inputs.first { $0.name == s.inputName })
+        APIProcessor.resolveInput(s.args["input"] ?? "", e) ?? only(s.inputName, e)
+    }
+    /// The one input with this name. Two of them: nil, since the wrong one could go on air.
+    static func only(_ name: String, _ e: SwitcherEngine) -> InputSource? {
+        guard !name.isEmpty else { return nil }
+        let all = e.inputs.filter { $0.name == name }
+        return all.count == 1 ? all[0] : nil
     }
 
     /// {title:Input/Field} and {data:Source/Column}.
@@ -193,6 +220,14 @@ final class MacroPanel: ObservableObject {
     @discardableResult
     func run(_ place: Place, _ phase: Phase, panel: String?, key: MacroKey? = nil) -> String? {
         guard let e = engine, let k = key ?? self.key(place) else { return "Empty key" }
+        guard depth < 12 else {                     // keys that press each other, also by letting go
+            trips += 1
+            stopAll()
+            if phase == .release { stopCameras(k.release, e) }
+            return fail(place, L("매크로가 너무 자주 시작되어 멈췄습니다 (반복 실행 방지)"))
+        }
+        depth += 1
+        defer { depth -= 1 }
         if phase != .release {                      // letting go is never refused: it may stop a camera
             let now = ProcessInfo.processInfo.systemUptime
             starts.removeAll { now - $0 > 1 }
@@ -219,6 +254,7 @@ final class MacroPanel: ObservableObject {
                 break
             }
             if let err = step(s, panel, e) { firstError = firstError ?? fail(place, err) }
+            if trips != before, phase == .release { stopCameras(Array(steps[(i + 1)...]), e) }
             if trips != before { break }            // the loop's other rounds must not finish their steps on air
         }
         refresh()
@@ -231,27 +267,63 @@ final class MacroPanel: ObservableObject {
     /// runs `press` when it is let go.
     @discardableResult
     func down(_ place: Place, source: String, panel: String?) -> String? {
-        up(source: source)
+        // still down from before: its letting go never arrived. It ends here without ever counting as a hold
+        if let old = held.removeValue(forKey: source) {
+            old.holding?.cancel()
+            if old.holding == nil { run(old.place, .release, panel: old.panel, key: old.key) }
+        }
         guard let k = key(place) else { return nil }
         guard !k.hold.isEmpty else {
-            held[source] = (place, k, panel, nil)
+            held[source] = (place, k, panel, nil, ProcessInfo.processInfo.systemUptime)
             return run(place, .press, panel: panel)
         }
+        // A hold that ends a recording or a stream must never come from a short touch: from another program it runs only when
+        // the button is let go and the message says how long it was down (a lost or late message can't stop anything);
+        // the mouse must still be down
+        let mouse = panel != nil, late = !mouse && Self.endsOutput(k.hold)
         let w = DispatchWorkItem { [weak self] in
+            if mouse, NSEvent.pressedMouseButtons & 1 == 0 { return }      // let go while HongMix was busy: a short press
+            if late { return }
             self?.held[source]?.holding = nil
             self?.run(place, .hold, panel: panel, key: k)
         }
-        held[source] = (place, k, panel, w)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+        held[source] = (place, k, panel, w, ProcessInfo.processInfo.systemUptime)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdTime, execute: w)
         return nil
     }
+    static let holdTime = 0.5
+    /// `heldFor` = how long the button was down, measured where it is (Companion). Without it a pending hold counts as short.
     @discardableResult
-    func up(source: String) -> String? {
+    func up(source: String, heldFor: Double? = nil) -> String? {
         guard let h = held.removeValue(forKey: source) else { return nil }
         var err: String?
-        if let w = h.holding { w.cancel(); err = run(h.place, .press, panel: h.panel, key: h.key) }
+        let before = trips
+        // "Let go" came seconds after the finger (bad network): nothing starts or stops now, only the release steps run
+        let stale = heldFor.map { ProcessInfo.processInfo.systemUptime - h.since > $0 + 2 } ?? false
+        h.holding?.cancel()
+        if h.holding != nil, !stale {
+            let long = h.panel == nil && (heldFor ?? 0) >= Self.holdTime
+            err = run(h.place, long ? .hold : .press, panel: h.panel, key: h.key)
+        }
+        if trips != before {                        // the loop protection stopped it: only a moving camera still stops
+            if let e = engine { stopCameras(h.key.release, e) }
+            return err
+        }
         let r = run(h.place, .release, panel: h.panel, key: h.key)
         return err ?? r
+    }
+
+    /// Steps that end (or may end) a recording, a stream, a call or a device's recording; a camera's stop does not count.
+    static func endsOutput(_ steps: [MacroAction]) -> Bool {
+        steps.contains { s in
+            let f = s.function.trimmingCharacters(in: .whitespaces).lowercased()
+            return f.contains("stop") && !f.contains("ptz")
+                || ["hyperdeckrecordtoggle", "remotestudiotoggle", "scriptstart", "macropress", "macrohold"].contains(f)
+        }
+    }
+    /// Steps that stop a camera's move: they run even when everything else is stopped.
+    private func stopCameras(_ steps: [MacroAction], _ e: SwitcherEngine) {
+        for s in steps where s.function.lowercased().contains("ptz") && s.function.lowercased().contains("stop") { _ = step(s, nil, e) }
     }
 
     /// The steps from the first one that waits.
@@ -259,11 +331,13 @@ final class MacroPanel: ObservableObject {
         let place = run.place
         tasks[run]?.cancel()
         running.insert(place)
+        rest[run] = steps
         tasks[run] = Task { @MainActor [weak self, weak e] in
             await after?.value
             for s in steps {
                 if s.wait > 0 { try? await Task.sleep(for: .milliseconds(s.wait)) }
                 guard !Task.isCancelled, let self, let e else { return }
+                if self.rest[run]?.isEmpty == false { self.rest[run]!.removeFirst() }
                 if let err = self.step(s, panel, e) { self.fail(place, err) }
                 if Task.isCancelled { return }      // the step stopped or restarted this key
             }
@@ -272,6 +346,8 @@ final class MacroPanel: ObservableObject {
     }
 
     private func step(_ s: MacroAction, _ panel: String?, _ e: SwitcherEngine) -> String? {
+        // an imported page may name anything: test functions and file access never run from a key
+        guard !APIProcessor.localOnly.contains(s.function.trimmingCharacters(in: .whitespaces).lowercased()) else { return Lf("매크로에서 쓸 수 없는 기능: %@", s.function) }
         var q = s.args.filter { !$0.value.isEmpty }
         if let ref = q["input"] {
             // an input that is gone must not turn "cut to camera 3" into "cut to whatever is in Preview"
@@ -280,6 +356,7 @@ final class MacroPanel: ObservableObject {
             }
             q["input"] = i.id.uuidString
         }
+        if MacroFunction.needsChannel(s.function), q["channel"] == nil { return L("딜레이 채널(A 또는 B)을 고르세요") }
         if s.function.lowercased() == "macropage", let panel {      // a page key turns the panel it is on
             guard let p = doc.page(q["value"] ?? "", from: page(in: panel).id) else { return Lf("페이지 '%@'이(가) 없습니다", q["value"] ?? "") }
             show(p.id, in: panel)
@@ -298,32 +375,39 @@ final class MacroPanel: ObservableObject {
     }
 
     private func ended(_ run: Run) {
-        tasks[run] = nil
+        tasks[run] = nil; rest[run] = nil
         if !tasks.keys.contains(where: { $0.place == run.place }) { running.remove(run.place) }
     }
     func stop(_ place: Place) {
-        for release in [false, true] { tasks.removeValue(forKey: Run(place: place, release: release))?.cancel() }
+        for release in [false, true] { let r = Run(place: place, release: release); tasks.removeValue(forKey: r)?.cancel(); rest[r] = nil }
         running.remove(place)
     }
-    func stopAll() {
+    /// Everything that waits is dropped, except a camera's stop: that runs now, or the camera would go on moving.
+    func stopAll(cameras: Bool = true) {
         for t in tasks.values { t.cancel() }
-        tasks = [:]; running = []
+        let left = rest.filter { $0.key.release }.values.flatMap { $0 }
+        tasks = [:]; rest = [:]; running = []
+        if cameras, let e = engine { stopCameras(left, e) }
     }
 
     /// Macro… functions. A key is "page/key" (page = number or name, key = number in reading order) or the key's text.
-    func api(_ fn: String, _ value: String, _ e: SwitcherEngine) -> String? {
+    func api(_ fn: String, _ value: String, _ e: SwitcherEngine, heldFor: Double? = nil) -> String? {
         engine = e
+        // letting go (MacroPanelOff) and Stop All always pass: they may stop a camera
+        if APIProcessor.isRemoteCall, !UserDefaults.standard.bool(forKey: Self.remoteKey), !["macropaneloff", "macrostopall"].contains(fn) {
+            return "From another device: turn on \"Allow Pressing from Other Devices\" in the Macro Panel menu first"
+        }
         switch fn {
         case "macropress", "macrohold":
             guard let place = place(value) else { return "No macro key \"\(value)\" (Value = page/key, e.g. 1/5, or the key's text)" }
             let before = trips
             let err = run(place, fn == "macrohold" ? .hold : .press, panel: nil)
-            if trips != before { return err }
+            if trips != before { if let k = key(place) { stopCameras(k.release, e) }; return err }
             let r = run(place, .release, panel: nil)
             return err ?? r
         case "macropanelon", "macropaneloff":           // a button elsewhere goes down / up
             let source = "api " + value.trimmingCharacters(in: .whitespaces).lowercased()
-            if fn == "macropaneloff" { return up(source: source) }
+            if fn == "macropaneloff" { return up(source: source, heldFor: heldFor) }
             guard let place = place(value) else { return "No macro key \"\(value)\" (Value = page/key, e.g. 1/5, or the key's text)" }
             return down(place, source: source, panel: nil)
         case "macropage":
@@ -359,7 +443,7 @@ enum MacroStarter: String, CaseIterable, Identifiable {
         case .switching: return L("전환 (Cut · Fade · FTB)")
         case .inputsPreview: return L("입력 → Preview")
         case .inputsProgram: return L("입력 → Program (바로 Cut)")
-        case .output: return L("녹화 · 송출")
+        case .output: return L("녹화 · 송출 (정지는 길게 누르기)")
         case .overlays: return L("오버레이 1–4 끄기")
         case .videoCue: return "Video Cue"
         case .replay: return "Replay"
@@ -372,6 +456,20 @@ enum MacroStarter: String, CaseIterable, Identifiable {
         func k(_ t: String, _ f: String, _ a: [String: String] = [:], _ sym: String = "", _ c: String = "") -> MacroKey {
             MacroKey(t, color: c, symbol: sym, [MacroAction(f, a)])
         }
+        /// A short press starts, only a hold stops: one touch by mistake must not end a recording or a stream.
+        func onAir(_ t: String, _ start: String, _ stop: String, _ sym: String) -> MacroKey {
+            var key = k(t, start, [:], sym); key.hold = [MacroAction(stop)]
+            func lit(_ path: String, _ color: String) -> MacroRule {      // while it runs, the key says how to stop it
+                var r = MacroRule(); r.path = path; r.color = color
+                r.text = (t.split(separator: "\n").last.map(String.init) ?? t) + "\n" + L("길게 = 정지"); return r
+            }
+            switch start {
+            case "StartRecording": key.rules = [lit("recording", "#D21F1F")]
+            case "StartStreaming": key.rules = [lit("streaming", "#D21F1F")]
+            default: key.rules = [lit("replayRecording", "#D21F1F")]
+            }
+            return key
+        }
         func inputs(_ f: String) -> [MacroKey] {
             e.inputs.map { MacroKey("{input}", [MacroAction(f, ["input": $0.id.uuidString], inputName: $0.name)]) }
         }
@@ -379,12 +477,12 @@ enum MacroStarter: String, CaseIterable, Identifiable {
         case .switching: return [k("CUT", "Cut"), k("FADE", "Fade"), k("FTB", "FadeToBlack")]
         case .inputsPreview: return inputs("PreviewInput")
         case .inputsProgram: return inputs("CutDirect")
-        case .output: return [k("REC\n{rec}", "StartStopRecording", [:], "record.circle"),
-                              k("STREAM\n{stream}", "StartStopStreaming", [:], "dot.radiowaves.left.and.right")]
+        case .output: return [onAir("REC\n{rec}", "StartRecording", "StopRecording", "record.circle"),
+                              onAir("STREAM\n{stream}", "StartStreaming", "StopStreaming", "dot.radiowaves.left.and.right")]
         case .overlays: return (1...4).map { k("OVL \($0)", "OverlayInput\($0)Out") }
         case .videoCue: return [k("GO\n{cueleft}", "VideoCueGo", [:], "play.fill"), k("STOP", "VideoCueStop", [:], "stop.fill"),
                                 k("{nextcue}", "VideoCuePrevious", [:], "chevron.up"), k("{nextcue}", "VideoCueNext", [:], "chevron.down")]
-        case .replay: return [k("REC", "ReplayStartStopRecording", [:], "record.circle"), k("5 s", "ReplayMarkInOut", ["value": "5"], "gobackward.5"),
+        case .replay: return [onAir("REC", "ReplayStartRecording", "ReplayStopRecording", "record.circle"), k("5 s", "ReplayMarkInOut", ["value": "5"], "gobackward.5"),
                               k("10 s", "ReplayMarkInOut", ["value": "10"], "gobackward.10"), k("REPLAY", "ReplayPlayLastEventToOutput", [:], "play.rectangle")]
         case .talent: return [k("{talent}", "TalentStartPause", [:], "timer"), k("+1 min", "TalentAddTime", ["value": "60"]),
                               k("-1 min", "TalentAddTime", ["value": "-60"]), k("RESET", "TalentReset", [:], "arrow.counterclockwise")]

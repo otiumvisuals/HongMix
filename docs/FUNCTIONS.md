@@ -23,7 +23,7 @@ HongMix는 HTTP(`http://<IP>:8088/api/?Function=이름&Input=…&Value=…`)와 
 
 상태 XML에는 SRT 입력마다 `<inputSrtStats>`가 들어갑니다. `number`, `connected`, `mode`, `rttMs`, `lossPercent`, `lost`, `retransmitted`, `dropped`, `recentDrops`, `rateMbps`, `bufferMs`, `latencyMs`, `recommendedLatencyMs` 속성을 제공하며 상대 주소와 암호는 노출하지 않습니다.
 
-HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<hmMultiLayout>`(장면·상자), `<hmOutputs>`(모든 출력과 소스), `<dataSources>`, `<schedule>`, `<hmCaptions>`, `<hmReplay>`, 그리고 옵션을 켜면 HyperDeck·Videohub 상태.
+HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<hmMultiLayout>`(장면·상자), `<hmOutputs>`(모든 출력과 소스), `<dataSources>`, `<schedule>`, `<hmCaptions>`, `<hmReplay>`, `<hmReplayDelay>`(채널 A·B 단순 지연), 그리고 옵션을 켜면 HyperDeck·Videohub 상태.
 
 **TCP 8099 명령**
 
@@ -55,14 +55,14 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | [NDI / SRT / OMT](#ndi--srt--omt) | 4 | 4 | 2 |
 | [멀티뷰 · 모니터 · MultiLayout (MultiView)](#멀티뷰--모니터--multilayout-multiview) | 15 | 17 | 12 |
 | [ME 2 · Master Overlay](#me-2--master-overlay) | 10 | 21 | 21 |
-| [리플레이 (Replay)](#리플레이-replay) | 33 | 46 | 2 |
+| [리플레이 (Replay)](#리플레이-replay) | 45 | 58 | 14 |
 | [Talent Cue · 프롬프터 (Talent/Prompter)](#talent-cue--프롬프터-talentprompter) | 20 | 20 | 20 |
 | [스코어보드 (Scoreboard)](#스코어보드-scoreboard) | 4 | 4 | 4 |
 | [런다운 · 예약 · 스크립트 (Rundown & Schedule)](#런다운--예약--스크립트-rundown--schedule) | 15 | 15 | 12 |
 | [창 · 화면 (Windows & UI)](#창--화면-windows--ui) | 22 | 23 | 23 |
-| [원격 게스트 · Remote Studio · 장비 (PTZ, HyperDeck, Videohub, MIDI)](#원격-게스트--remote-studio--장비-ptz-hyperdeck-videohub-midi) | 87 | 96 | 74 |
-| [시험용 함수 (Test hooks)](#부록-시험용-함수-test-hooks) | 57 | 57 | 57 |
-| **합계** | **600** | **794** | **389** |
+| [원격 게스트 · Remote Studio · 장비 (PTZ, HyperDeck, Videohub, MIDI)](#원격-게스트--remote-studio--장비-ptz-hyperdeck-videohub-midi) | 89 | 98 | 76 |
+| [시험용 함수 (Test hooks)](#부록-시험용-함수-test-hooks) | 73 | 73 | 73 |
+| **합계** | **630** | **824** | **419** |
 
 ## 전환 (Transition)
 
@@ -107,20 +107,20 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `StartMultiCorder` |  | MultiCorder 체크된 입력의 ISO 녹화를 시작합니다. |
 | `StopMultiCorder` |  | MultiCorder 녹화를 멈춥니다. |
 | `StartStopMultiCorder` |  | MultiCorder 녹화를 켜고 끕니다. |
-| `SetMultiCorder` <sup>HM</sup> | Input, Value=On\|Off | 입력의 'MultiCorder 녹화' 체크를 켜거나 끕니다 (Off가 아니면 켭니다). |
+| `SetMultiCorder` <sup>HM</sup> | Input, Value=On\|Off | 입력의 'MultiCorder 녹화' 체크를 켜거나 끕니다 (Off가 아니면 켭니다). 다음 시작부터 적용됩니다. |
 | `SetOutput2–4` | Value=Output\|Preview\|Clean\|MultiView\|Input, [Input] | Output 2~4의 소스를 정합니다. Input을 고르거나 Input=을 함께 주면 그 입력을 보냅니다. |
 | `SetOutputSource` <sup>HM</sup> | Value=output,source | 출력 하나의 소스를 정합니다: Output/Output2~4, Preview, Clean, MultiView, MultiView2… 또는 이름, 입력(이름·번호 또는 Input=). |
 | `SetOutputOverlays` <sup>HM</sup> | Value=output[,overlay,…] | Program을 내보내는 출력에서 적은 오버레이(1~8)를 뺍니다. 목록이 없으면 모든 오버레이를 보냅니다. |
-| `SetOutputOrientation` <sup>HM</sup> | Value=output,0\|90\|180\|270[,h][,v] | 출력을 회전하고, h·v를 주면 좌우·상하로 뒤집습니다. |
+| `SetOutputOrientation` <sup>HM</sup> | Value=output,0\|90\|180\|270[,h][,v] | 출력을 회전하고, h·v를 주면 좌우·상하로 뒤집습니다. 다음 시작부터 적용됩니다. |
 | `SetOutputCrop` <sup>HM</sup> | Value=output,left\|center\|right\|0–1 | 9:16·1:1 출력의 자르는 위치를 송출 중에 옮깁니다. |
 | `SetOutputExternal2` | Value=Output\|Output2–4 | 두 번째 NDI/DeckLink 출력이 보낼 Output 버스를 정합니다. |
 | `SetCanvas` <sup>HM</sup> | Value=WxH[@num/den] | 프로젝트 해상도와 프레임레이트(1~120)를 바꿉니다 (예: 1080x1920, 1920x1080@50/1). 모든 출력이 꺼져 있어야 합니다. |
-| `SetRecordingFormat` <sup>HM</sup> | Value=[recording name,]Project\|1080p\|720p50… | 녹화별 해상도(프로젝트보다 작게)와 프레임레이트(같게·절반)를 정합니다. 다음 녹화부터 적용됩니다. |
-| `SetRecordAudioTracks` <sup>HM</sup> | Value=bus letters, e.g. AB (empty = off) | 모든 녹화에 적은 버스를 추가 오디오 트랙으로 넣습니다 (빈 값 = 끔). |
-| `SetRecordBackup` <sup>HM</sup> | Value=folder (empty = off) | 모든 녹화 출력의 백업 녹화 폴더를 정합니다 (다음 녹화부터, 빈 값 = 끔). |
-| `SetRecordSpill` <sup>HM</sup> | Value=on\|off[,folder] | 주 디스크가 가득 차면 다른 디스크에서 이어서 녹화합니다 (다음 녹화부터). |
+| `SetRecordingFormat` <sup>HM</sup> | Value=[recording name,]Project\|1080p\|720p50… | 녹화별 해상도(프로젝트보다 작게)와 프레임레이트(같게·절반)를 정합니다. 다음 시작부터 적용됩니다. |
+| `SetRecordAudioTracks` <sup>HM</sup> | Value=bus letters, e.g. AB (empty = off) | 모든 녹화에 적은 버스를 추가 오디오 트랙으로 넣습니다 (빈 값 = 끔). 녹화가 하나라도 실행 중이면 거절합니다. |
+| `SetRecordBackup` <sup>HM</sup> | Value=folder (empty = off) | 모든 녹화 출력의 백업 녹화 폴더를 정합니다 (빈 값 = 끔). 다음 시작부터 적용됩니다. |
+| `SetRecordSpill` <sup>HM</sup> | Value=on\|off[,folder] | 주 디스크가 가득 차면 다른 디스크에서 이어서 녹화합니다. 다음 시작부터 적용됩니다. |
 | `RecordDiskWarning` <sup>HM</sup> | Value=10\|30\|60\|0 | 남은 녹화 시간이 그 분 수보다 적어지면 경고합니다 (0 = 끔). |
-| `SetDelay` <sup>HM</sup> | Value=seconds | 모든 송출·녹화 출력의 방송 지연을 정합니다 (최대 6시간, 다음 시작부터). |
+| `SetDelay` <sup>HM</sup> | Value=seconds | 모든 송출·녹화 출력의 방송 지연을 정합니다 (최대 6시간). 다음 시작부터 적용됩니다. |
 | `DelayDump` <sup>HM</sup> |  | 지연 중인 출력의 지연분을 버리고 바로 실시간으로 내보냅니다. |
 | `Snapshot` | [Value=file] | Output을 PNG로 저장합니다 (기본 위치 ~/Pictures/HongMix). 다른 기기에서는 ~/Pictures/HongMix 안의 파일 이름만 씁니다. |
 | `SnapshotInput` | Input, [Value=file] | 입력 화면을 PNG로 저장합니다 (Snapshot과 같은 규칙). |
@@ -131,16 +131,16 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | 함수 | 파라미터 | 동작 |
 |---|---|---|
 | `StartStreaming` | [Value=n] | 송출 출력을 시작합니다. Value를 주면 맞는 출력(이름이 n으로 끝나거나 Output n+1을 보내는 출력)만 시작합니다. |
-| `StopStreaming` | [Value=n] | 송출 출력을 멈춥니다 (Value는 StartStreaming과 같음). |
+| `StopStreaming` | [Value=n] | 송출 출력을 멈춥니다 (Value는 StartStreaming과 같음). 주의: Value=0은 첫 번째 송출 하나가 아니라 Output 1을 보내는 송출을 모두 멈춥니다 (이름이 0으로 끝나는 송출도). |
 | `StartStopStreaming` | [Value=n] | 맞는 송출이 켜져 있으면 끄고, 아니면 켭니다. |
 | `StartSRTOutput` <sup>HM</sup> | [Value=Output number] | SRT 송출 출력만 시작합니다 (Value를 주면 그 Output을 보내는 것만). 설정된 SRT 출력이 없으면 오류입니다. |
 | `StopSRTOutput` <sup>HM</sup> | [Value=Output number] | SRT 송출 출력을 멈춥니다. |
 | `StartStopSRTOutput` <sup>HM</sup> | [Value=Output number] | SRT 송출 출력을 켜고 끕니다. |
-| `StreamingSetURL` | Value=URL or index,URL | 송출 출력(0부터, 기본 0)의 서버를 바꿉니다. srt://는 SRT 주소, 그 밖에는 RTMP 서버로 설정합니다. 송출 출력이 없으면 하나 만듭니다. |
-| `StreamingSetKey` | Value=key or index,key | 스트림 키를 바꿉니다. |
-| `StreamingSetUsername` | Value=name or index,name | RTMP 사용자 이름을 바꿉니다. |
-| `StreamingSetPassword` | Value=password or index,password | RTMP 암호를 바꿉니다. |
-| `StreamingSetVerifyTLS` <sup>HM</sup> | Value=On/Off or index,On/Off | RTMPS/HTTPS의 TLS 인증서 확인을 켜거나 끕니다 (기본 켜짐). 자체 서명 인증서 서버에서만 끄세요. |
+| `StreamingSetURL` | Value=URL or index,URL | 송출 출력(0부터, 기본 0)의 서버를 바꿉니다. srt://는 SRT 주소, 그 밖에는 RTMP 서버로 설정합니다. 송출 출력이 없으면 하나 만듭니다. 다음 시작부터 적용됩니다. |
+| `StreamingSetKey` | Value=key or index,key | 스트림 키를 바꿉니다. 다음 시작부터 적용됩니다. |
+| `StreamingSetUsername` | Value=name or index,name | RTMP 사용자 이름을 바꿉니다. 다음 시작부터 적용됩니다. |
+| `StreamingSetPassword` | Value=password or index,password | RTMP 암호를 바꿉니다. 다음 시작부터 적용됩니다. |
+| `StreamingSetVerifyTLS` <sup>HM</sup> | Value=On/Off or index,On/Off | RTMPS/HTTPS의 TLS 인증서 확인을 켜거나 끕니다 (기본 켜짐). 자체 서명 인증서 서버에서만 끄세요. 다음 시작부터 적용됩니다. |
 
 ## 오디오 (Audio)
 
@@ -519,6 +519,18 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `ReplayExportLastEvent` | [Value=horizontal\|vertical\|square] | 마지막 이벤트를 파일로 내보냅니다 (기본: 마지막으로 쓴 비율). |
 | `ReplayExportEvent` | Value2 or Selection=event number, [Value=aspect] | 지정한 이벤트를 내보냅니다. |
 | `ReplayToVideoCue` <sup>HM</sup> | [Value=event number] | 이벤트(기본: 마지막)를 Video Cue의 Replays 목록으로 보냅니다. |
+| `ReplayDelayMode` <sup>HM</sup> | Channel=A\|B, Value=On\|Off\|Toggle | 리플레이 채널을 리플레이 ↔ 딜레이(녹화를 '지금 − N'에 재생)로 바꿉니다. |
+| `ReplayDelaySet` <sup>HM</sup> | Channel=A\|B, Value=seconds | 딜레이 시간을 정합니다(0 = LIVE). 리플레이 버퍼가 담을 수 있는 만큼만; 온에어 중에도 묻지 않고 적용합니다. |
+| `ReplayDelayLive` <sup>HM</sup> | Channel=A\|B | 딜레이를 LIVE(딜레이 없음)로. |
+| `ReplayDelayHold` <sup>HM</sup> | Channel=A\|B, [Value=On\|Off] | 딜레이 화면을 멈춤(딜레이가 늘어남)/이어서. 비우면 전환. |
+| `ReplayDelayNudge` <sup>HM</sup> | Channel=A\|B, Value=seconds (+/-) | 딜레이를 초 단위로 바꿉니다(+ = 딜레이 늘림, 녹화가 남아 있는 만큼). |
+| `ReplayDelayLock` <sup>HM</sup> | Channel=A\|B, Value=On\|Off\|Toggle | 딜레이 잠금(값·멈춤·LIVE 변경 막기). |
+| `ReplayDelayBoth` <sup>HM</sup> | Value=seconds | 딜레이 모드인 모든 채널에 같은 딜레이를 적용합니다. |
+| `ReplayDelaySoundOnly` <sup>HM</sup> | Value=On\|Off\|Toggle | Program, ME 2, Preview에 딜레이가 보이는 동안, 그 화면을 Master 소리로 보내는 출력에 딜레이 소리만 내보냅니다(기본 꺼짐, 프로젝트에 저장). |
+| `ReplayTrimIn` <sup>HM</sup> | Value=seconds, [Value2=clip number] | 저장한 클립의 IN 지점을 초 단위로 옮깁니다(+ = 뒤로). Value2를 비우면 마지막 클립. |
+| `ReplayTrimOut` <sup>HM</sup> | Value=seconds, [Value2=clip number] | 저장한 클립의 OUT 지점을 초 단위로 옮깁니다(+ = 뒤로). Value2를 비우면 마지막 클립. |
+| `ReplaySetEventName` <sup>HM</sup> | [Value=name], [Value2=clip number] | 저장한 클립의 이름을 정합니다(80자까지, 비우면 이름 없음). Value2를 비우면 마지막 클립. |
+| `ReplayCameraSound` <sup>HM</sup> | Value=1-4, [Value2=Own\|None\|Master\|A–G\|input] | CAM과 함께 녹화할 소리를 고릅니다: 그 카메라 소리(기본), 없음, Master, 버스 A–G, 다른 입력. 바꾼 때부터 적용됩니다. |
 | `ReplaySetSpeed` | Value=speed (1 = normal; above 4 = percent) | 리플레이 속도를 정합니다. |
 | `ReplayChangeSpeed` | Value=change | 속도를 그만큼 바꿉니다. |
 | `ReplayJumpFrames` | Value=frames (+/-) | 프레임 단위로 이동합니다. |
@@ -582,9 +594,9 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `ScriptStop` | Value=script name | 스크립트를 멈춥니다. |
 | `ScriptStopAll` |  | 모든 스크립트를 멈춥니다. |
 | `MacroPress` <sup>HM</sup> | Value=page/key or the key's text | 매크로 패널 버튼을 눌렀다 뗍니다: 1/5 = 1페이지(왼쪽부터 번호, 또는 이름)의 5번 버튼 (왼쪽 위부터 차례로). |
-| `MacroHold` <sup>HM</sup> | Value=page/key or the key's text | 매크로 패널 버튼을 길게 눌렀다 뗀 것처럼 길게 동작과 뗌 동작을 실행합니다. |
-| `MacroPanelOn` <sup>HM</sup> | Value=page/key or the key's text | 다른 곳의 버튼(Companion, 컨트롤러)이 매크로 패널 버튼을 누르기 시작합니다: 누름 동작, 또는 0.5초 뒤 길게 동작. 뗄 때 MacroPanelOff를 보내세요. |
-| `MacroPanelOff` <sup>HM</sup> | Value=page/key or the key's text | 버튼에서 손을 뗍니다: 뗌 동작을 실행합니다. |
+| `MacroHold` <sup>HM</sup> | Value=page/key or the key's text | 매크로 패널 버튼을 길게 눌렀다 뗀 것처럼 '길게 누를 때'와 '손 뗄 때' 동작을 실행합니다. |
+| `MacroPanelOn` <sup>HM</sup> | Value=page/key or the key's text | 다른 곳의 버튼(Companion, 컨트롤러)이 매크로 패널 버튼을 누르기 시작합니다: '누를 때' 동작, 또는 0.5초 뒤 '길게 누를 때' 동작. 뗄 때 MacroPanelOff를 보내세요. |
+| `MacroPanelOff` <sup>HM</sup> | Value=page/key or the key's text&Duration=ms the button was down (optional) | 버튼에서 손을 뗍니다: '손 뗄 때' 동작을 실행합니다. 녹화·송출을 정지하는 '길게 누를 때' 동작은 이때, Duration이 500 ms 이상일 때만 실행됩니다. Duration을 보낼 수 없으면 MacroHold를 쓰세요. |
 | `MacroPage` <sup>HM</sup> | Value=page number, name, next or previous | 매크로 패널의 페이지를 보여 줍니다 (버튼에 넣으면 그 버튼이 있는 판만 바뀝니다). |
 | `MacroStopAll` <sup>HM</sup> |  | 아직 기다리는 매크로 단계를 모두 멈춥니다. |
 
@@ -706,6 +718,8 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `VirtualPTZFollowFace` <sup>HM</sup> | [Input=Virtual PTZ], Value=A\|B\|C\|D | 사람 A–D(가상 PTZ 창에 보이는 글자)를 따라가고 자동 따라가기를 켭니다. |
 | `VirtualPTZSpeed` <sup>HM</sup> | [Input=Virtual PTZ], Value=0–1 | 따라가기 속도: 0 = 부드럽게, 1 = 빠르게. |
 | `VirtualPTZMode` <sup>HM</sup> | [Input=Virtual PTZ], Value=Cut\|Glide | Cut = 따로 있는 카메라(기본). Glide = 움직이는 한 카메라: 같은 원본의 다른 가상 PTZ 입력에서 넘어오면 상자가 그 자리에서 미끄러져 옵니다. |
+| `VirtualPTZJoystickSpeed` <sup>HM</sup> | [Input=Virtual PTZ], Value=0.05…1 | 가상 PTZ 입력의 PTZ Control 속도 노브: 조이스틱·줌 페이더·W A S D · Q E 키로 움직이는 빠르기 (0.05…1, 기본 0.6). 따라가기 속도(VirtualPTZSpeed)와는 따로입니다. |
+| `VirtualPTZSmooth` <sup>HM</sup> | [Input=Virtual PTZ], Value=0…2 | 가상 PTZ 입력의 PTZ Control 부드럽게 노브: 조이스틱·줌·키 움직임이 서서히 시작·정지하는 시간 (0…2초, 기본 0.3). |
 
 ## 지원하지 않는 함수
 
@@ -786,12 +800,12 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `SnapshotWindow` <sup>HM</sup> | [Value=path] | 모니터를 포함한 메인 창을 PNG로 저장합니다. | 이 맥만 |
 | `ClickWindow` <sup>HM</sup> | Value=title\|sheet,x,y | 그 창에 클릭을 보냅니다 (실제 포인터는 움직이지 않음). | 이 맥만 |
 | `DoubleClickWindow` <sup>HM</sup> | Value=title,x,y | 그 창에 더블클릭을 보냅니다 (실제 포인터는 움직이지 않음). | 이 맥만 |
-| `KeyWindow` <sup>HM</sup> | Value=title,keycode[,shift\|cmd] | 그 창에 키 누름을 보냅니다. 실제 키보드처럼 처리됩니다 (키보드는 건드리지 않음). | 이 맥만 |
+| `KeyWindow` <sup>HM</sup> | Value=title,keycode[,shift\|cmd\|down\|up] | 그 창에 키 누름을 보냅니다. 실제 키보드처럼 처리됩니다 (키보드는 건드리지 않음). | 이 맥만 |
 | `TypeWindow` <sup>HM</sup> | Value=title,text | 그 창의 선택된 칸에 글자를 입력합니다. | 이 맥만 |
 | `DragWindow` <sup>HM</sup> | Value=title\|sheet,x,y,x2,y2 | 그 창에 드래그를 보냅니다. | 이 맥만 |
 | `TestScreensChanged` <sup>HM</sup> |  | macOS 화면 구성 변경 알림을 흉내 냅니다. | 이 맥만 |
 | `ShowFocusApproval` <sup>HM</sup> |  | 방해금지 승인 시트를 보입니다. | 이 맥만 |
-| `TestHitTest` <sup>HM</sup> | Value=title,x,y | 그 위치에 있는 뷰 클래스 이름을 돌려줍니다. | 모든 기기 |
+| `TestHitTest` <sup>HM</sup> | Value=title,x,y | 그 위치에 있는 뷰 클래스 이름을 돌려줍니다. | 이 맥만 |
 | `TestReframeOutput` <sup>HM</sup> | Value=url,9:16\|1:1\|original,crop\|blur\|black[,height][,fx][,start] | 'Reframe Test' 송출 출력을 만들거나 다시 설정합니다. | 이 맥만 |
 | `OutputWindowFill` <sup>HM</sup> |  | 출력 창의 초록 버튼(채우기) 동작을 실행합니다. | 모든 기기 |
 | `OutputWindowZoomButton` <sup>HM</sup> |  | 출력 창의 초록 버튼을 실제로 클릭합니다. | 모든 기기 |
@@ -812,7 +826,23 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `TitleHoldPlay` <sup>HM</sup> | Input=title, Value=1\|0 | 1: 송출 중 IN→OUT 사이를 재생, 0: IN 프레임에서 멈춤. | 이 맥만 |
 | `TestFeatureOff` <sup>HM</sup> | Value=feature id | 기능 켜기 창의 끄기와 같은 동작을 합니다 (off / locked: 이유). | 이 맥만 |
 | `NonModalPress` <sup>HM</sup> | Value=alert id,return\|1\|2\|3 | 떠 있는 경고창에서 Return이나 버튼을 누릅니다. | 이 맥만 |
+| `TestCaptionLine` <sup>HM</sup> | Value | 인식기 없이 실시간 자막의 다 말한 한 줄(Value=문장 또는 문장\|번역, "clear"는 지우기, "off"는 시험 끝)을 숨김 자막 출력으로 보냅니다. 보낸·건너뛴 줄 수와 출력마다 남은 양을 알려 줍니다. | 이 맥만 |
+| `TestReplayDelayPending` <sup>HM</sup> | Value=A\|B,change\|live\|toobig\|clear | 딜레이 채널의 질문 상자(온에어 중 변경, 온에어 중 LIVE, 버퍼보다 긺)를 화면 확인용으로 띄웁니다; clear 로 닫습니다. | 이 맥만 |
+| `TestPressButton` <sup>HM</sup> | Value=window\|label part[\|n[\|frame]] | 창의 버튼 하나를 접근성(accessibility)으로 누릅니다 — 클릭과 같습니다(QC). 누른 버튼 이름을, 없으면 그 창의 버튼 이름들을 돌려줍니다. \|frame 을 붙이면 누르지 않고 위치(창 내용 기준, 왼쪽 위부터 포인트)만 돌려줍니다. | 이 맥만 |
+| `TestReplayCamFrames` <sup>HM</sup> |  | 리플레이 창의 채널별 CAM 버튼 위치(창 기준 포인트, 가운데·크기)를 돌려줍니다 — 클릭 시험용(QC). | 이 맥만 |
+| `TestClipClock` <sup>HM</sup> | Value=mode,phase,ppm | 클립 시계를 밀거나 어긋나게 합니다 — 타이밍 시험용(QC). | 이 맥만 |
+| `TestEncodeLoad` <sup>HM</sup> | Value=text | 인코딩이 그만큼(%) 필요한 것처럼 셉니다(100 = 실제대로) — 인코더 부하 경고 시험용(QC). | 이 맥만 |
+| `TestEncoderTest` <sup>HM</sup> | Value=start\|cancel\|clear\|old\|report | 인코딩 테스트를 창 없이 시작·취소·지우기 하거나 결과를 돌려줍니다(QC). | 이 맥만 |
+| `TestFirstRun` <sup>HM</sup> | Value=text | 첫 실행 화면을 띄우거나 단계를 바꾸거나 닫습니다(QC). | 이 맥만 |
+| `TestRecordingStop` <sup>HM</sup> | Value=close\|folder:/path | "녹화가 멈췄습니다" 알림의 버튼을 누릅니다(QC). | 이 맥만 |
+| `TestReplayClear` <sup>HM</sup> |  | 리플레이 설정의 "녹화본과 이벤트 모두 지우기"를 누릅니다. 확인 창도 그대로 뜹니다 (점검용). | 이 맥만 |
+| `TestReplayTrace` <sup>HM</sup> | Value=text | 리플레이 타이밍 기록을 남기고 돌려주며, 디스크·멈춤 시험을 준비합니다(QC). | 이 맥만 |
+| `TestGuestReturn` <sup>HM</sup> | Value=\|crash\|viewurl | Remote Guests 리턴 피드의 상태와 보내는 페이지(webkit / cef)를 돌려줍니다. crash 는 WebKit 페이지 프로세스가 죽은 것처럼 만듭니다(QC). viewurl 은 게스트가 리턴 피드를 보는 링크를 돌려줍니다. | 이 맥만 |
+| `TestVPTZDrive` <sup>HM</sup> | Value=x,y,z\|raw:x,y,z | 선택한 가상 PTZ 입력을 PTZ Control 조종판처럼 움직입니다(−1…1, 속도·부드럽게 적용; 0,0,0 = 놓기). raw: 는 3.0.1처럼 엔진 조이스틱을 바로 씁니다(QC). | 이 맥만 |
+| `TestVPTZBox` <sup>HM</sup> |  | 선택한 가상 PTZ 입력의 지금 상자: cx,cy,w (QC). | 이 맥만 |
+| `TestWindowIDs` <sup>HM</sup> |  | 모든 창의 식별자(+ 보임, − 안 보임)와 앱이 숨겨져 있는지 알려 줍니다. | 이 맥만 |
 | `TestRestoreBackup` <sup>HM</sup> | Value=1–3 | 시작 창의 되살리기 버튼 (보관된 세션 1–3). | 이 맥만 |
 | `ScrollWindowToEnd` <sup>HM</sup> | Value=window title | 그 창의 첫 스크롤 영역을 끝까지 내립니다 (화면 점검). | 이 맥만 |
 | `TestBlockMain` <sup>HM</sup> | Value=ms (1–20000) | 메인 스레드를 그 시간만큼 멈춥니다 (응답 없는 디스크 흉내). 멈춤 감시 기록과 출력이 계속 도는지 점검합니다. | 이 맥만 |
 | `TestSlowDisk` <sup>HM</sup> | Value=ms (0 = off, ≤ 60000) | 파일 확인(디스크 접근)마다 그 시간만큼 더 걸리게 합니다 (응답 없는 디스크 흉내). 앱과 API가 계속 답하는지 점검합니다. 0 = 끄기. | 이 맥만 |
+| `TestUpdate` <sup>HM</sup> | Value=state\|start\|cancel\|install\|later\|back | 업데이트 막대의 버튼과 같은 동작을 합니다. state는 업데이트 상태를 알려 줍니다. | 이 맥만 |

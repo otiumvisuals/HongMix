@@ -20,6 +20,8 @@ struct FeaturesView: View {
         VStack(spacing: 0) {
             header
             Divider()
+            BarToolsPreview()
+            Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14, pinnedViews: []) {
                     ForEach(Feature.Group.allCases) { g in
@@ -114,6 +116,7 @@ struct FeaturesView: View {
                     if !f.caption.isEmpty { Text("· " + f.caption).foregroundColor(.secondary.opacity(0.8)) }
                 }
                 .font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
+                if f.id == "replay" { ReplayLoadLine() }
                 if f.module != nil, on || f.kind.isTool {
                     Toggle(L("메인 창 아래에 붙이기"), isOn: Binding(get: { center.moduleAttached(f) },
                                                                  set: { center.setModuleAttached(f, $0) }))
@@ -122,6 +125,7 @@ struct FeaturesView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let lock { Image(systemName: "lock.fill").foregroundColor(.orange).help(lock) }
+            if let w = f.window, f.kind.isTool || on { BarPinButton(windowID: w) }
             mainButton(f, on: on)
             moreMenu(f, on: on, lock: lock)
         }

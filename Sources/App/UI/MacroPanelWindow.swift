@@ -16,7 +16,7 @@ struct MacroPanelWindow: View {
                     MacroPageTabs(name: MacroPanel.windowPanel)
                     if panel.editing {
                         Button { addPage(like: page) } label: { Image(systemName: "plus").frame(height: 16) }
-                            .buttonStyle(HardwareKey(height: 24)).help(L("페이지 추가"))
+                            .buttonStyle(HardwareKey(height: 24)).help(L("페이지 추가")).accessibilityLabel(L("페이지 추가"))
                             .disabled(panel.doc.pages.count >= MacroPanelLimits.pages)
                     }
                     Spacer(minLength: 8)
@@ -26,7 +26,7 @@ struct MacroPanelWindow: View {
                     }
                     if panel.editing {
                         Button { panel.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(height: 16) }
-                            .buttonStyle(HardwareKey(height: 24)).disabled(!panel.canUndo).help(L("실행 취소"))
+                            .buttonStyle(HardwareKey(height: 24)).disabled(!panel.canUndo).help(L("실행 취소")).accessibilityLabel(L("실행 취소"))
                     }
                     Button(panel.editing ? L("완료") : L("편집")) {
                         panel.editing.toggle()
@@ -138,6 +138,7 @@ private struct MacroPanelMenu: View {
     @ObservedObject private var panel = MacroPanel.shared
     let page: MacroPage
     @ViewState private var error: String? = nil
+    @AppStorage(MacroPanel.remoteKey) private var remotePress = false      // off: a key's steps have this Mac's rights
 
     var body: some View {
         Menu {
@@ -145,6 +146,8 @@ private struct MacroPanelMenu: View {
             Button(L("내보내기…")) { save() }.disabled(panel.doc.isBlank)
             Divider()
             Button(L("이 버튼판을 새 프로젝트의 기본으로")) { panel.saveAsDefault() }
+            Divider()
+            Toggle(L("다른 기기에서 누르기 허용"), isOn: $remotePress)
         } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel(L("매크로 패널 메뉴"))
@@ -167,7 +170,11 @@ private struct MacroPanelMenu: View {
         p.allowedContentTypes = [.json]
         p.begin { r in
             guard r == .OK, let u = p.url else { return }
-            do { try panel.importPages(from: u) } catch { self.error = L("이 파일은 매크로 패널 파일이 아닙니다") }
+            let before = panel.doc.hasNoKeys ? 0 : panel.doc.pages.count
+            panel.importPages(from: u) { e in
+                if e != nil { error = L("이 파일은 매크로 패널 파일이 아닙니다") }
+                else if before > 0, panel.doc.pages.count == MacroPanelLimits.pages { error = Lf("페이지는 %@개까지입니다. 나머지는 넣지 않았습니다.", "\(MacroPanelLimits.pages)") }
+            }
         }
     }
 }
@@ -207,6 +214,7 @@ struct MacroGrid: View {
                         .frame(width: m.side, height: m.side)
                         .offset(x: r.minX, y: r.minY)
                         .accessibilityAction { press(place) }
+                        .accessibilityAction(named: Text(L("길게 누르기"))) { press(place, .hold) }
                 }
                 MacroMouse(size: m, editing: editing, down: { p in
                     if editing { panel.selected = p } else { down = p; panel.down(.init(page: page.id, pos: p), source: name, panel: name) }
@@ -227,9 +235,9 @@ struct MacroGrid: View {
         .onDisappear { panel.disappeared(name); panel.up(source: name) }      // a PTZ key held down must still stop
     }
 
-    private func press(_ place: MacroPanel.Place) {
+    private func press(_ place: MacroPanel.Place, _ phase: MacroPanel.Phase = .press) {
         if editing { panel.selected = place.pos; return }
-        panel.run(place, .press, panel: name)
+        panel.run(place, phase, panel: name)
         panel.run(place, .release, panel: name)
     }
 

@@ -111,6 +111,11 @@ extension SwitcherEngine {
             add(.ok, L("렌더러"), String(format: L("평균 %.1f ms · 최대 %.1f ms"), renderMs, renderMsPeak))
         }
         if ftbOn { add(.warn, L("FTB"), L("Fade To Black이 켜져 있습니다")) }
+
+        // 9. macOS turning light or dark by itself redraws the whole screen: 1–4 late pictures measured (3.0.6)
+        if MacAppearance.changesByItself {
+            out.append(PreflightItem(level: .warn, title: L("맥 화면 모드"), detail: L("'자동'이라 해가 뜨고 질 때 화면이 잠깐 멈출 수 있습니다. 시스템 설정 › 화면 모드에서 '다크'로 고정하세요"), group: "mac"))
+        }
         return out
     }
 }
@@ -158,6 +163,14 @@ extension SwitcherEngine {
     static let noStreamItemID = UUID(uuidString: "6F1C2E0A-2960-4B1E-9C55-000000000296")!
 }
 
+enum MacAppearance {
+    static let settings = URL(string: "x-apple.systempreferences:com.apple.Appearance-Settings.extension")!
+    /// System Settings › Appearance › Auto (read from the global domain, never changed by HongMix).
+    static var changesByItself: Bool { UserDefaults.standard.bool(forKey: "AppleInterfaceStyleSwitchesAutomatically") }
+    /// Main thread: as the only finding it opens the check before a stream once per launch, not at every start.
+    static var shown = false
+}
+
 enum DiskSpace {
     /// Blocking: the volume query (`volumeAvailableCapacityForImportantUsage`) can take hundreds of ms on a busy,
     /// slow or network disk. Never call it per frame or in a SwiftUI body; use `cachedFreeBytes` there.
@@ -184,7 +197,8 @@ enum DiskSpace {
         private let lock = NSLock()
         private var values: [String: (bytes: Int64?, at: CFTimeInterval)] = [:]
         private var querying: Set<String> = []
-        private let queue = DispatchQueue(label: "HongMix.diskspace", qos: .utility)
+        /// concurrent: one hung disk must not hold up the others (`querying` keeps one query per path)
+        private let queue = DispatchQueue(label: "HongMix.diskspace", qos: .utility, attributes: .concurrent)
 
         func value(_ path: String) -> Int64? {
             lock.lock()

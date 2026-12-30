@@ -40,6 +40,9 @@ final class VideohubDevice: ObservableObject, Identifiable {
         if outputLayout != o { outputLayout = o }
     }
     private let client = VideohubClient()
+    private var linkedHost: String?      // the address the link was opened with
+    /// The screen shows one address, commands go to another.
+    var addressNotApplied: Bool { status != .off && VideohubLogic.notApplied(typed: host, connected: linkedHost) }
 
     init(_ c: VideohubDeviceConfig) {
         id = c.id; name = c.name; host = c.host; enabled = c.enabled
@@ -56,9 +59,9 @@ final class VideohubDevice: ObservableObject, Identifiable {
     func start() {
         guard VideohubEngine.enabled, enabled else { return }
         let (h, p) = VideohubLogic.address(host)
-        if !h.isEmpty { client.connect(host: h, port: p) }
+        if !h.isEmpty { linkedHost = host; client.connect(host: h, port: p) }
     }
-    func connect() { if !enabled { enabled = true }; message = nil; let (h, p) = VideohubLogic.address(host); client.connect(host: h, port: p) }
+    func connect() { if !enabled { enabled = true }; message = nil; let (h, p) = VideohubLogic.address(host); linkedHost = host; client.connect(host: h, port: p) }
     func disconnect() { client.disconnect(); pending = [:] }
 
     /// Main thread. Output ← input (0-based); nil, or why it can't.
@@ -175,7 +178,7 @@ final class VideohubEngine: ObservableObject {
     /// `Device=` number or name; else hub 1.
     func pick(_ device: String?) -> VideohubDevice? {
         guard let v = device?.trimmingCharacters(in: .whitespaces), !v.isEmpty else { return devices.first }
-        if let n = Int(v) { return devices.indices.contains(n - 1) ? devices[n - 1] : nil }
+        if let n = apiInt(v) { return devices.indices.contains(n - 1) ? devices[n - 1] : nil }
         return devices.first { $0.displayName.caseInsensitiveCompare(v) == .orderedSame }
     }
 
@@ -201,7 +204,7 @@ extension VideohubDevice {
     func api(_ fn: String, _ value: String) -> String? {
         if fn == "videohubsetinputlabel" || fn == "videohubsetoutputlabel" {
             let p = value.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            guard p.count == 2, let n = Int(p[0]), n >= 1 else { return "Value=number,name" }
+            guard p.count == 2, let n = apiInt(p[0]), n >= 1 else { return "Value=number,name" }
             return rename(input: fn == "videohubsetinputlabel", n - 1, p[1])
         }
         guard fn == "videohubroute" else { return "Unknown Videohub function" }

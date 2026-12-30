@@ -168,7 +168,7 @@ def code_names():
     names = set(fn_case_labels(perform))
     names |= set(re.findall(r'\bfn == "([a-z0-9]+)"', "\n".join(perform)))
     # numbered families: numberSuffix(fn, "transition") -> transition1…4 (setoutput: n >= 2)
-    m = re.search(r"guard rest.count == 1, let n = Int\(rest\), \((\d+)\.\.\.(\d+)\)\.contains\(n\)", src)
+    m = re.search(r"guard rest.count == 1, let n = (?:Int|apiInt)\(rest\), \((\d+)\.\.\.(\d+)\)\.contains\(n\)", src)
     lo, hi = int(m.group(1)), int(m.group(2))
     for p, rest in re.findall(r'numberSuffix\(fn, "([a-z]+)"\)(, n >= \d+)?', src):
         start = int(re.search(r"\d+", rest).group()) if rest else lo
@@ -205,7 +205,7 @@ def code_names():
         found |= set(re.findall(rf'fn == "({p}[a-z0-9]*)"', "\n".join(sub)))
         if p == "replay":
             mx = int(re.search(r"static let maxCameras = (\d+)", "\n".join(sub)).group(1))
-            for c in re.findall(r'cam\("([a-z]+)"\)', "\n".join(body)):
+            for c in re.findall(r'(?:cam)?\("(replay[ab]?camera)"', "\n".join(body)):
                 found |= {f"{c}{n}" for n in range(1, mx + 1)}
         names |= found
     # ME 2, Master Overlays, Master FTB (MixEffectsAPI.perform runs before the routed prefixes)
@@ -302,7 +302,7 @@ TEXT = {
             "",
             "상태 XML에는 SRT 입력마다 `<inputSrtStats>`가 들어갑니다. `number`, `connected`, `mode`, `rttMs`, `lossPercent`, `lost`, `retransmitted`, `dropped`, `recentDrops`, `rateMbps`, `bufferMs`, `latencyMs`, `recommendedLatencyMs` 속성을 제공하며 상대 주소와 암호는 노출하지 않습니다.",
             "",
-            "HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<hmMultiLayout>`(장면·상자), `<hmOutputs>`(모든 출력과 소스), `<dataSources>`, `<schedule>`, `<hmCaptions>`, `<hmReplay>`, 그리고 옵션을 켜면 HyperDeck·Videohub 상태.",
+            "HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<hmMultiLayout>`(장면·상자), `<hmOutputs>`(모든 출력과 소스), `<dataSources>`, `<schedule>`, `<hmCaptions>`, `<hmReplay>`, `<hmReplayDelay>`(채널 A·B 단순 지연), 그리고 옵션을 켜면 HyperDeck·Videohub 상태.",
             "",
             "**TCP 8099 명령**",
             "",
@@ -355,7 +355,7 @@ TEXT = {
             "",
             "The XML state has an `<inputSrtStats>` element for every SRT input with the attributes `number`, `connected`, `mode`, `rttMs`, `lossPercent`, `lost`, `retransmitted`, `dropped`, `recentDrops`, `rateMbps`, `bufferMs`, `latencyMs` and `recommendedLatencyMs`. The peer address and passphrase are never included.",
             "",
-            "HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>` (scenes and boxes), `<hmOutputs>` (every output and its source), `<dataSources>`, `<schedule>`, `<hmCaptions>`, `<hmReplay>`, and with their options on the HyperDeck and Videohub state.",
+            "HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>` (scenes and boxes), `<hmOutputs>` (every output and its source), `<dataSources>`, `<schedule>`, `<hmCaptions>`, `<hmReplay>`, `<hmReplayDelay>` (Simple Delay per channel A/B), and with their options on the HyperDeck and Videohub state.",
             "",
             "**TCP 8099 commands**",
             "",

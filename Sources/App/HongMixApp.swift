@@ -1,12 +1,14 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import os
 
 /// `--backstage` runs the crash safety net (Backstage.swift) instead of the switcher.
 @main
 enum HongMixMain {
     static func main() {
         let args = CommandLine.arguments
+        NDITransport.dropInherited()     // before any child: Backstage and helpers don't pass our NDI setting on
         if let i = args.firstIndex(of: MediaProbe.flag), i + 1 < args.count { MediaProbe.runChild(args[i + 1]) }
         if args.contains(Backstage.flag) { Backstage.run() } else {
             // Chromium's framework hooks malloc when it loads: do it now, before any decoder thread exists, so a
@@ -25,6 +27,7 @@ struct HongMixApp: App {
     private let migrated: Bool = {
         let r = DefaultsMigration.run()
         DefaultsMigration.migrateFolders()
+        if let line = NDITransport.apply() { AppLog.info(line) }     // before anything loads libndi
         return r
     }()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
@@ -351,10 +354,16 @@ struct HongMixApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var engine: SwitcherEngine?
 
+    private var isSecondCopy = false
+
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // 3.0.6: always dark, whatever the Mac does. Following a light/dark change redrew every window at once,
+        // while the picture on air waited for the GPU.
+        NSApp.appearance = NSAppearance(named: .darkAqua)
         let me = ProcessInfo.processInfo.processIdentifier
         if let existing = NSRunningApplication.runningApplications(withBundleIdentifier: "com.hongseunghoon.HongMix")
             .first(where: { $0.processIdentifier != me && !$0.isTerminated }) {
+            isSecondCopy = true
             existing.activate(options: [.activateAllWindows])
             NSApp.terminate(nil)
         }
@@ -378,8 +387,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         RecoveryModel.shared.loadPending()   // restarted by Backstage: what was live (before anything overwrites it)
+        UpdateInstaller.shared.onLaunch()    // after an update: tell the updater this version is up
         CrashNotice.checkOnLaunch()          // a crash last time: offer the report for a bug report
-        BackstageLink.start()                // crash safety net, from the very start (not after the launch screen)
+        if !UpdateInstaller.shared.proving { BackstageLink.start() }     // crash safety net, from the very start (not after the launch screen)
         AppLanguage.syncSystemLanguage()      // system menus / file panels in the HongMix language (GitHub #7)
         // 3.0.1: tool windows whose title is translated keep the old language once open — retitle them live
         NotificationCenter.default.addObserver(forName: .hongMixLanguageChanged, object: nil, queue: .main) { _ in
@@ -439,8 +449,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// NSApp.terminate, and a terminate started from a main-queue block (SIGTERM source, a dispatched quit)
     /// would hold the main queue (API, Companion, tally) until answered, and default-mode timers stop meanwhile.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        EncodeWarning.shared.drop()
         guard let engine = engine, !ProjectIO.terminatingFromSignal, !ProjectIO.quitConfirmed else { return .terminateNow }
-        if engine.outputs.contains(where: { $0.running }) {
+        if engine.anythingGoesOut || ProjectIO.quitDeletesReplay || ProjectIO.savesNow {
             ProjectIO.askQuit()
             return .terminateCancel
         }
@@ -448,6 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if isSecondCopy { return }           // the first one goes on: its Backstage and recovery files are not ours to stop
         // Quit from the menu / Dock / logout: Backstage stops too. Stopped from outside (Force Quit, a signal):
         // Backstage keeps the Talent screen up and starts HongMix again.
         RecoveryWriter.shared.quitting()
@@ -456,6 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RecoveryWriter.shared.markClean()
         if !ProjectIO.terminatingFromSignal { BackstageLink.stop() }
         AppLog.info("HongMix quits")
+        EncoderTestRun.shared.stopForWork()
         PTZManager.shared.stopAll()
         guard let engine = engine else { return }
         ProjectIO.autosave(engine)
@@ -481,35 +494,44 @@ enum AfterLaunch {
         HyperDeckEngine.shared.start()
         MainActor.assumeIsolated { ClipStudio.shared.startReceiving(engine); SatelliteHost.shared.start(engine) }
         RecoveryModel.shared.resume(engine)   // restarted after a crash or freeze: bring back what was live
-        UpdateCheck.shared.start { UpdateNotice.onAir }   // 10 s after launch, once per 24 h, never while live
+        UpdateCheck.shared.start { UpdateNotice.onAir }   // 10 s after launch unless the pre-show check asked already, never while live
         FocusGuard.shared.launch {
-            if SystemCheck.showAtLaunch { StartupCheckWindow.show(engine: engine) }
+            if !FirstRunTest.shared.launched(engine), SystemCheck.showAtLaunch { StartupCheckWindow.show(engine: engine) }
         }
+        UpdateInstaller.shared.settled()
     }
 }
 
 enum ProjectIO {
     static let fileType = UTType(filenameExtension: "bmix") ?? .json
 
+    /// Once per place: autosave comes by every few seconds.
+    nonisolated private static let badPlaces = OSAllocatedUnfairLock(initialState: Set<String>())
+    nonisolated private static let badNumber: @Sendable (String) -> Void = { place in
+        if badPlaces.withLock({ $0.insert(place).inserted }) { AppLog.error("Project: a value that is not a number was saved as 0: \(place)") }
+    }
+
     static func encode(_ engine: SwitcherEngine) -> Data? {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try? enc.encode(engine.makeProject())
+        return try? SafeJSON.encode(engine.makeProject(), enc, found: badNumber)
     }
 
     static func autosave(_ engine: SwitcherEngine) {
         // after any autosave still writing (else that older snapshot could land last)
-        guard let data = encode(engine) else { return }
+        guard let data = encode(engine) else { AppLog.error("Session not saved: the project could not be encoded"); return }
         autosaveQueue.sync {
-            try? data.write(to: ProjectFile.autosaveURL, options: .atomic)
-            lastSavedBG = data
+            do { try data.write(to: ProjectFile.autosaveURL, options: .atomic); lastSavedBG = data; autosaveFails = 0 }      // failed: the timer tries again
+            catch { AppLog.error("Session not saved: \(error.localizedDescription)") }
         }
     }
 
     private static var autosaveTimer: Timer?
     private static let autosaveQueue = DispatchQueue(label: "hongmix.autosave", qos: .utility)
     nonisolated(unsafe) private static var lastSavedBG: Data?       // autosaveQueue only
+    nonisolated(unsafe) private static var autosaveFails = 0        // autosaveQueue only: one after the other
     private static var autosaveBusy = false                         // main: one write at a time
+    private static var autosaveSkips = 0                            // main
     private static var termSource: DispatchSourceSignal?
     /// SIGTERM (e.g. a script restarting the app): quit cleanly without the "outputs running" prompt.
     static var terminatingFromSignal = false
@@ -522,16 +544,32 @@ enum ProjectIO {
         // write (a slow disk!) run on a serial queue, so a big project or a stalled disk can't stall the UI.
         autosaveTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak engine] _ in
             guard let engine = engine, !autosaveBusy else { return }
+            // #153: no key, mouse or command since the last look: nothing the operator did can have changed. What changes
+            // by itself (or from a surface) is still looked for every 15 s.
+            let any = CGEventType(rawValue: ~0)!
+            let idle = min(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any), CACurrentMediaTime() - APIProcessor.lastCommand)
+            if idle > 7, autosaveSkips < 2 { autosaveSkips += 1; return }
+            autosaveSkips = 0
             let project = engine.makeProject()
             autosaveBusy = true
             autosaveQueue.async {
                 let enc = JSONEncoder()
                 enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-                if let data = try? enc.encode(project), data != lastSavedBG {
-                    try? data.write(to: ProjectFile.autosaveURL, options: .atomic)
-                    lastSavedBG = data
+                var tell = false
+                do {
+                    let data = try SafeJSON.encode(project, enc, found: badNumber)
+                    if data != lastSavedBG { try data.write(to: ProjectFile.autosaveURL, options: .atomic); lastSavedBG = data }
+                    autosaveFails = 0
+                } catch {
+                    autosaveFails += 1
+                    if autosaveFails == 1 { AppLog.error("Autosave failed, trying again: \(error.localizedDescription)") }
+                    tell = autosaveFails == 3        // once, not for a short hiccup
                 }
-                DispatchQueue.main.async { autosaveBusy = false }
+                let say = tell
+                DispatchQueue.main.async { [weak engine] in
+                    autosaveBusy = false
+                    if say { engine?.lastMessage = L("⚠︎ 자동 저장이 계속 실패합니다. 디스크 공간을 확인하고 프로젝트를 다른 곳에 저장하세요") }
+                }
             }
         }
         signal(SIGTERM, SIG_IGN)
@@ -549,18 +587,42 @@ enum ProjectIO {
     /// The operator answered "Quit" to the outputs-running question: the next terminate goes through.
     static var quitConfirmed = false
 
+    /// 3.0.2: Settings › Storage clears the replay buffer on quit (on by default) and there is something in it.
+    static var quitDeletesReplay: Bool { StorageManager.replayOnQuit && ReplayEngine.shared.hasFootage }
+
     /// 2.9.6: "Outputs are running — quit?" as a floating window, never `runModal()` (that held the main queue:
     /// API, Companion, tally stopped until someone clicked). Asked again (⌘Q twice, Dock, a script) only
     /// brings the open question forward. "Quit" quits through requestQuit (with or without a sheet open).
+    /// 3.0.2: the same question when only Replay would lose what it recorded.
     static func askQuit() {
         let alert = NSAlert()
-        alert.messageText = L("송출/녹화가 진행 중입니다")
-        alert.informativeText = L("종료하면 모든 출력이 중지되고 녹화 파일이 마무리됩니다.")
+        let live = engineRef?.anythingGoesOut ?? true, replay = quitDeletesReplay
+        func sending() -> Bool { engineRef.map { e in e.anyOutputRuns || e.remoteOutputs.contains { $0.running } } ?? true }
+        let screenOnly = live && !sending()         // only a monitor / LED wall
+        if screenOnly {
+            alert.messageText = L("모니터나 LED 월에 화면이 나가고 있습니다")
+            alert.informativeText = L("종료하면 그 화면이 꺼집니다.") + (replay ? " " + L("저장된 리플레이도 지워집니다.") : "")
+        } else if live {
+            alert.messageText = L("송출/녹화가 진행 중입니다")
+            alert.informativeText = L("종료하면 모든 출력이 중지되고 녹화 파일이 마무리됩니다.") + (replay ? " " + L("저장된 리플레이도 지워집니다.") : "")
+        } else if replay {
+            alert.messageText = L("종료하면 저장된 리플레이가 지워집니다. 종료할까요?")
+        } else {
+            alert.messageText = L("프로젝트가 아직 저장되지 않았습니다. 종료할까요?")
+        }
+        if savesNow {
+            alert.informativeText += (alert.informativeText.isEmpty ? "" : "\n") + L("프로젝트를 저장할 디스크가 응답하지 않습니다. 지금 종료하면 마지막 저장 내용이 그 파일에 들어가지 않을 수 있습니다.")
+        }
         alert.addButton(withTitle: L("종료"))
         alert.addButton(withTitle: L("취소"))
-        AppLog.info("Quit asked while outputs run: waiting for the operator")
-        NonModalAlert.show(alert, id: "quitWhileLive", focus: NSApp.isActive) { r in
-            guard r == .alertFirstButtonReturn else { relaunchAfterQuit = false; SatelliteMode.next = nil; AppLog.info("Quit cancelled"); return }
+        alert.buttons[0].keyEquivalent = ""             // Return and Space = Cancel, on air above all: Q is next to 1, and Space cuts
+        alert.buttons[1].keyEquivalent = "\r"
+        AppLog.info("Quit asked (outputs running: \(live), Replay would be deleted: \(replay)): waiting for the operator")
+        NonModalAlert.show(alert, id: "quitWhileLive", replace: true, focus: NSApp.isActive) { r in
+            guard r == .alertFirstButtonReturn else { relaunchAfterQuit = false; SatelliteMode.next = nil; UpdateInstaller.shared.quitCancelled(); AppLog.info("Quit cancelled"); return }
+            if UpdateInstaller.shared.stoppedByShow() { AppLog.info("Update: not now, recording or streaming started"); return }
+            // on air, or Replay recorded something, since the question: ask about that
+            if !live && engineRef?.anythingGoesOut == true || screenOnly && sending() || !replay && quitDeletesReplay { DispatchQueue.main.async { requestQuit() }; return }
             quitConfirmed = true
             DispatchQueue.main.async { requestQuit() }      // out of the button action first
         }
@@ -580,6 +642,7 @@ enum ProjectIO {
 
     /// Called once on the way out (applicationWillTerminate / the sheet exit path). Never blocks.
     static func spawnRelaunchIfRequested() {
+        if UpdateInstaller.shared.leaving(signal: terminatingFromSignal) { return }     // the updater starts HongMix again
         guard relaunchAfterQuit, !terminatingFromSignal else { return }
         relaunchAfterQuit = false
         SatelliteMode.commit()
@@ -595,9 +658,10 @@ enum ProjectIO {
     /// NSApp.terminate, so with a sheet open the app saves and shuts down itself, the same way
     /// applicationWillTerminate does, after the usual "outputs running" question.
     static func requestQuit() {
+        EncodeWarning.shared.drop()
         let hasSheet = NSApp.windows.contains { $0.attachedSheet != nil } || NSApp.modalWindow != nil
         guard hasSheet, let engine = engineRef else { NSApp.terminate(nil); return }
-        if !terminatingFromSignal && !quitConfirmed && engine.outputs.contains(where: { $0.running }) {
+        if !terminatingFromSignal && !quitConfirmed && (engine.anythingGoesOut || quitDeletesReplay || savesNow) {
             askQuit()
             return
         }
@@ -654,7 +718,7 @@ enum ProjectIO {
         guard let data = try? Data(contentsOf: url), let project = try? JSONDecoder().decode(ProjectFile.self, from: data) else {
             AppLog.error("Backup not readable: \(url.lastPathComponent)"); return false
         }
-        confirmReplace(engine) {      // also keeps the current session (autosave + backup) first: restoring can be undone
+        confirmReplace(engine, opening: project) {      // also keeps the current session (autosave + backup) first: restoring can be undone
             MainActor.assumeIsolated { DemoSession.shared.projectReplaced() }
             engine.load(project: project)
             AppLog.info("Session restored from \(url.lastPathComponent)")
@@ -681,13 +745,20 @@ enum ProjectIO {
     /// Open / Restore stop every output: ask first while something is on air, then keep a backup of the session.
     /// 3.0.1: a floating, non-modal question (was runModal: while it waited the main queue — API, Companion,
     /// tally — was held). `go` runs after [Continue]; Return = Cancel.
-    static func confirmReplace(_ engine: SwitcherEngine, _ go: @escaping () -> Void) {
+    /// 3.0.2: the same for Replay when opening `project` really deletes what it recorded.
+    static func confirmReplace(_ engine: SwitcherEngine, opening project: ProjectFile, _ go: @escaping () -> Void) {
+        EncodeWarning.shared.drop()
         let proceed = { autosave(engine); backupSession(); go() }
-        guard ReplaceGuard.asks, engine.outputs.contains(where: { $0.running }) else { proceed(); return }
+        let live = ReplaceGuard.asks && engine.anyOutputRuns, replay = ReplayEngine.shared.isDeleted(opening: project, from: engine.format)
+        guard live || replay else { proceed(); return }
         let alert = NSAlert()
-        alert.alertStyle = .critical
-        alert.messageText = L("송출/녹화가 진행 중입니다")
-        alert.informativeText = L("다른 프로젝트를 열면 모든 출력이 중지됩니다.")
+        if live {
+            alert.alertStyle = .critical
+            alert.messageText = L("송출/녹화가 진행 중입니다")
+            alert.informativeText = L("다른 프로젝트를 열면 모든 출력이 중지됩니다.") + (replay ? " " + L("저장된 리플레이도 지워집니다.") : "")
+        } else {
+            alert.messageText = L("다른 프로젝트를 열면 저장된 리플레이가 지워집니다. 열까요?")
+        }
         alert.addButton(withTitle: L("계속"))
         alert.addButton(withTitle: L("취소"))
         alert.buttons[0].keyEquivalent = ""
@@ -696,16 +767,28 @@ enum ProjectIO {
         let gen = engine.projectGeneration
         NonModalAlert.show(alert, id: "replaceGuard", replace: true, focus: true) { r in
             // answered late: another project was opened meanwhile — don't replace that one
-            if r == .alertFirstButtonReturn, engine.projectGeneration == gen { proceed() }
+            guard r == .alertFirstButtonReturn, engine.projectGeneration == gen else { return }
+            // on air, or Replay recorded something, since the question
+            if !live && ReplaceGuard.asks && engine.anyOutputRuns || !replay && ReplayEngine.shared.isDeleted(opening: project, from: engine.format) {
+                DispatchQueue.main.async { confirmReplace(engine, opening: project, go) }; return
+            }
+            proceed()
         }
     }
 
     /// [새로 만들기] at the top left of the switcher / File › New Project… (3.0.1: no shortcut; ⌘N is Turn On Features): an empty project. With any input it always asks first —
     /// [Save and New] / [Don't Save] / [Cancel], Cancel is the default (Return never empties the project) — with a
     /// red warning while outputs run. Non-modal: the API, Companion and tally keep answering while it waits.
-    static func newProject(_ engine: SwitcherEngine, then done: (() -> Void)? = nil) {
-        let running = engine.outputs.contains { $0.running }
-        guard !engine.inputs.isEmpty || running else { makeEmptyProject(engine); done?(); return }
+    /// 3.0.2 (#142): with Settings › "Open Turn On Features after [New]" on, the Turn On Features window opens once the
+    /// empty project is really made (never on Cancel; the API makes no new project through here).
+    static func newProject(_ engine: SwitcherEngine, then done0: (() -> Void)? = nil) {
+        EncodeWarning.shared.drop()
+        let done: () -> Void = {
+            done0?()
+            if FeaturesAfterNew.enabled { DispatchQueue.main.async { MainActor.assumeIsolated { FeaturesWindowOpener.show() } } }
+        }
+        let running = engine.anyOutputRuns
+        guard !engine.inputs.isEmpty || running else { makeEmptyProject(engine); done(); return }
         let a = NSAlert()
         a.messageText = L("새로 만들까요?")
         var info = Lf("지금 세팅(입력 %@개)이 모두 지워집니다. 지우기 전 세션은 시작 창의 ‘이전 세션 되살리기’로 되돌릴 수 있습니다.", "\(engine.inputs.count)")
@@ -725,17 +808,17 @@ enum ProjectIO {
         // answered late: another project opened meanwhile = do nothing; outputs started meanwhile = ask again (with the warning)
         func stillValid() -> Bool {
             guard engine.projectGeneration == gen else { return false }
-            if !running, engine.outputs.contains(where: { $0.running }) { newProject(engine, then: done); return false }
+            if !running, engine.anyOutputRuns { newProject(engine, then: done0); return false }
             return true
         }
         NonModalAlert.show(a, id: "newProject", replace: true, focus: true) { r in
             switch r {
             case .alertFirstButtonReturn:
                 guard stillValid() else { return }
-                save(engine) { ok in if ok, stillValid() { makeEmptyProject(engine); done?() } }
+                save(engine) { ok in if ok, stillValid() { makeEmptyProject(engine); done() } }
             case .alertSecondButtonReturn:
                 guard stillValid() else { return }
-                makeEmptyProject(engine); done?()
+                makeEmptyProject(engine); done()
             default: break
             }
         }
@@ -750,6 +833,8 @@ enum ProjectIO {
         var empty = ProjectFile(formatID: engine.format.id, interlaced: engine.scanInterlaced ? true : nil, inputs: [], outputs: [],
                                 programIndex: nil, previewIndex: nil, transitions: nil, masterVolume: 1)
         empty.bottomLayout = BottomLayout.savedDefault()      // "make this my default layout"
+        empty.multiCorder = engine.multiCorderSettings.forNewProject
+        empty.busSettings = [BusSettings](repeating: BusSettings(), count: AudioMixer.busCount)
         empty.macroPanel = MacroPanel.savedDefault()          // "use in new projects"
         engine.load(project: empty)
         engine.projectName = ""
@@ -767,23 +852,54 @@ enum ProjectIO {
         }
     }
 
+    /// Files whose disk has not answered yet, and what to write there then instead (saved again meanwhile: the newest counts).
+    private static var saving: [String: Data?] = [:]
+    static var savesNow: Bool { !saving.isEmpty }
+
+    /// nil = no answer yet: `late` is called with the result when it comes.
+    private static func put(_ data: Data, _ url: URL, late: @escaping (Result<Void, Error>) -> Void) -> Result<Void, Error>? {
+        let path = url.path
+        if saving[path] != nil { saving[path] = .some(data); return nil }          // the first one's `late` goes on with it
+        let r = SlowDisk.run(key: "save:" + path, timeout: 2, late: { (r: Result<Void, Error>) in
+            let newer: Data? = saving.removeValue(forKey: path).flatMap { $0 }
+            if let newer {
+                if let r = put(newer, url, late: late) { late(r) }
+            } else { late(r) }
+        }, { Result { try data.write(to: url, options: .atomic) } })
+        if r == nil { saving[path] = .some(nil) }
+        return r
+    }
+
     private static func write(_ engine: SwitcherEngine, to url: URL) -> Bool {
-        guard let data = encode(engine) else { return false }
-        do {
-            try data.write(to: url, options: .atomic)
-            engine.projectName = url.deletingPathExtension().lastPathComponent
-            RecentProjects.add(url)
-            RecentProjects.saveThumbnail(engine, for: url)      // 3.0.1: the start window's list shows the program
-            AppLog.info("Project saved: \(url.path)")
-            return true
-        } catch {
+        let before = engine.projectName, gen = engine.projectGeneration
+        let name = url.deletingPathExtension().lastPathComponent
+        engine.projectName = name      // before encoding: the file kept the old name inside
+        guard let data = encode(engine) else { engine.projectName = before; return false }
+        func failed(_ error: Error) {
             AppLog.error("Project not saved (\(url.path)): \(error.localizedDescription)")
             NonModalAlert.show(NSAlert(error: error), id: "projectError", replace: true, focus: true)
+        }
+        let wrote = put(data, url) { r in
+            do { try r.get() } catch { failed(error); return }
+            if engine.projectGeneration == gen, engine.projectName == before { engine.projectName = name }
+            RecentProjects.add(url)
+            AppLog.info("Project saved late: \(url.path)")
+            tell(Lf("디스크가 응답해 프로젝트를 저장했습니다: %@", url.path), focus: false)
+        }
+        guard let wrote else {
+            engine.projectName = before
+            tell(Lf("디스크가 응답하지 않아 아직 저장되지 않았습니다: %@ — 응답하면 저장하고 알려 드립니다. 그때까지 HongMix를 끄지 마세요", url.path))
             return false
         }
+        do { try wrote.get() } catch { engine.projectName = before; failed(error); return false }
+        RecentProjects.add(url)
+        RecentProjects.saveThumbnail(engine, for: url)      // 3.0.1: the start window's list shows the program
+        AppLog.info("Project saved: \(url.path)")
+        return true
     }
 
     static func open(into engine: SwitcherEngine) {
+        EncodeWarning.shared.drop()
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [fileType, .json]
         panel.allowsMultipleSelection = false
@@ -793,15 +909,26 @@ enum ProjectIO {
         }
     }
 
+    private static func tell(_ text: String, focus: Bool = true) {
+        let alert = NSAlert()
+        alert.messageText = text
+        NonModalAlert.show(alert, id: "projectError", replace: true, focus: focus)
+    }
+
     /// false = unreadable or missing. Otherwise it opens now, or after the non-modal outputs question (then `done`).
     @discardableResult static func open(_ url: URL, into engine: SwitcherEngine, then done: (() -> Void)? = nil) -> Bool {
         do {
-            let data = try Data(contentsOf: url)
-            let project = try JSONDecoder().decode(ProjectFile.self, from: data)
-            confirmReplace(engine) {
+            // beside main, bounded: a network disk that hangs froze the whole app
+            // (nothing goes out: a disk that wakes up gets the time it needs)
+            let live = engine.anythingGoesOut || ReplayEngine.shared.recording
+            guard let read = SlowDisk.run(key: "project:" + url.path, timeout: live ? 2 : 10, { Result { try Data(contentsOf: url) } }) else {
+                tell(SlowDisk.noAnswer(url.path)); return false
+            }
+            let project = try JSONDecoder().decode(ProjectFile.self, from: read.get())
+            confirmReplace(engine, opening: project) {
                 MainActor.assumeIsolated { DemoSession.shared.projectReplaced() }  // 3.0.1
                 engine.load(project: project)
-                if engine.projectName.isEmpty { engine.projectName = url.deletingPathExtension().lastPathComponent }
+                engine.projectName = url.deletingPathExtension().lastPathComponent      // the file's name: Save must not offer another project's file
                 RecentProjects.add(url)
                 AppLog.info("Project opened: \(url.path)")
                 done?()
@@ -1190,8 +1317,8 @@ private struct ToolsMenuItems: View {
         if hyperdeck { Button("HyperDeck") { openWindow(id: "hyperdeck") } }
         Button("Scripts") { openWindow(id: "scripts") }
         Button("Video Cue") { openWindow(id: "videocue") }
-        Button("Audio Player") { openWindow(id: "audioplayer") }
         Button("Macro Panel") { openWindow(id: "macros") }
+        Button("Audio Player") { openWindow(id: "audioplayer") }
         Button("Clip Studio") { openWindow(id: "clipstudio") }
         Button(L("위성")) { openWindow(id: "satellites") }
         Button("Camera Control") { openWindow(id: "ccu") }
@@ -1203,6 +1330,12 @@ private struct ToolsMenuItems: View {
         Divider()
         ToolWindowToggles(shortcuts: true)   // 2.9.4 v2: ⌥⌘A / ⌥⌘U / ⌥⌘C / ⌥⌘S
     }
+}
+
+/// 3.0.2 (#142, otiumvisuals): Settings › General › Extra Features option, off by default.
+enum FeaturesAfterNew {
+    static let key = "openFeaturesAfterNew"
+    static var enabled: Bool { UserDefaults.standard.bool(forKey: key) }
 }
 
 /// Opens the Turn On Features window from anywhere (menus, start window, API, Companion).

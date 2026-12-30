@@ -20,6 +20,8 @@ MEDIA = os.environ.get("HONGMIX_REGRESS_MEDIA", REPO + "/build/stress/media")
 SHOTS = os.environ.get("HONGMIX_REGRESS_SHOTS", T + "/shots")
 CRASH_BASELINE = os.environ.get("HONGMIX_CRASH_BASELINE", T + "/crash-baseline.txt")
 os.makedirs(T, exist_ok=True); os.makedirs(REG, exist_ok=True)
+# 3.0.2: this Mac's own rights over HTTP need this header (ignored by older builds)
+_op = urllib.request.build_opener(); _op.addheaders.append(("X-HongMix-Local", "1")); urllib.request.install_opener(_op)
 BUNDLE = os.environ.get("HONGMIX_BUNDLE", hs.BUNDLE)   # the QC copy has its own id (own settings domain)
 RESULTS = T + "/results.jsonl"
 
@@ -70,13 +72,25 @@ def crashes():
 def state():
     return api()[1]
 
+def rate():
+    """The format the app really runs at (an unknown formatID in a project becomes 1080p29.97 without a word)."""
+    m = re.search(r"<format>([^<]*)</format>", state() or ""); return m[1].replace(" ", "") if m else "?"
+
 def launch(wait=60):
     if ours_only(): raise SystemExit("already running")
     # HONGMIX_FAKE_HOME: run with a throwaway home (settings, Application Support) so the operator's are never touched
     fake = os.environ.get("HONGMIX_FAKE_HOME")
     env = ["--env", "CFFIXED_USER_HOME=" + fake] if fake else []
+    # QC copies don't ask for Screen Recording (browser inputs take the slower path); QC_SCREEN_CAPTURE=1 = the real path
+    if fake and os.environ.get("QC_SCREEN_CAPTURE") != "1": env += ["--env", "HONGMIX_QC_NO_SCREEN_CAPTURE=1"]
+    # the first-launch Encoding Test would run into every other test; QC_FIRSTRUN=1 = test it (hidden: without its window)
+    env += ["--env", "HONGMIX_QC_FIRSTRUN=" + ("nowindow" if os.environ.get("QC_FIRSTRUN") == "1" else "off")]
+    for kv in os.environ.get("HONGMIX_LAUNCH_ENV", "").split():   # extra app environment, e.g. HONGMIX_RETURN_STATS=1
+        env += ["--env", kv]
     if fake: os.makedirs(fake + "/Library/Preferences", exist_ok=True)
-    subprocess.run(["open", "-g", "-n"] + env + [APP])
+    # HONGMIX_HIDDEN=1 (offscreen SnapshotView shots only): launch hidden too, so no window shows up on the operator's screen
+    hidden = ["-j"] if os.environ.get("HONGMIX_HIDDEN") == "1" else []
+    subprocess.run(["open", "-g", "-n"] + hidden + env + [APP])
     t0 = time.time()
     while time.time() - t0 < wait:
         if api(timeout=3)[0] == 200:
@@ -98,6 +112,9 @@ def quit_app():
     except Exception:
         pass
     subprocess.run(["osascript", "-e", "with timeout of 30 seconds", "-e", f'tell application id "{BUNDLE}" to quit', "-e", "end timeout"], capture_output=True)
+    if pid():       # 3.0.2: asks when that deletes recorded Replay footage; here that is meant
+        try: api("NonModalPress", timeout=3, value="quitWhileLive,1")
+        except Exception: pass
     for _ in range(40):
         if not pid(): return True
         time.sleep(0.5)
@@ -116,9 +133,33 @@ def windows():
     return [w for w in json.loads(out or "[]") if w["layer"] == 0 and w["w"] > 50 and w["h"] > 50 and w["onscreen"]]
 
 def shot(win_id, path):
+    """macOS screencapture of one window. Refused unless HONGMIX_ALLOW_SCREENCAPTURE=1: on 2026-12-18 03:42 a
+    `screencapture -l` was the last call before WindowServer hung and the operator was logged out.
+    Use app_shot / app_shots (the app draws its own windows, no WindowServer capture)."""
+    if os.environ.get("HONGMIX_ALLOW_SCREENCAPTURE") != "1":
+        raise RuntimeError("screencapture refused (HONGMIX_ALLOW_SCREENCAPTURE=1 to allow): use tlib.app_shot")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     r = subprocess.run(["screencapture", "-x", "-o", "-l", str(win_id), path], capture_output=True, text=True)
     return os.path.exists(path)
+
+def app_shot(path):
+    """The main window's content view drawn by the app (SnapshotWindow): no title bar; live monitors painted in."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.exists(path): os.remove(path)
+    api("SnapshotWindow", value=path)
+    return os.path.exists(path) and os.path.getsize(path) > 0
+
+def app_shots(folder):
+    """Every visible window of the app, popovers too, drawn by the app (SnapshotAllWindows) -> {title: png path}.
+    An untitled window (a popover) is "window"; live monitors stay empty."""
+    for f in (os.listdir(folder) if os.path.isdir(folder) else []):
+        if re.match(r"\d+-.*\.png$", f): os.remove(os.path.join(folder, f))
+    api("SnapshotAllWindows", value=folder)
+    out = {}
+    for f in sorted(os.listdir(folder) if os.path.isdir(folder) else []):
+        m = re.match(r"\d+-(.*)\.png$", f)
+        if m: out.setdefault(m.group(1), os.path.join(folder, f))
+    return out
 
 def defaults_write(key, typ, val):
     subprocess.run(["defaults", "write", BUNDLE, key, "-" + typ, str(val)])
@@ -174,3 +215,15 @@ def ensure_replay_inputs():
         if input_number(title="Replay " + ch) is None:
             api("AddInput", value="Replay|" + ch); time.sleep(1)
     return input_number(title="Replay A")
+
+
+def must_write(folders, within=10, least=50000):
+    """QC: every file the check at the end needs is really being written, or stop now instead of after the whole run.
+    folders = {name: folder}; one recording (mov, mp4, ts, mkv, bin) per folder has to grow past `least` bytes."""
+    import glob
+    t = time.time(); need = dict(folders)
+    while need and time.time() - t < within:
+        for n, d in list(need.items()):
+            if any(os.path.getsize(f) > least for e in ("mov", "mp4", "ts", "mkv", "bin") for f in glob.glob(os.path.join(d, "**", "*." + e), recursive=True) if os.path.exists(f)): need.pop(n)
+        time.sleep(.25)
+    if need: quit_app(); raise SystemExit(f"Error: stopped after {within} s, nothing is recorded for {', '.join(need)}")

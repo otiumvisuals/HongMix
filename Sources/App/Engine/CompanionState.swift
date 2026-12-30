@@ -33,16 +33,18 @@ enum CompanionState {
             || e.outputs.contains { $0.config.kind == .stream && $0.running && $0.state == Int32(MC_STATE_RUNNING) }
         d["external"] = e.anyRunning(kind: .ndi) || e.anyRunning(kind: .decklink)
         d["multiCorder"] = e.multiCorderOn
+        d["changesDirectLive"] = e.changesDirectLive       // false: changes to what is on air wait for the take
+        d["heldChanges"] = e.heldChangeCount
         d["fullscreen"] = FullscreenOutput.shared.isShowing
         d["inputs"] = e.inputs.enumerated().map { k, i -> [String: Any] in
             ["number": k + 1, "name": i.name, "type": APIProcessor.typeName(i.kind), "tally": e.tally(of: i),
-             "muted": i.muted, "volume": Int((fin(Double(i.volume)) * 100).rounded()), "playing": i.playing,
+             "muted": i.muted, "volume": safeInt((fin(Double(i.volume)) * 100).rounded()), "playing": i.playing,
              "position": fin(i.position), "duration": fin(i.duration), "state": Int(i.state),
              "ptzTracking": PTZManager.shared.isTracking(i.id)]
         }
         d["virtualPTZ"] = VirtualPTZEngine.shared.companionState(e)   // 3.0.0
         d["overlays"] = (0..<SwitcherEngine.overlayCount).map { c -> [String: Any] in
-            ["channel": c + 1, "input": e.number(ofID: e.overlayIDs[c]), "on": e.overlayOn[c]]
+            ["channel": c + 1, "input": e.number(ofID: e.overlayIDs[c]), "on": e.overlayOn[c] && !e.overlayWaiting(c + 1)]
         }
         // Aux 1–3 = Output 2–4: what each carries (input number when it's an input, else 0)
         d["aux"] = (2...4).map { b -> [String: Any] in
@@ -86,6 +88,8 @@ enum CompanionState {
         ] as [String: Any]
         d["captions"] = e.captions.running
         d["replayRecording"] = ReplayEngine.shared.recording
+        d["replayDelay"] = ReplayEngine.shared.delayState()     // 3.0.2 Simple Delay: channel A, B
+        d["replayDelaySoundOnly"] = e.delayOnMixes
         CCUEngine.shared.state(e, &d)       // 2.9.6: CCU panel values per CAM key
         d["dataSources"] = e.dataSources.sources.enumerated().map { k, s -> [String: Any] in    // 3.0.0
             var age = -1, stale = false, failed = false
