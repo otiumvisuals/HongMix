@@ -5899,5 +5899,8 @@
   "녹화 중인 파일 열기, 항목을 Video Cue로 보내기": "Open the running recording, send items to Video Cue",
   "메인 맥의 녹화 폴더에서 클립을 찾을 수 없습니다. 메인 맥이 녹화하는 폴더를 함께 쓰고 있는지 확인하세요.": "The main Mac can't find the clips in its recording folder. Check that both Macs use the folder the main Mac records in.",
   "보내지 못했습니다: %@": "Not sent: %@",
-  "클립은 녹화 폴더의 Clips에 저장되어 있습니다.": "The clips are saved in Clips in the recording folder."
+  "클립은 녹화 폴더의 Clips에 저장되어 있습니다.": "The clips are saved in Clips in the recording folder.",
+  "말하기 버튼을 누르는 동안 이 버스의 소리가 폰으로 갑니다.": "Phones hear this bus while you hold a talk key.",
+  "폰에서 듣는 방송 소리": "Program sound on phones",
+  "폰마다 켜고 볼륨을 정합니다. 처음에는 꺼져 있고, 누가 말하면 저절로 작아집니다.": "Each phone turns it on and sets its volume. It is off at first, and goes down by itself while someone speaks."
 }

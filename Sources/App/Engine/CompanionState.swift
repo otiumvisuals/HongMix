@@ -119,10 +119,7 @@ enum CompanionState {
     }
 
     /// Features that live on other branches add their fields here.
-    static func extra(_ e: SwitcherEngine, _ d: inout [String: Any]) {
-        d["changesDirectLive"] = e.changesDirectLive
-        d["heldChanges"] = e.heldChangeCount
-    }
+    static func extra(_ e: SwitcherEngine, _ d: inout [String: Any]) {}
 
     /// "-1:05" in overtime, "12:30" otherwise.
     static func fin(_ v: Double, or z: Double = 0) -> Double { v.isFinite ? v : z }
