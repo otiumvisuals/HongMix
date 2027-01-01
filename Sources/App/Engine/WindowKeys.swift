@@ -73,7 +73,7 @@ enum WindowKeys {
     /// Windows whose own key a shortcut also is (the editor says so next to it), whichever way the switch is.
     static func shared(_ key: String, command: Bool, shift: Bool, option: Bool, control: Bool, deskFKeys: Bool) -> [String] {
         guard !command, !option, !control, !key.isEmpty else { return [] }
-        return ["videocue", "multilayouts", "replay", "ptz", "ccu", "prompter", "audioplayer", "virtualptz", "titledesk"].filter { w in
+        return ["videocue", "multilayouts", "replay", "ptz", "ccu", "prompter", "audioplayer", "virtualptz", "titledesk", "clipstudio"].filter { w in
             if w == "replay" && shift { return false }
             if w == "titledesk" && deskFKeys && ["F1", "F2", "F3"].contains(where: { matches(key, $0) }) { return true }
             return (byWindow[w] ?? []).contains { matches(key, $0) }

@@ -16,7 +16,7 @@ enum TelestratorPage {
             "clear": WL("모두 지우기"),
             "keep": WL("그림 유지"),
             "flip": WL("반대쪽"),
-            "clips": WL("조각"),
+            "clips": ["클립", "Clips"],
             "split": WL("나란히"),
             "edit": WL("편집"),
             "live": WL("경기"),
@@ -34,7 +34,7 @@ enum TelestratorPage {
             "loading": WL("불러오는 중"),
             "making": WL("만드는 중…"),
             "failed": WL("실패"),
-            "none": WL("아직 조각이 없습니다. 경기 탭에서 순간을 저장하거나 진행자에게 클립을 요청하세요."),
+            "none": WL("아직 클립이 없습니다. 경기 탭에서 순간을 저장하거나 진행자에게 클립을 요청하세요."),
             "startHere": WL("여기서 시작"),
             "endHere": WL("여기서 끝"),
             "whole": WL("전체 클립"),
@@ -51,6 +51,11 @@ enum TelestratorPage {
             "size": WL("화면 배치 바꾸기"),
             "smoothing": WL("부드럽게 만드는 중"),
             "del": WL("삭제"),
+            "wait": WL("잠시 후 다시 저장하세요"),
+            "full": WL("진행 맥의 디스크 공간이 부족합니다"),
+            "format": WL("녹화 형식이 MOV 또는 MP4여야 합니다"),
+            "airClip": WL("방송 중이라 지울 수 없습니다"),
+            "held": WL("방송이 먼저라 기다리는 중…"),
         ])
     }
 
@@ -117,7 +122,7 @@ body[data-v=A]{display:grid;grid-template:minmax(0,1fr) auto auto/minmax(0,1fr) 
 <script>
 const TX=__T__,NL={pen:'Pen',arrow:'Pijl',line:'Lijn',circle:'Cirkel',spot:'Spotlight',laser:'Aanwijzer',undo:'Terug',clear:'Wis alles',keep:'Blijft staan',flip:'Andere kant',clips:'Fragmenten',split:'Naast elkaar',edit:'Bewerk',live:'Wedstrijd',review:'Bespreken',
  save:'Bewaar moment',last:'laatste',noRec:'De opname loopt nog niet op de regie-Mac',saved:'Bewaard. Kies een naam als je wilt:',onAir:'IN UITZENDING',offAir:'Niet in uitzending',lost:'Geen verbinding, ik probeer opnieuw',locked:'De regie heeft het scherm vergrendeld',
- taken:'Een ander scherm heeft het overgenomen',takeOver:'Hier verder',loading:'Laden',making:'Maken…',failed:'Mislukt',none:'Nog geen fragmenten. Bewaar een moment onder Wedstrijd, of vraag de regie om clips.',startHere:'Begin hier',endHere:'Eind hier',whole:'Hele clip',earlier:'Naar voren',later:'Naar achteren',del:'Verwijder',sure:'Zeker weten?',done:'Klaar',play:'Afspelen',stop:'Stilzetten',back:'Beeldje terug',fwd:'Beeldje vooruit',scrub:'Spoelen',drawing:'Bewaarde tekening',size:'Indeling wisselen',smoothing:'Vloeiend maken'},
+ taken:'Een ander scherm heeft het overgenomen',takeOver:'Hier verder',loading:'Laden',making:'Maken…',failed:'Mislukt',none:'Nog geen fragmenten. Bewaar een moment onder Wedstrijd, of vraag de regie om clips.',startHere:'Begin hier',endHere:'Eind hier',whole:'Hele clip',earlier:'Naar voren',later:'Naar achteren',del:'Verwijder',sure:'Zeker weten?',done:'Klaar',play:'Afspelen',stop:'Stilzetten',back:'Beeldje terug',fwd:'Beeldje vooruit',scrub:'Spoelen',drawing:'Bewaarde tekening',wait:'Even wachten en opnieuw bewaren',full:'Te weinig schijfruimte op de regie-Mac',format:'De opname moet MOV of MP4 zijn',airClip:'In uitzending: kan niet weg',held:'Wacht op de uitzending…',size:'Indeling wisselen',smoothing:'Vloeiend maken'},
  lang=(navigator.language||'').slice(0,2),t=k=>lang=='nl'&&NL[k]||TX[k][lang=='ko'?0:1];
 const $=id=>document.getElementById(id),B=document.body,el=(h,p)=>{p.insertAdjacentHTML('beforeend',h);return p.lastElementChild},K=encodeURIComponent(new URLSearchParams(location.search).get('key')||'');
 document.documentElement.lang=lang;document.querySelectorAll('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));
@@ -149,8 +154,12 @@ function paint(){const now=performance.now(),r=$('stage').getBoundingClientRect(
 
 /* ---- the page plays its own small copies: scrubbing never waits for the network ---- */
 let F=[];const by=id=>F.find(f=>f.id==id),blobs={},vids={},used=[];
-function fetchClip(id){if(blobs[id])return blobs[id].p;const b=blobs[id]={n:0,size:0};return b.p=(async()=>{const r=await fetch(`/telestrator/clip?key=${K}&id=${id}`);if(!r.ok)throw 0;const total=+r.headers.get('content-length')||1,rd=r.body.getReader(),parts=[];let n=0;
- for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;b.size=n;b.n=n/total;loading()}b.n=1;loading();tidy(id);return b.url=URL.createObjectURL(new Blob(parts,{type:'video/mp4'}))})().catch(()=>{delete blobs[id];setTimeout(preload,1500)})}
+/* a broken download goes on where it stopped, after a longer pause each time */
+const part={};let miss=0;const later=()=>Math.min(30000,1500*2**Math.min(miss,5));
+function fetchClip(id){if(blobs[id])return blobs[id].p;const b=blobs[id]={n:0,size:0};return b.p=(async()=>{const h=part[id]||={parts:[],n:0,total:0};const r=await fetch(`/telestrator/clip?key=${K}&id=${id}`,h.n?{headers:{Range:`bytes=${h.n}-`}}:{});
+ const total=r.status==206?+(r.headers.get('content-range')||'').split('/')[1]:+r.headers.get('content-length')||0;if(r.status==416||r.status==206&&total!=h.total)delete part[id];if(!r.ok||!part[id])throw 0;
+ if(r.status!=206){h.parts=[];h.n=0;h.total=total}const rd=r.body.getReader();
+ for(;;){const{done,value}=await rd.read();if(done)break;h.parts.push(value);h.n+=value.length;b.size=h.n;b.n=h.n/(h.total||1);loading()}if(h.n<h.total)throw 0;miss=0;delete part[id];b.n=1;loading();tidy(id);return b.url=URL.createObjectURL(new Blob(h.parts,{type:'video/mp4'}))})().catch(()=>{delete blobs[id];setTimeout(preload,later());miss++})}
 /* a tablet's memory: the clips not in use for longest make room, they load again when picked */
 const evicted=new Set(),held=()=>Object.values(blobs).reduce((n,b)=>n+b.size,0);function tidy(keep){for(const id of Object.keys(blobs)){if(held()<35e7)break;if(id==keep||vids[id]||!blobs[id].url||S.panes.some(p=>p.id==id))continue;URL.revokeObjectURL(blobs[id].url);delete blobs[id];evicted.add(id)}}
 let pre=false;async function preload(){if(pre)return;pre=true;for(;;){const f=F.find(f=>f.ready&&!blobs[f.id]&&!evicted.has(f.id));if(!f||held()>25e7)break;if(!await fetchClip(f.id))break}pre=false}
@@ -158,10 +167,11 @@ async function vid(id){if(vids[id])return vids[id];const u=await fetchClip(id);i
  v.addEventListener('seeked',()=>{if(v.want!=null){const x=v.want;v.want=null;v.currentTime=x}});v.src=u;$('stage').insertBefore(v,cv);v.load();
  used.push(id);while(used.length>4){const o=used.findIndex(x=>!S.panes.some(p=>p.id==x));if(o<0)break;const x=used.splice(o,1)[0];vids[x].removeAttribute('src');vids[x].load();vids[x].remove();delete vids[x]}return v}
 function seek(id,x){const v=vids[id];if(!v)return;if(v.seeking)v.want=x+.0015;else v.currentTime=x+.0015}
-function loading(){const m=S.panes.map(p=>{const f=by(p.id);return!f?'':!f.ready?t(f.error?'failed':'making'):vids[p.id]?'':t('loading')+' '+Math.round((blobs[p.id]?.n||0)*100)+' %'}).filter(Boolean)[0]||'';$('load').textContent=F.length?m:t('none')}
+function loading(){const m=S.panes.map(p=>{const f=by(p.id);return!f?'':!f.ready?stateOf(f):vids[p.id]?'':t('loading')+' '+Math.round((blobs[p.id]?.n||0)*100)+' %'}).filter(Boolean)[0]||'';$('load').textContent=F.length?m:t('none')}
+let again=0;
 async function place(){const two=S.panes.length>1;$('stage').classList.toggle('two',two);loading();
  for(const id in vids){const i=S.panes.findIndex(p=>p.id==id),v=vids[id];v.style.visibility=i<0?'hidden':'visible';v.style.width=two?'calc(50% - 2px)':'100%';v.style.left=i>0?'calc(50% + 2px)':0;if(i<0)v.pause()}
- for(const p of S.panes)if(by(p.id)?.ready&&!vids[p.id]){await vid(p.id);if(S.panes.includes(p)){seek(p.id,p.t);if(S.playing)run(p)}return place()}}
+ for(const p of S.panes)if(by(p.id)?.ready&&!vids[p.id]){if(!await vid(p.id)){clearTimeout(again);again=setTimeout(place,later());return}if(S.panes.includes(p)){seek(p.id,p.t);if(S.playing)run(p)}return place()}}
 
 /* ---- state ---- */
 const unsent=new Set();const S={panes:[],playing:false,rate:1,keep:false,tool:'pen',color:'yellow',strokes:[],laser:null},marks={},lastT={};let act=0,inkT=0,inkV=0,reveal=false,live=null;
@@ -180,14 +190,16 @@ let seen=0;function connect(auto){veil();ws=new WebSocket(`${location.protocol==
  me.onopen=()=>{open=true;listed=false;seen=performance.now();sent={};$('net').hidden=true;save()};me.onmessage=e=>{seen=performance.now();got(JSON.parse(e.data))};
  me.onclose=()=>{if(me!=ws)return;open=false;if(taken)return;$('net').hidden=false;$('net').textContent=t('lost');save();setTimeout(()=>connect(true),700)}}
 setInterval(()=>{if(!open)return;tx({op:'ping'});if(performance.now()-seen>4000)ws.close()},1000);
-let taken=false,locked=false,rec=false,ai={},labels=[];
+let taken=false,locked=false,rec=false,ai={},heldId='',labels=[];const stateOf=f=>t(f.error?'failed':f.id==heldId?'held':'making');
 function got(m){
  if(m.op=='hold'){if(!S.playing&&m.t.length==S.panes.length){S.panes.forEach((p,i)=>{if(Math.abs(inkT-p.t)<.001)inkT=m.t[i];p.t=lastT[p.id]=m.t[i];seek(p.id,p.t)});heads()}}
  else if(m.op=='clear'){S.strokes=[];live=null;inkV++;dirty=true;ui()}
  else if(m.op=='now'){if(!m.same)for(const id in marks)delete marks[id];if(!m.same)unsent.clear();if(!S.panes.length||!m.same&&m.panes.length){for(const id in vids)vids[id].pause();S.panes=m.panes;S.rate=m.rate;S.playing=m.playing;at=performance.now();live=null;S.strokes=m.strokes;for(const p of m.panes)lastT[p.id]=p.t;inkT=m.panes[0]?.t||0;S.keep=m.playing&&m.strokes.length>0;inkV++;dirty=true}} /* reloaded or another tablet: go on with what is on air */
  else if(m.op=='taken'){taken=true;veil()}
- else if(m.op=='status'){if(locked&&!m.locked)sent={};locked=m.locked;rec=m.rec;ai=m.ai;$('air').className=m.onAir?'on':'';$('air').textContent=t(m.onAir?'onAir':'offAir');if(labels.join()!=m.labels.join()){labels=m.labels}save();veil();clips()}
+ else if(m.op=='busy'){if(m.why=='airClip'){$('del').firstChild.textContent=t('airClip');sure=0;$('sheet').hidden=false;return}fresh=null;$('say').textContent=t(m.why)}
+ else if(m.op=='status'){if(locked&&!m.locked)sent={};locked=m.locked;rec=m.rec;ai=m.ai;heldId=m.held;$('air').className=m.onAir?'on':'';$('air').textContent=t(m.onAir?'onAir':'offAir');if(labels.join()!=m.labels.join()){labels=m.labels}save();veil();clips();loading()}
  else if(m.op=='list'){F=m.fragments;for(const f of F)marks[f.id]??=f.marks||[];for(const id of unsent)if(by(id))tx({op:'marks',id,marks:marks[id]});unsent.clear();
+  for(const id in part)if(!by(id))delete part[id];
   for(const id in blobs)if(!by(id)){if(blobs[id].url)URL.revokeObjectURL(blobs[id].url);delete blobs[id];vids[id]?.remove();delete vids[id];const i=used.indexOf(id);if(i>=0)used.splice(i,1)}
   const n=S.panes.filter(p=>by(p.id));if(n.length!=S.panes.length){S.panes=n;act=0;S.playing=false;S.strokes=[];inkV++;dirty=true}
   if(!S.panes.length){const f=F.find(f=>f.ready);if(f)S.panes=[{id:f.id,t:f.in}]}
@@ -248,7 +260,7 @@ function pins(){document.querySelectorAll('.mark').forEach(m=>m.remove());if(S.p
 const sec=x=>x.toFixed(1).replace('.',lang=='nl'?',':'.');
 function heads(){document.querySelectorAll('.strip').forEach((s,i)=>{const p=S.panes[i];if(!p)return;const d=hi(p)-lo(p)||1,f=(p.t-lo(p))/d*100+'%';s.querySelector('.bar i').style.width=s.querySelector('.head').style.left=f;s.querySelector('time').textContent=sec(p.t-lo(p))+' / '+sec(d)+' s';s.setAttribute('aria-valuemax',d.toFixed(2));s.setAttribute('aria-valuenow',(p.t-lo(p)).toFixed(2))})}
 function clips(){const c=$('clips');F.forEach((f,i)=>{let b=[...c.children].find(b=>b.dataset.clip==f.id);if(!b){b=el('<button class="clip"><span></span></button>',c);b.dataset.clip=f.id}if(c.children[i]!=b)c.insertBefore(b,c.children[i]);
-  if(f.ready&&!b.style.backgroundImage)b.style.backgroundImage=`url("/telestrator/thumb?key=${K}&id=${f.id}")`;b.firstChild.textContent=f.ready?f.name:t(f.error?'failed':'making');b.title=f.error||f.name;b.disabled=!f.ready;b.querySelector('b')?.remove();const n=(marks[f.id]||[]).length;if(n)el(`<b>${n}</b>`,b);
+  if(f.ready&&!b.style.backgroundImage)b.style.backgroundImage=`url("/telestrator/thumb?key=${K}&id=${f.id}")`;b.firstChild.textContent=f.ready?f.name:stateOf(f);b.title=f.error||f.name;b.disabled=!f.ready;b.querySelector('b')?.remove();const n=(marks[f.id]||[]).length;if(n)el(`<b>${n}</b>`,b);
   b.querySelector('em')?.remove();if(ai[f.id]>=0){const e=el('<em></em>',b);e.style.width=ai[f.id]*100+'%';e.title=t('smoothing')}});while(c.children.length>F.length)c.lastChild.remove();press()}
 function press(){const on=(q,f)=>document.querySelectorAll(q).forEach(b=>b.setAttribute('aria-pressed',f(b)));on('#tools button',b=>b.dataset.tool==S.tool);on('#colors button',b=>b.dataset.color==S.color);on('#speed button',b=>+b.dataset.rate==S.rate);on('.clip',b=>S.panes.some(p=>p.id==b.dataset.clip));on('#secs button',b=>+b.dataset.sec==secs);
  for(const b of $('clips').children)b.setAttribute('aria-current',S.panes.length>1&&S.panes[act]?.id==b.dataset.clip)}

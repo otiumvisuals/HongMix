@@ -129,8 +129,12 @@ final class FeatureCenter: ObservableObject {
                     window: "videohub", caption: L("Blackmagic Videohub 라우터")),
             Feature(id: "remoteguests", title: "Remote Guests", icon: "person.2.wave.2", group: .devices,
                     kind: .gated(key: GuestCallEngine.enabledKey), window: "videocall", caption: L("브라우저 링크로 원격 출연자 (VDO.Ninja)")),
+            Feature(id: "intercom", title: L("인터컴"), icon: "headphones", group: .devices, kind: .tool, window: "intercom",
+                    caption: L("폰으로 쓰는 인터컴과 탈리")),
             Feature(id: "remotestudio", title: "Remote Studio", icon: "antenna.radiowaves.left.and.right", group: .devices, kind: .tool,
                     window: "remotestudio", caption: L("원격 스튜디오 연결")),
+            Feature(id: "maclink", title: L("맥 연결"), icon: "macbook.and.iphone", group: .devices, kind: .tool, window: "maclink",
+                    caption: L("맥 두 대를 핀 번호로 연결")),
             Feature(id: "auxmatrix", title: L("AUX 영상 매트릭스"), icon: "rectangle.split.3x3", group: .devices, kind: .tool, window: "auxmatrix",
                     caption: L("AUX 출력에 보낼 영상")),
             Feature(id: "toolsmenu", title: L("Tools 메뉴와 ToolViewer"), icon: "menubar.rectangle", group: .devices,
@@ -221,6 +225,10 @@ final class FeatureCenter: ObservableObject {
         case "remoteguests":
             let g = GuestCallEngine.shared
             if g.connected || !g.call.guests.isEmpty { return L("원격 게스트 통화 중") }
+        case "intercom":
+            if IntercomEngine.shared.running { return L("인터컴 사용 중") }
+        case "maclink":
+            if MainActor.assumeIsolated({ MacLink.shared.connected || !MacLink.shared.host.online.isEmpty }) { return L("맥 연결 사용 중") }
         case "me2":
             if let e, e.me2 != nil, !e.me2Usage().isEmpty { return L("ME 2를 송출·출력에 쓰는 중") }
         case "toolsmenu", "modules":    // turning these off hides busy tools

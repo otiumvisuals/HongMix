@@ -1,5 +1,6 @@
 import CoreVideo
 func L(_ s: String) -> String { s }
+func Lf(_ t: String, _ a: String...) -> String { t }
 enum PixelBufferFactory {       // as in MediaBuffers.swift
     static func makePool(width: Int, height: Int, minimumCount: Int = 3, format: OSType = kCVPixelFormatType_32BGRA) -> CVPixelBufferPool? {
         let a: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: format, kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,

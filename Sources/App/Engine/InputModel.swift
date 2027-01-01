@@ -1366,6 +1366,9 @@ class InputSource: ObservableObject, Identifiable {
         return airAdjustStore ?? adjustStore
     }
 
+    /// false: a picture of another Mac's input (MixerMirrorInput). It plays nothing here, so no buffer grows and no plugin is loaded.
+    var hostsAudio: Bool { true }
+
     private func syncAudioParams() {
         let bal = max(-1, min(1, balance))
         let p = AudioParams(gain: volume * volume,
@@ -1385,10 +1388,12 @@ class InputSource: ObservableObject, Identifiable {
             if !s.followsFader { p2.sendOwn |= UInt8(1 << b) }
         }
         if !mutedBuses.isEmpty && MuteOnly.enabled { p2.busMute = AudioBus.mask(mutedBuses) }
-        audio.ensureCapacity(seconds: AudioFX.ringSeconds(forDelayMs: AudioFX.clampedDelayMs(audioFX.delayMs, file: kind == .media)))
+        let hosts = hostsAudio
+        if hosts { audio.ensureCapacity(seconds: AudioFX.ringSeconds(forDelayMs: AudioFX.clampedDelayMs(audioFX.delayMs, file: kind == .media))) }
         paramsLock.lock()
         audioParamsStore = p2
         paramsLock.unlock()
+        guard hosts else { return }
         let slots = audioFX.au, box = auChain
         if Thread.isMainThread { AUHost.shared.sync(box, slots) } else { DispatchQueue.main.async { AUHost.shared.sync(box, slots) } }
     }

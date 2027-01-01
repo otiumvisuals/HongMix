@@ -186,6 +186,9 @@ struct VideoCueList: Codable, Equatable {
     /// A frame (overlay picture, PNG with transparency) per output: Video Cue input id → frame.
     var frames: [String: CueFrame]? = nil
 
+    /// Nothing anyone set up: only such a list may be replaced by an automatic one.
+    var isBlank: Bool { cues.isEmpty && (name ?? "").isEmpty && (groups ?? []).isEmpty && background == nil && (frames ?? [:]).isEmpty }
+
     func frame(for output: UUID) -> CueFrame? { frames?[output.uuidString] }
     mutating func setFrame(_ frame: CueFrame?, for output: UUID) {
         var f = frames ?? [:]

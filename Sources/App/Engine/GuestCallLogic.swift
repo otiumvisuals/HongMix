@@ -132,13 +132,13 @@ struct CallGuest: Equatable {
     /// No longer listed by the director page since then (network drop, page reload): kept on their input for
     /// `GuestCall.reconnectGrace` so a short drop doesn't take them off air.
     var goneSince: Date? = nil
-    /// VDO.Ninja sub-groups the director page reports for this guest (`GuestCall.stageGroup` / `greenGroup`).
-    var groups: [String] = []
     /// Took a dropped guest's place by name under a new stream ID: anyone with a guest link can type a name, so they
     /// keep the place but stay off the input (and in the queue) until the operator confirms it is the same person.
     var confirmRejoin = false
     /// For `confirmRejoin`: the stream ID that guest had, so that guest coming back themselves gets the place back.
     var claimedFrom: String? = nil
+    /// VDO.Ninja sub-groups the director page reports for this guest (`GuestCall.stageGroup` / `greenGroup`).
+    var groups: [String] = []
     /// The director page's report had a `group` list for this guest. Missing (VDO.Ninja changed): grouping can't be
     /// confirmed, so it is switched off for the session instead of toggling blind.
     var groupsReported = false

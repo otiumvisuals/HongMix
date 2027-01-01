@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import AppKit
+import os
 
 /// Tools › Clip Studio: scrub the real recording file while it is still being written (or any earlier recording),
 /// put markers on it, export clips (as recorded, or 9:16) and the markers for an editor.
@@ -47,10 +48,12 @@ import AppKit
         var vertical: Bool
         var cropX: Double
         var air: UUID? = nil        // part of a set for Program
+        var order = 0               // its place in that set (exports can finish out of order)
     }
 
     /// A set of clips on its way to Program: exported one by one (in order), then handed to Video Cue as an item.
-    private struct AirSet { var name: String; var group: UUID?; var startOnAir: Bool; var away: Bool; var sat: String? = nil; var left: Int; var failed = 0; var clips: [VideoCue] = [] }
+    private struct AirSet { var name: String; var group: UUID?; var startOnAir: Bool; var away: Bool; var sat: String? = nil; var left: Int; var failed = 0; var clips: [(at: Int, cue: VideoCue)] = []
+        var cues: [VideoCue] { clips.sorted { $0.at < $1.at }.map(\.cue) } }
     @Published private var airSets: [UUID: AirSet] = [:]
     var sending: Bool { !airSets.isEmpty }
 
@@ -101,13 +104,36 @@ import AppKit
         poll?.invalidate(); poll = nil
     }
 
-    static func runningRecordings(_ engine: SwitcherEngine?) -> [(name: String, url: URL, output: OutputChannel)] {
+    private func runningRecordings() -> [(name: String, url: URL, output: OutputChannel)] {
         (engine?.outputs ?? []).filter { $0.config.kind == .record && $0.running && !$0.lastFile.isEmpty }
-            .map { ($0.config.name, URL(fileURLWithPath: $0.lastFile), $0) }
+            .map { ($0.config.name, real(URL(fileURLWithPath: $0.lastFile)), $0) }
+    }
+
+    /// Files are compared by their real path (ClipMath.realFile). The disk is asked once per spelling, off the main thread.
+    private var realFiles: [URL: URL] = [:]
+    private var resolving: Set<URL> = []
+    private let resolver = DispatchQueue(label: "clipstudio.path", qos: .userInitiated, attributes: .concurrent)   // a hung share holds up only its own file
+    /// As written until the answer is in; then the list of recordings is read again.
+    private func real(_ u: URL) -> URL {
+        if let r = realFiles[u] { return r }
+        resolve(u) { [weak self] r in if r != u { self?.refreshLive() } }
+        return u
+    }
+    private func resolve(_ u: URL, then: @escaping (URL) -> Void) {
+        guard resolving.insert(u).inserted else { return }
+        resolver.async { [weak self] in
+            let r = ClipMath.realFile(u)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.resolving.remove(u)
+                if let r { self.realFiles[u] = r; self.realFiles[r] = r }
+                then(r ?? u)
+            }
+        }
     }
 
     private func refreshLive() {
-        let now = Self.runningRecordings(engine).map { (name: $0.name, url: $0.url) }
+        let now = runningRecordings().map { (name: $0.name, url: $0.url) }
         if now.map(\.url) != live.map(\.url) { live = now }
         sync()
         for u in Set([url].compactMap { $0 } + jobs.map(\.source)) where !now.contains(where: { $0.url == u }) { measure(u) }
@@ -168,21 +194,39 @@ import AppKit
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.syncing = false
-                if self.url == u {
-                    if self.saveFailed == saved { self.saveFailed = !saved }
-                    let now = merged.merged(with: self.file)
-                    if now != self.file { self.file = now; self.markers = now.markers }
-                }
+                if self.url == u { self.adopt(merged, saved: saved) }
                 if self.syncAgain { self.syncAgain = false; self.sync() }
             }
         }
     }
 
+    /// What the open file's sidecar holds now, into the window.
+    private func adopt(_ merged: ClipMarkerFile, saved: Bool) {
+        if saveFailed == saved { saveFailed = !saved }
+        let now = merged.merged(with: file)
+        if now != file { file = now; markers = now.markers }
+    }
+
     // MARK: open
 
+    private var opening: URL?       // the last one asked for, until its real path is known
     func open(_ u: URL) {
+        opening = u
+        if let r = realFiles[u] { return openReal(r) }
+        resolver.async { [weak self] in
+            let r = ClipMath.realFile(u)
+            DispatchQueue.main.async {
+                guard let self, self.opening == u else { return }      // another one was chosen meanwhile
+                if let r { self.realFiles[u] = r; self.realFiles[r] = r }
+                self.openReal(r ?? u)
+            }
+        }
+    }
+
+    private func openReal(_ u: URL) {
+        opening = nil
         guard u != url else { return }
-        if u.pathExtension.lowercased() == "ts" {
+        if !ClipMath.readable(u) {
             message = L("TS 녹화는 Clip Studio에서 열 수 없습니다. 녹화 형식을 MOV 또는 MP4로 바꾸세요.")
             return
         }
@@ -191,12 +235,18 @@ import AppKit
         player.replaceCurrentItem(with: nil)
         follow = false       // else the next file starts playing when it grows
         url = u
-        file = ClipMarkerFile().merged(with: ClipMarkerFile.read(u) ?? ClipMarkerFile())
-        markers = file.markers
+        file = ClipMarkerFile()     // the sidecar is read by sync() (refreshLive below), off the main thread
+        markers = []
         saveFailed = false
         openedAt = Date()
-        away = SatelliteMode.active || (try? u.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false
-            && !Self.runningRecordings(engine).contains { $0.url == u }
+        away = SatelliteMode.active
+        io.async { [weak self] in
+            let remote = (try? u.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false
+            DispatchQueue.main.async {
+                guard let self, self.url == u else { return }
+                self.away = SatelliteMode.active || remote && !self.runningRecordings().contains { $0.url == u }
+            }
+        }
         duration = 0; time = 0; message = ""
         refreshLive()
         load(u)
@@ -388,19 +438,28 @@ import AppKit
         guard let cat = name.isEmpty ? categories.first : ClipCategories.find(name, in: categories) else {
             return "Value=1…\(categories.count) or a category name"
         }
-        guard let rec = Self.runningRecordings(engine).first else { return "No recording running" }
-        let m = ClipMarker(time: max(0, Date().timeIntervalSince(rec.output.fileStartedAt)), category: cat.id, label: cat.name, color: cat.color,
+        let recs = runningRecordings()
+        guard !recs.isEmpty else { return "No recording running" }
+        guard let rec = recs.first(where: { ClipMath.readable($0.url) }) else { return "MOV or MP4 only" }
+        let at = ClipMath.fileTime(now: Date(), started: rec.output.currentFileBegan, pausedSince: rec.output.pausedSince)
+        let m = ClipMarker(time: at, category: cat.id, label: cat.name, color: cat.color,
                            note: v.count > 1 ? String(v[1].trimmingCharacters(in: .whitespaces).prefix(200)) : "")   // a remote caller: capped
-        var f = rec.url == url ? file : ClipMarkerFile.read(rec.url) ?? ClipMarkerFile()
-        var all = f.markers
-        if cat.range { all.toggleRange(category: cat.id, label: cat.name, color: cat.color, at: m.time, note: m.note) } else { all.append(m) }
-        if rec.url == url {
-            markers = all.sorted { $0.time < $1.time }
-        } else {
+        // the sidecar is read and written on the io queue (a share can hang); it is serial, so markers keep their order
+        let u = rec.url, mine = u == url ? file : ClipMarkerFile(), range = cat.range
+        io.async { [weak self] in
+            let open = ClipMath.realFile(u) ?? u       // as the open file is named, also before runningRecordings() knows it
+            var f = (ClipMarkerFile.read(u) ?? ClipMarkerFile()).merged(with: mine)
+            var all = f.markers
+            if range { all.toggleRange(category: m.category, label: m.label, color: m.color, at: m.time, note: m.note) } else { all.append(m) }
             f.update(to: all)
-            guard ClipMarkerFile.store(f, for: rec.url).saved else { return "Could not write the marker file" }
-            // written at the same moment as the other Mac: no window here to put it back, so once more
-            io.asyncAfter(deadline: .now() + 2) { _ = ClipMarkerFile.store(f, for: rec.url) }
+            let (merged, saved) = ClipMarkerFile.store(f, for: u)
+            if !saved { AppLog.error("Clip Studio: could not write the marker file of \(u.lastPathComponent)") }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.url == open { self.adopt(merged, saved: saved); return }
+                // written at the same moment as the other Mac: no window here to put it back, so once more
+                self.io.asyncAfter(deadline: .now() + 2) { _ = ClipMarkerFile.store(f, for: u) }
+            }
         }
         AppLog.info("Clip Studio marker \(cat.name) at \(ClipMath.clock(m.time)) in \(rec.url.lastPathComponent)")
         return nil
@@ -410,10 +469,10 @@ import AppKit
 
     func export(_ ms: [ClipMarker], pre: Double, post: Double, vertical: Bool, cropX: Double, air: UUID? = nil) {
         guard let src = url else { return }
-        for m in ms where !m.isOpen {
+        for (n, m) in ms.filter({ !$0.isOpen }).enumerated() {
             // a moment's range is clamped later, against the file as it is then (the end may not be written yet)
             let r = m.isRange ? m.time...(m.end ?? m.time) : max(0, m.time - pre)...(m.time + post)
-            jobs.append(Job(marker: labelled(m), range: r, source: src, vertical: vertical, cropX: cropX, air: air))
+            jobs.append(Job(marker: labelled(m), range: r, source: src, vertical: vertical, cropX: cropX, air: air, order: n))
             exportStatus[m.id] = L("대기 중")
         }
         startJobs()
@@ -431,16 +490,6 @@ import AppKit
     /// Clips for the director: exported as recorded, then a new item in the Video Cue input "Clip Studio", or added to
     /// the item `group`. Nothing goes on air by itself: an item plays when that input is put on Program, or
     /// (`startOnAir` off) waits there on its first frame for GO. `away`: in the Video Cue of the Mac that records.
-    /// The chosen clips as fragments for the presenter (Telestrator).
-    func sendToTelestrator(_ ms: [ClipMarker], pre: Double, post: Double) {
-        guard let url else { return }
-        for m in ms where !m.isOpen {
-            let r = m.isRange ? m.time...(m.end ?? m.time) : max(0, m.time - pre)...(m.time + post)
-            Telestrator.shared.add(url, from: r.lowerBound, to: r.upperBound, name: (m.note.isEmpty ? m.label ?? "" : m.note) + " " + ClipMath.clock(m.time), growing: growing)
-        }
-        message = L("Telestrator로 보냈습니다")
-    }
-
     func sendToItem(_ ms: [ClipMarker], name: String, group: UUID? = nil, startOnAir: Bool, away: Bool = false, pre: Double, post: Double) {
         let ms = ms.filter { !$0.isOpen }
         guard url != nil, engine != nil, !ms.isEmpty else { return }
@@ -458,14 +507,14 @@ import AppKit
             var c = VideoCue(path: out.path)
             c.name = "\(j.marker.label ?? "") \(ClipMath.clock(j.marker.time))"
             c.note = markers.first { $0.id == j.marker.id }?.note ?? j.marker.note    // typed while it was exporting
-            set.clips.append(c)
+            set.clips.append((j.order, c))
         } else { set.failed += 1 }
         airSets[id] = set.left > 0 ? set : nil
         if set.left <= 0, set.clips.isEmpty, let f = set.sat { SatelliteClient.shared.set(f, .failed) }
         guard set.left <= 0, !set.clips.isEmpty, let engine else { return }
         if set.away { sendAway(set, folder: Self.clips(of: j.source)); return }
         guard let p = Self.airPlayer(engine) else { message = L("Video Cue 플레이어가 모두 사용 중입니다."); return }
-        p.addItem(set.clips, named: set.name, to: set.group, startOnAir: set.startOnAir, toList: Self.airList)
+        p.addItem(set.cues, named: set.name, to: set.group, startOnAir: set.startOnAir, toList: Self.airList)
         message = Lf("%@에 준비됨: %@", p.title, set.name)
         if set.failed > 0 { message += " · " + Lf("클립 %@개 실패", "\(set.failed)") }
     }
@@ -475,7 +524,7 @@ import AppKit
     private static func airPlayer(_ e: SwitcherEngine) -> VideoCueEngine? {
         let inputs = e.inputs.compactMap { $0 as? VideoCueInput }
         if let i = inputs.first(where: { $0.player.allLists.contains { $0.name == airList } }) { return i.player }
-        let unused = inputs.isEmpty && VideoCueEngine.players.count == 1 && VideoCueEngine.shared.allLists.allSatisfy(\.cues.isEmpty)
+        let unused = inputs.isEmpty && VideoCueEngine.players.count == 1 && VideoCueEngine.shared.allLists.allSatisfy(\.isBlank)
         let n = unused ? 1 : max(VideoCueEngine.players.count, inputs.map(\.player.number).max() ?? 1) + 1
         guard n <= VideoCueEngine.maxPlayers else { return nil }
         var list = VideoCueList(); list.name = airList
@@ -483,20 +532,61 @@ import AppKit
         p.load(list)
         var c = InputConfig(kind: .videoCue, name: airList)
         c.cuePlayer = n
-        e.addInput(c)
+        e.addInput(c, takesBus: false)      // never on an empty Program / Preview by itself
         return p
+    }
+
+    /// A stream, recording or Replay runs: a 9:16 export (it encodes) is asked about first.
+    var onAir: Bool {
+        guard let engine else { return false }
+        return engine.outputs.contains { $0.running && ($0.config.kind == .stream || $0.config.kind == .record) }
+            || engine.multiCorderOn || ReplayEngine.shared.recording
+    }
+    var exportLoad: Double? { engine?.encodeLoad(adding: nil) }
+    var exportsPending: Bool { current != nil || !jobs.isEmpty }
+
+    /// Stops the running export and drops the queued ones; a set for Program they belong to is not sent.
+    func cancelExports() {
+        for j in jobs { exportStatus[j.marker.id] = L("취소됨") }
+        for id in (jobs + [current?.job].compactMap { $0 }).compactMap(\.air) { airSets[id] = nil }
+        jobs = []
+        current?.stop.cancel()
     }
 
     /// One export at a time, at utility priority; a clip whose end is not written yet waits for the recording.
     private var waiting = false
+    private var current: (job: Job, stop: ExportStop)?
+    /// A 9:16 export is encoded again, as fast as the chip has room: measured (1080p, 2027-01-01) as much as two 1080p60 recordings.
+    /// A clip that is only copied needs no encoder.
+    private nonisolated static let verticalLoad = EncodeLoad.Job(codec: "h264", pixels: 1920 * 1080, fps: 120)
+    nonisolated static let job = OSAllocatedUnfairLock<EncodeLoad.Job?>(initialState: nil)
+    /// Lengths of growing recordings that are not the open one, read from the file.
+    private var lengths: [URL: Double] = [:]
+    private var timing: Set<URL> = []
+    private func measureLength(_ u: URL) {
+        guard timing.insert(u).inserted else { return }
+        Task { [weak self] in
+            let d = try? await AVURLAsset(url: u).load(.duration).seconds
+            guard let self else { return }
+            self.timing.remove(u)
+            if let d, d.isFinite { self.lengths[u] = d }
+        }
+    }
+
     private func startJobs() {
-        guard !exporting, let i = jobs.indices.first else { return }
-        let j = jobs[i]
-        let grows = isGrowing(j.source)
-        // not in the window: our own recording is checked when it is read, another Mac's waits until it stops growing
-        let dur = j.source == url ? duration : live.contains { $0.url == j.source } ? .infinity : 0
-        guard ClipMath.ready(end: j.range.upperBound, duration: dur, growing: grows) else {
-            exportStatus[j.marker.id] = L("녹화를 기다리는 중…")
+        guard !exporting, !jobs.isEmpty else { return }
+        let states = jobs.map { j -> (end: Double, duration: Double?, growing: Bool) in
+            let grows = isGrowing(j.source)
+            if grows, j.source != url { measureLength(j.source) }
+            return (j.range.upperBound, j.source == url ? duration : lengths[j.source], grows)
+        }
+        let next = ClipMath.nextReady(states)
+        for (k, j) in jobs.enumerated() where k != next {
+            let s = states[k]
+            let status = ClipMath.ready(end: s.end, duration: s.duration, growing: s.growing) ? L("대기 중") : L("녹화를 기다리는 중…")
+            if exportStatus[j.marker.id] != status { exportStatus[j.marker.id] = status }
+        }
+        guard let i = next else {
             guard !waiting else { return }   // one retry pending, not one per call
             waiting = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -504,11 +594,13 @@ import AppKit
             }
             return
         }
-        jobs.remove(at: i)
+        let j = jobs.remove(at: i), stop = ExportStop(), reserve = Telestrator.reserve
         exporting = true
+        current = (j, stop)
+        Self.job.withLock { $0 = j.vertical ? Self.verticalLoad : nil }
         exportStatus[j.marker.id] = L("내보내는 중…")
         Task.detached(priority: .utility) { [weak self] in
-            let result = await Self.run(j)
+            let result = await Self.run(j, stop, reserve: reserve)
             // a satellite whose shared folder dropped out: the clip stays in the queue until it is back
             var offline = false
             if case .failure = result { offline = SatelliteMode.active && !FileManager.default.fileExists(atPath: j.source.path) }
@@ -516,6 +608,8 @@ import AppKit
             await MainActor.run {
                 guard let self else { return }
                 self.exporting = false
+                self.current = nil
+                Self.job.withLock { $0 = nil }
                 if again {
                     self.jobs.insert(j, at: 0)
                     self.exportStatus[j.marker.id] = L("공유 폴더를 기다리는 중…")
@@ -528,6 +622,9 @@ import AppKit
                     self.message = Lf("저장됨: %@", out.lastPathComponent)
                     self.lastExport = out
                     self.airDone(j, out)
+                case .failure where stop.cancelled:
+                    self.exportStatus[j.marker.id] = L("취소됨")
+                    self.message = L("내보내기를 취소했습니다")
                 case .failure(let e):
                     self.exportStatus[j.marker.id] = L("실패")
                     self.message = Lf("내보내기 실패: %@", e.localizedDescription)
@@ -536,6 +633,26 @@ import AppKit
                 }
                 self.startJobs()
             }
+        }
+    }
+
+    /// Cancel for the export that runs: the session is made off the main thread.
+    private final class ExportStop: @unchecked Sendable {
+        private let lock = NSLock()
+        private var session: AVAssetExportSession?
+        private var stopped = false
+        var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
+        /// false = cancelled before it began.
+        func start(_ s: AVAssetExportSession, done: @escaping @Sendable () -> Void) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            guard !stopped else { return false }
+            session = s
+            s.exportAsynchronously(completionHandler: done)
+            return true
+        }
+        func cancel() {
+            lock.lock(); stopped = true; let s = session; lock.unlock()
+            s?.cancelExport()
         }
     }
 
@@ -559,6 +676,7 @@ import AppKit
     @Published private(set) var waitingItems: [String] = []
 
     private var receiving = false
+    private var seenAt: [String: Date] = [:]     // item files whose clips aren't all there yet
     private func receive() {
         // off: only look, for an open window or for what our satellites sent
         guard UserDefaults.standard.bool(forKey: Self.receiveKey) || poll != nil || !SatelliteHost.shared.book.list.isEmpty,
@@ -569,13 +687,14 @@ import AppKit
         let skip = taken
         receiving = true
         io.async { [weak self] in
-            var found: [(url: URL, item: ClipItemFile?, complete: Bool)] = []
+            var found: [(URL, ClipItemFile?, Bool)] = []    // complete: all its clips are there
             for f in folders {
                 for n in ((try? FileManager.default.contentsOfDirectory(atPath: f)) ?? []).sorted()
                 where n.hasSuffix("." + ClipItemFile.ext) && !n.hasPrefix(".") && !skip.contains(n) {
                     let u = URL(fileURLWithPath: f).appendingPathComponent(n)
                     let item = (try? Data(contentsOf: u)).flatMap(ClipItemFile.read)
-                    found.append((u, item, item?.clips.allSatisfy { FileManager.default.fileExists(atPath: f + "/" + $0.file) } ?? false))
+                    let complete = item?.clips.allSatisfy { FileManager.default.fileExists(atPath: f + "/" + $0.file) } ?? false
+                    found.append((u, item, complete))
                 }
             }
             DispatchQueue.main.async {
@@ -584,10 +703,17 @@ import AppKit
                 let on = UserDefaults.standard.bool(forKey: Self.receiveKey)
                 var names: [String] = []
                 for (u, item, complete) in found {
-                    switch item.map({ SatelliteHost.shared.book.decide($0, receiveOn: on) }) ?? (on ? .refuse : .wait) {
-                    case .take: self.take(complete ? item : nil, from: u, satellite: item?.from != nil)
-                    case .refuse: self.take(nil, from: u, satellite: item?.from != nil)
-                    case .wait: if complete, let item, item.from == nil { names.append(item.item) }
+                    let n = u.lastPathComponent
+                    let verdict = item.map { SatelliteHost.shared.book.decide($0, receiveOn: on) } ?? (on ? .take : .wait)
+                    switch verdict {
+                    case .take:
+                        let since = self.seenAt[n] ?? Date()
+                        self.seenAt[n] = since
+                        guard let ok = ClipItemFile.verdict(complete: complete, waited: Date().timeIntervalSince(since)) else { continue }
+                        self.seenAt[n] = nil
+                        self.take(ok ? item : nil, from: u, satellite: item?.from != nil)
+                    case .refuse: self.seenAt[n] = nil; self.take(nil, from: u, satellite: item?.from != nil)
+                    case .wait: self.seenAt[n] = nil; if complete, let item, item.from == nil { names.append(item.item) }
                     }
                 }
                 if self.waitingItems != names { self.waitingItems = names }
@@ -620,9 +746,19 @@ import AppKit
         io.async { try? FileManager.default.removeItem(at: u) }
     }
 
+    /// The marked clips as fragments on the presenter's tablet.
+    func sendToTelestrator(_ ms: [ClipMarker], pre: Double, post: Double) {
+        guard let url else { return }
+        for m in ms where !m.isOpen {
+            let r = m.isRange ? m.time...(m.end ?? m.time) : max(0, m.time - pre)...(m.time + post)
+            Telestrator.shared.add(url, from: r.lowerBound, to: r.upperBound, name: (m.note.isEmpty ? m.label ?? "" : m.note) + " " + ClipMath.clock(m.time), growing: growing)
+        }
+        message = L("Telestrator로 보냈습니다")
+    }
+
     /// The item file next to the clips; then see whether the other Mac takes it.
     private func sendAway(_ set: AirSet, folder: URL) {
-        let item = ClipItemFile(item: set.name, startOnAir: set.startOnAir, clips: set.clips.map {
+        let item = ClipItemFile(item: set.name, startOnAir: set.startOnAir, clips: set.cues.map {
             .init(file: ($0.path as NSString).lastPathComponent, name: $0.name, note: $0.note) })
         if let f = set.sat {
             message = ""
@@ -638,7 +774,7 @@ import AppKit
             var text = L("다른 맥이 아직 받지 않았습니다. 그 맥의 Clip Studio에서 '다른 맥에서 받기'를 켜세요.")
             do {
                 try JSONEncoder().encode(item).write(to: u, options: .atomic)
-                for _ in 0..<60 {       // a network drive can show new files up to a minute late
+                for _ in 0..<75 {       // the other Mac gives the clips 60 s to arrive, and a network drive can show new files up to a minute late
                     try await Task.sleep(nanoseconds: 1_000_000_000)
                     if FileManager.default.fileExists(atPath: u.path) { continue }
                     let refused = FileManager.default.fileExists(atPath: bad.path)
@@ -654,7 +790,7 @@ import AppKit
 
     struct ExportError: LocalizedError { let errorDescription: String? }
 
-    nonisolated private static func run(_ j: Job) async -> Result<URL, Error> {
+    nonisolated private static func run(_ j: Job, _ stop: ExportStop, reserve: Int64) async -> Result<URL, Error> {
         let a = AVFragmentedAsset(url: j.source, options: nil)
         do {
             let d = try await a.load(.duration).seconds
@@ -664,6 +800,10 @@ import AppKit
                                          pre: 0, post: 0, duration: d) else { throw ExportError(errorDescription: L("마커가 파일 밖에 있습니다")) }
             let folder = clips(of: j.source)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let size = (try? FileManager.default.attributesOfItem(atPath: j.source.path)[.size] as? NSNumber)?.int64Value ?? 0
+            if let need = ClipMath.shortage(file: size, clip: r.upperBound - r.lowerBound, duration: d, free: DiskSpace.freeBytes(at: folder.path), reserve: reserve) {
+                throw ExportError(errorDescription: Lf("디스크 공간이 부족합니다 (%@ GB 필요)", "\((need + 999_999_999) / 1_000_000_000)"))
+            }
             let ext = j.vertical ? "mp4" : (j.source.pathExtension.lowercased() == "mp4" ? "mp4" : "mov")
             let name = ClipMath.fileName(recording: j.source.deletingPathExtension().lastPathComponent, category: m.label ?? "",
                                          time: m.time, note: m.note, ext: ext)
@@ -693,7 +833,9 @@ import AppKit
                 vc.instructions = [ins]
                 s.videoComposition = vc
             }
-            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in s.exportAsynchronously { c.resume() } }
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                if !stop.start(s, done: { c.resume() }) { c.resume() }
+            }
             guard s.status == .completed else {
                 try? FileManager.default.removeItem(at: out)
                 throw s.error ?? ExportError(errorDescription: L("내보내기 실패"))

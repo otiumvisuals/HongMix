@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import VideoToolbox
 import CoreImage
+import QuartzCore
 
 /// The files of one fragment.
 struct TeleFiles {
@@ -89,21 +90,25 @@ final class TeleReader {
 /// Makes a fragment's files. Runs off the main thread at utility priority.
 enum TeleMaker {
     /// Working copy, tablet copy, sound and thumbnail from `range` of a file that may still be growing (fragmented recording).
-    static func make(_ src: URL, from start: Double, to end: Double?, size: (w: Int, h: Int), files: TeleFiles) async throws -> (duration: Double, fps: Double) {
+    /// One encoder at a time (the working copy, then the small one from it), paced frame by frame. `wait`: called before
+    /// each frame, gives way to the program; false = stop. `reserve`: bytes that stay free on the disk.
+    static func make(_ src: URL, from start: Double, to end: Double?, size: (w: Int, h: Int), files: TeleFiles,
+                     reserve: Int64 = 5_000_000_000, wait: () async -> Bool = { true }) async throws -> (duration: Double, fps: Double) {
+        // AVFoundation only says that it could not finish. A part (`end`) is a saved moment, else it is a file that was added.
+        guard FileManager.default.fileExists(atPath: src.path) else { throw TeleError(Lf(end == nil ? "원본 파일이 없습니다: %@" : "녹화 파일이 없습니다: %@", src.lastPathComponent)) }
         let asset = AVFragmentedAsset(url: src, options: nil)
         let total = try await asset.load(.duration).seconds
         guard let vt = try await asset.loadTracks(withMediaType: .video).first else { throw TeleError(L("영상 트랙 없음")) }
         let stop = min(end ?? total, total)
         guard total.isFinite, stop - start > 0.1 else { throw TeleError(L("마커가 파일 밖에 있습니다")) }
         // the tablet holds its copies in memory
-        guard stop - start <= 180 else { throw TeleError(L("조각은 최대 3분입니다. Clip Studio에서 잘라 보내세요.")) }
+        guard stop - start <= 180 else { throw TeleError(L("클립은 최대 3분입니다. 먼저 잘라 주세요.")) }
         let natural = try await vt.load(.naturalSize), turn = try await vt.load(.preferredTransform)
         let fps = frameRate(vt, at: start) ?? 25
         let shape = CGRect(origin: .zero, size: natural).applying(turn).size
         let (w, h) = TeleMath.fit(abs(shape.width), abs(shape.height), in: Double(size.w), Double(size.h))
-        let (tw, th) = TeleMath.fit(Double(w), Double(h), in: 1280, 720)
 
-        try room(files.dir)
+        try room(files.dir, reserve)
         try? FileManager.default.removeItem(at: files.dir)
         try FileManager.default.createDirectory(at: files.dir, withIntermediateDirectories: true)
         let reader = try AVAssetReader(asset: asset)
@@ -118,19 +123,15 @@ enum TeleMaker {
         vo.alwaysCopiesSampleData = false
         reader.add(vo)
 
-        let intra = try AVAssetWriter(outputURL: files.work, fileType: .mov), small = try AVAssetWriter(outputURL: files.tablet, fileType: .mp4)
+        guard await wait() else { throw TeleError(L("내보내기 실패")) }
+        let intra = try AVAssetWriter(outputURL: files.work, fileType: .mov)
         let wi = input(.hevc, w, h, [AVVideoQualityKey: 0.85, AVVideoMaxKeyFrameIntervalKey: 1, AVVideoAllowFrameReorderingKey: false])
-        // a key frame every 5: quick to scrub in a browser at a size Wi-Fi carries in a moment
-        let si = input(.h264, tw, th, [AVVideoAverageBitRateKey: 9_000_000, AVVideoMaxKeyFrameIntervalKey: 5, AVVideoAllowFrameReorderingKey: false,
-                                       AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel])
-        small.shouldOptimizeForNetworkUse = true
-        intra.add(wi); small.add(si)
-        guard reader.startReading(), intra.startWriting(), small.startWriting() else {
-            throw reader.error ?? intra.error ?? small.error ?? TeleError(L("내보내기를 시작할 수 없습니다"))
-        }
-        intra.startSession(atSourceTime: .zero); small.startSession(atSourceTime: .zero)
+        intra.add(wi)
+        guard reader.startReading(), intra.startWriting() else { throw reader.error ?? intra.error ?? TeleError(L("내보내기를 시작할 수 없습니다")) }
+        intra.startSession(atSourceTime: .zero)
         // frames on an even grid: a cut-in first frame or a phone's uneven timing would make slow motion limp
         var first: CMTime?, lastK = -1, count = 0
+        var t0 = CACurrentMediaTime()
         while let s = vo.copyNextSampleBuffer() {
             guard CMSampleBufferGetImageBuffer(s) != nil else { continue }
             let pts = CMSampleBufferGetPresentationTimeStamp(s)
@@ -142,23 +143,60 @@ enum TeleMaker {
             var out: CMSampleBuffer?
             CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: s, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &out)
             guard let out else { continue }
-            try await push(out, wi, intra); try await push(out, si, small)
+            try await push(out, wi, intra)
             lastK = k; count += 1
+            guard await pace(since: t0, fps, wait) else { intra.cancelWriting(); throw TeleError(L("내보내기 실패")) }
+            t0 = CACurrentMediaTime()
         }
         if reader.status == .failed { throw reader.error ?? TeleError(L("내보내기 실패")) }
         guard count > 1 else { throw TeleError(L("영상 트랙 없음")) }
-        wi.markAsFinished(); si.markAsFinished()
-        await intra.finishWriting(); await small.finishWriting()
-        guard intra.status == .completed, small.status == .completed else { throw intra.error ?? small.error ?? TeleError(L("내보내기 실패")) }
+        wi.markAsFinished(); await intra.finishWriting()
+        guard intra.status == .completed else { throw intra.error ?? TeleError(L("내보내기 실패")) }
+        let (tw, th) = TeleMath.fit(Double(w), Double(h), in: 1280, 720)
+        try await tablet(files, tw, th, fps: fps, wait: wait)
         try await sound(asset, from: first!.seconds, to: stop, into: files.audio)
         try? await thumbnail(files)
         return (Double(lastK + 1) / fps, fps)
     }
 
+    /// The small copy for the presenter's page, from the working copy.
+    private static func tablet(_ files: TeleFiles, _ tw: Int, _ th: Int, fps: Double, wait: () async -> Bool) async throws {
+        let asset = AVURLAsset(url: files.work)
+        guard let t = try await asset.loadTracks(withMediaType: .video).first else { throw TeleError(L("영상 트랙 없음")) }
+        let reader = try AVAssetReader(asset: asset)
+        let out = AVAssetReaderTrackOutput(track: t, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                                                                      kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()])
+        out.alwaysCopiesSampleData = false
+        reader.add(out)
+        let small = try AVAssetWriter(outputURL: files.tablet, fileType: .mp4)
+        // a key frame every 5: quick to scrub in a browser at a size Wi-Fi carries in a moment
+        let si = input(.h264, tw, th, [AVVideoAverageBitRateKey: 9_000_000, AVVideoMaxKeyFrameIntervalKey: 5, AVVideoAllowFrameReorderingKey: false,
+                                       AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel])
+        small.shouldOptimizeForNetworkUse = true
+        small.add(si)
+        guard reader.startReading(), small.startWriting() else { throw reader.error ?? small.error ?? TeleError(L("내보내기를 시작할 수 없습니다")) }
+        small.startSession(atSourceTime: .zero)
+        var t0 = CACurrentMediaTime()
+        while let s = out.copyNextSampleBuffer() {
+            guard CMSampleBufferGetImageBuffer(s) != nil else { continue }
+            try await push(s, si, small)
+            guard await pace(since: t0, fps, wait) else { small.cancelWriting(); throw TeleError(L("내보내기 실패")) }
+            t0 = CACurrentMediaTime()
+        }
+        if reader.status == .failed { throw reader.error ?? TeleError(L("내보내기 실패")) }
+        si.markAsFinished(); await small.finishWriting()
+        guard small.status == .completed else { throw small.error ?? TeleError(L("내보내기 실패")) }
+    }
+
+    private static func pace(since t0: Double, _ fps: Double, _ wait: () async -> Bool) async -> Bool {
+        try? await Task.sleep(nanoseconds: UInt64(TeleMath.pause(spent: CACurrentMediaTime() - t0, fps: fps) * 1e9))
+        return await wait()
+    }
+
     /// Three AI frames between each two, so half and quarter speed stay fluent. `wait`: called before each frame, gives way
     /// to the program; false = stop.
-    static func smooth(_ files: TeleFiles, model: AIInterpolator, wait: () async -> Bool, progress: (Double) -> Void) async throws -> Bool {
-        try room(files.dir)
+    static func smooth(_ files: TeleFiles, model: AIInterpolator, reserve: Int64 = 5_000_000_000, wait: () async -> Bool, progress: (Double) -> Void) async throws -> Bool {
+        try room(files.dir, reserve)
         let r = try await TeleReader.open(files.work)
         guard model.width == r.width, model.height == r.height,
               let pool = PixelBufferFactory.makePool(width: r.width, height: r.height, minimumCount: 8) else { throw TeleError(L("영상을 열 수 없습니다")) }
@@ -180,6 +218,7 @@ enum TeleMaker {
         var a = r.frame(0)
         for i in r.times.indices {
             guard await wait() else { writer.cancelWriting(); try? FileManager.default.removeItem(at: tmp); return false }
+            let t0 = CACurrentMediaTime()
             guard let now = a else { throw TeleError(L("영상을 열 수 없습니다")) }
             try await add(now, r.times[i])
             guard i + 1 < r.times.count, let next = r.frame(i + 1) else { break }
@@ -188,6 +227,7 @@ enum TeleMaker {
             let mids = isCut(now, next) ? [now, now, next] : model.interpolate(now, next, phases: [0.25, 0.5, 0.75], bgraPool: pool) ?? [now, now, next]
             for (k, m) in mids.enumerated() { try await add(m, r.times[i] + d * Double(k + 1) / 4) }
             a = next
+            try? await Task.sleep(nanoseconds: UInt64(min(0.25, (CACurrentMediaTime() - t0) * 0.5) * 1e9))       // 2/3 of the machine at most
             if i % 10 == 0 { progress(Double(i) / Double(r.times.count)) }
         }
         wi.markAsFinished(); await writer.finishWriting()
@@ -198,11 +238,11 @@ enum TeleMaker {
     }
 
     /// The recording comes first: nothing is made when the disk gets full.
-    private static func room(_ dir: URL) throws {
+    private static func room(_ dir: URL, _ reserve: Int64) throws {
         let up = dir.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: up, withIntermediateDirectories: true)
         let free = try up.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? .max
-        guard free > 5_000_000_000 else { throw TeleError(L("디스크 공간이 부족합니다 (5 GB 필요)")) }
+        guard free > reserve else { throw TeleError(Lf("디스크 공간이 부족합니다 (%@ GB 필요)", "\(reserve / 1_000_000_000)")) }
     }
 
     /// Two frames of different shots: most of a coarse grid of points changed a lot.

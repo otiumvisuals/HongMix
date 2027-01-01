@@ -65,6 +65,7 @@ struct HongMixApp: App {
                     AppLog.info("HongMix \(AppInfo.version) (\(AppInfo.build)) started · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
                     mc_ndi_set_extra_ips(UserDefaults.standard.string(forKey: "ndiExtraIPs") ?? "")
                     engine.startEngine()
+                    MixerLink.register(engine)
                     if SatelliteMode.active {       // no session, no outputs: only the link to the host
                         ProjectIO.startAutosave(engine)                 // its own file; also the clean quit on SIGTERM
                         RecoveryWriter.shared.sync(engine: engine)
@@ -78,6 +79,7 @@ struct HongMixApp: App {
                         engine.blackbox.record(.crashLoop, L("30초 안에 두 번 종료되어 다시 시작했습니다. NDI 입력을 1초 간격으로 하나씩 연결합니다."))
                     }
                     ProjectIO.startAutosave(engine)
+                    MacLink.shared.start()                          // nothing at all while it is off (default)
                     StorageManager.shared.start(engine: engine)     // replay leftovers, automatic log cleanup
                     RecoveryWriter.shared.sync(engine: engine)      // heartbeat + live state (crash safety net)
                     LaunchModel.shared.onFinished = { [engine] in AfterLaunch.run(engine) }
@@ -233,6 +235,20 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1100, height: 720)
+        Window(L("인터컴"), id: "intercom") {
+            IntercomWindow()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 800, height: 680)
+        Window(L("맥 연결"), id: "maclink") {
+            MacLinkWindow()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: MacLinkWindow.size.width, height: MacLinkWindow.size.height)
         Window("Audio Player", id: "audioplayer") {
             AudioPlayerWindow()
                 .id(language + skin + look)
@@ -240,13 +256,6 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 520, height: 600)
-        Window("Macro Panel", id: "macros") {
-            MacroPanelWindow()
-                .id(language + skin + look)
-                .environment(engine)
-                .preferredColorScheme(.dark)
-        }
-        .defaultSize(width: 1040, height: 640)
         Window("Clip Studio", id: "clipstudio") {
             ClipStudioWindow()
                 .id(language + skin + look)
@@ -254,6 +263,13 @@ struct HongMixApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1180, height: 760)
+        Window("Macro Panel", id: "macros") {
+            MacroPanelWindow()
+                .id(language + skin + look)
+                .environment(engine)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1040, height: 640)
         Window(L("위성"), id: "satellites") {
             SatellitesWindow()
                 .id(language + skin + look)
@@ -376,7 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static let translatedWindowTitles: [String: String] = [
         "avsync": "A/V 싱크 측정", "audiomatrix": "오디오 매트릭스", "auxmatrix": "AUX 영상 매트릭스",
         "stingers": "Stinger 설정", "colormatch": "카메라 색 맞춤", DetailedEQ.windowID: "상세 EQ",
-        "satellites": "위성", "statistics": "통계 및 모니터링", "titledesk": "H 타이틀 데스크", "features": "기능 켜기",
+        "satellites": "위성", "statistics": "통계 및 모니터링", "titledesk": "H 타이틀 데스크", "features": "기능 켜기", "maclink": "맥 연결",
     ]
 
     @MainActor static func retitleWindows() {
@@ -390,6 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         UpdateInstaller.shared.onLaunch()    // after an update: tell the updater this version is up
+        openMissingWindow(1)
         CrashNotice.checkOnLaunch()          // a crash last time: offer the report for a bug report
         if !UpdateInstaller.shared.proving { BackstageLink.start() }     // crash safety net, from the very start (not after the launch screen)
         AppLanguage.syncSystemLanguage()      // system menus / file panels in the HongMix language (GitHub #7)
@@ -427,6 +444,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return e
         }
     }
+    /// Everything (engine, last session, API, recovery) starts when the switcher window appears. macOS once started the app
+    /// without opening it (3.0.8 test: a start right after a quit): then the app stands in the Dock and does nothing. Opening
+    /// the app again brings the window, so it does that itself.
+    private func openMissingWindow(_ attempt: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.engine == nil, !self.isSecondCopy, attempt <= 5 else { return }
+            AppLog.error("No switcher window \(attempt * 3) s after the start (active \(NSApp.isActive), hidden \(NSApp.isHidden), windows \(NSApp.windows.count)): opening it")
+            let c = NSWorkspace.OpenConfiguration(); c.activates = false; c.createsNewApplicationInstance = false
+            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: c)
+            self.openMissingWindow(attempt + 1)
+        }
+    }
+
     private var quitKeyMonitor: Any?
     private var firstClickMonitor: Any?
 
@@ -453,7 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         EncodeWarning.shared.drop()
         guard let engine = engine, !ProjectIO.terminatingFromSignal, !ProjectIO.quitConfirmed else { return .terminateNow }
-        if engine.anythingGoesOut || ProjectIO.quitDeletesReplay || ProjectIO.savesNow {
+        if ProjectIO.lockHoldsQuit || engine.anythingGoesOut || ProjectIO.quitDeletesReplay || ProjectIO.savesNow {
             ProjectIO.askQuit()
             return .terminateCancel
         }
@@ -476,6 +506,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ProjectIO.autosave(engine)
         DisplayMap.shared.closeAll()
         OutputWindows.shared.closeAll()
+        IntercomEngine.shared.shutdown()
         engine.shutdown()
         StorageManager.atQuit()  // replay buffer files (Settings › Storage)
         mc_web_shutdown()       // embedded Chromium: close browsers and stop its helper processes
@@ -597,9 +628,17 @@ enum ProjectIO {
     /// brings the open question forward. "Quit" quits through requestQuit (with or without a sheet open).
     /// 3.0.2: the same question when only Replay would lose what it recorded.
     static func askQuit() {
+        // 3.0.7: locked: held first; then quitting goes on as always (with its question while something runs), still locked if cancelled
+        if lockHoldsQuit {
+            if ShowLock.shared.asking?.what == L("HongMix 종료") { return }        // it waits already
+            return ShowLock.shared.ask(L("HongMix 종료"), dropped: { relaunchAfterQuit = false; UpdateInstaller.shared.quitCancelled() }) {
+                quitHeld = true; DispatchQueue.main.async { requestQuit() }
+            }
+        }
+        quitHeld = false            // good for this one question
         let alert = NSAlert()
         let live = engineRef?.anythingGoesOut ?? true, replay = quitDeletesReplay
-        func sending() -> Bool { engineRef.map { e in e.anyOutputRuns || e.remoteOutputs.contains { $0.running } } ?? true }
+        func sending() -> Bool { engineRef.map { e in e.anyOutputRuns || e.remoteSends } ?? true }
         let screenOnly = live && !sending()         // only a monitor / LED wall
         if screenOnly {
             alert.messageText = L("모니터나 LED 월에 화면이 나가고 있습니다")
@@ -624,7 +663,7 @@ enum ProjectIO {
             guard r == .alertFirstButtonReturn else { relaunchAfterQuit = false; SatelliteMode.next = nil; UpdateInstaller.shared.quitCancelled(); AppLog.info("Quit cancelled"); return }
             if UpdateInstaller.shared.stoppedByShow() { AppLog.info("Update: not now, recording or streaming started"); return }
             // on air, or Replay recorded something, since the question: ask about that
-            if !live && engineRef?.anythingGoesOut == true || screenOnly && sending() || !replay && quitDeletesReplay { DispatchQueue.main.async { requestQuit() }; return }
+            if !live && engineRef?.anythingGoesOut == true || screenOnly && sending() || !replay && quitDeletesReplay { quitHeld = true; DispatchQueue.main.async { requestQuit() }; return }
             quitConfirmed = true
             DispatchQueue.main.async { requestQuit() }      // out of the button action first
         }
@@ -632,6 +671,8 @@ enum ProjectIO {
 
     /// 2.9.6: set by "Restart now" (Settings › Engine); the quit then starts a fresh copy once this process is gone.
     static var relaunchAfterQuit = false
+    private static var quitHeld = false
+    static var lockHoldsQuit: Bool { ShowLock.shared.on && !quitHeld }
 
     /// 2.9.6: Settings › Engine "Restart now". The normal quit path: outputs running → the same non-modal
     /// question (cancel there = no restart). A small shell waits for this pid to exit (the single-instance check
@@ -663,7 +704,7 @@ enum ProjectIO {
         EncodeWarning.shared.drop()
         let hasSheet = NSApp.windows.contains { $0.attachedSheet != nil } || NSApp.modalWindow != nil
         guard hasSheet, let engine = engineRef else { NSApp.terminate(nil); return }
-        if !terminatingFromSignal && !quitConfirmed && (engine.anythingGoesOut || quitDeletesReplay || savesNow) {
+        if !terminatingFromSignal && !quitConfirmed && (lockHoldsQuit || engine.anythingGoesOut || quitDeletesReplay || savesNow) {
             askQuit()
             return
         }
@@ -674,6 +715,7 @@ enum ProjectIO {
         if !terminatingFromSignal { BackstageLink.stop() }
         DisplayMap.shared.closeAll()
         OutputWindows.shared.closeAll()
+        IntercomEngine.shared.shutdown()
         engine.shutdown()
         StorageManager.atQuit()
         mc_web_shutdown()
@@ -748,8 +790,12 @@ enum ProjectIO {
     /// 3.0.1: a floating, non-modal question (was runModal: while it waited the main queue — API, Companion,
     /// tally — was held). `go` runs after [Continue]; Return = Cancel.
     /// 3.0.2: the same for Replay when opening `project` really deletes what it recorded.
-    static func confirmReplace(_ engine: SwitcherEngine, opening project: ProjectFile, _ go: @escaping () -> Void) {
+    static func confirmReplace(_ engine: SwitcherEngine, opening project: ProjectFile, held: Bool = false, _ go: @escaping () -> Void) {
         EncodeWarning.shared.drop()
+        if ShowLock.shared.on, !held {         // held, then the usual question: another project really replaces everything
+            let gen = engine.projectGeneration
+            return ShowLock.shared.ask(L("다른 프로젝트 열기")) { if engine.projectGeneration == gen { confirmReplace(engine, opening: project, held: true, go) } }
+        }
         let proceed = { autosave(engine); backupSession(); go() }
         let live = ReplaceGuard.asks && engine.anyOutputRuns, replay = ReplayEngine.shared.isDeleted(opening: project, from: engine.format)
         guard live || replay else { proceed(); return }
@@ -772,7 +818,7 @@ enum ProjectIO {
             guard r == .alertFirstButtonReturn, engine.projectGeneration == gen else { return }
             // on air, or Replay recorded something, since the question
             if !live && ReplaceGuard.asks && engine.anyOutputRuns || !replay && ReplayEngine.shared.isDeleted(opening: project, from: engine.format) {
-                DispatchQueue.main.async { confirmReplace(engine, opening: project, go) }; return
+                DispatchQueue.main.async { confirmReplace(engine, opening: project, held: true, go) }; return
             }
             proceed()
         }
@@ -783,12 +829,13 @@ enum ProjectIO {
     /// red warning while outputs run. Non-modal: the API, Companion and tally keep answering while it waits.
     /// 3.0.2 (#142): with Settings › "Open Turn On Features after [New]" on, the Turn On Features window opens once the
     /// empty project is really made (never on Cancel; the API makes no new project through here).
-    static func newProject(_ engine: SwitcherEngine, then done0: (() -> Void)? = nil) {
+    static func newProject(_ engine: SwitcherEngine, held: Bool = false, then done0: (() -> Void)? = nil) {
         EncodeWarning.shared.drop()
         let done: () -> Void = {
             done0?()
             if FeaturesAfterNew.enabled { DispatchQueue.main.async { MainActor.assumeIsolated { FeaturesWindowOpener.show() } } }
         }
+        if ShowLock.shared.on, !held { return ShowLock.shared.ask(L("새 프로젝트")) { newProject(engine, held: true, then: done0) } }
         let running = engine.anyOutputRuns
         guard !engine.inputs.isEmpty || running else { makeEmptyProject(engine); done(); return }
         let a = NSAlert()
@@ -810,7 +857,7 @@ enum ProjectIO {
         // answered late: another project opened meanwhile = do nothing; outputs started meanwhile = ask again (with the warning)
         func stillValid() -> Bool {
             guard engine.projectGeneration == gen else { return false }
-            if !running, engine.anyOutputRuns { newProject(engine, then: done0); return false }
+            if !running, engine.anyOutputRuns { newProject(engine, held: true, then: done0); return false }
             return true
         }
         NonModalAlert.show(a, id: "newProject", replace: true, focus: true) { r in
@@ -1102,6 +1149,9 @@ struct AppMenuCommands: Commands {
             Button(L("프로젝트 저장…")) { ProjectIO.save(engine) }
                 .keyboardShortcut("s")
         }
+        CommandGroup(replacing: .appSettings) {          // 3.0.7: held while the show is locked
+            LockedSettingsButton { Text(L("설정…")) }.keyboardShortcut(",")
+        }
         CommandGroup(replacing: .saveItem) {
             // ⌘W itself is handled in AppDelegate's key monitor (also reaches sheets with a focused text field).
             Button(L("창 닫기")) { WindowCloser.closeFront() }
@@ -1310,6 +1360,7 @@ private struct ToolsMenuItems: View {
         Divider()
         if remoteGuests { Button("Remote Guests") { openWindow(id: "videocall") } }
         Button("Talent Cue") { openWindow(id: "talentcue") }
+        Button(L("인터컴")) { openWindow(id: "intercom") }
         Button("ME 2") { openWindow(id: "me2") }
             .keyboardShortcut("2", modifiers: [.command, .option])      // the only ME 2 default key
         Button("Remote Studio") { openWindow(id: "remotestudio") }
@@ -1326,6 +1377,8 @@ private struct ToolsMenuItems: View {
         Button("Camera Control") { openWindow(id: "ccu") }
         Button(L("H 타이틀 데스크")) { openWindow(id: "titledesk") }
         Button("MultiLayouts") { openWindow(id: "multilayouts") }
+        Divider()
+        Button(L("맥 연결…")) { openWindow(id: "maclink") }
         Divider()
         Button(L("통계 및 모니터링")) { openWindow(id: "statistics") }
         Button(L("A/V 싱크 측정…")) { openWindow(id: "avsync") }

@@ -540,4 +540,13 @@ check(VideoCueList.playerTitle(3, input: "Clip Studio") == "Clip Studio", "a pla
 check(VideoCueList.playerTitle(1, input: "Video Cue") == "Video Cue 1" && VideoCueList.playerTitle(2, input: nil) == "Video Cue 2"
       && VideoCueList.playerTitle(2, input: "") == "Video Cue 2", "default name / no input: its number")
 
+// only a list nobody set up may be replaced (items from Clip Studio / another Mac)
+var blank = VideoCueList()
+check(blank.isBlank, "new list: blank")
+blank.name = "Show"; check(!blank.isBlank, "a named list is kept")
+blank = VideoCueList(); blank.background = CueBackground(kind: .video, color: "#000000", path: "/x/loop.mov"); check(!blank.isBlank, "a list with a background is kept")
+check(!VideoCueList(cues: [cue("A")]).isBlank, "a list with cues is kept")
+let (withItem, at) = VideoCueList.addingItem([cue("clip")], named: "Jumps", startOnAir: true, toListNamed: "Clip Studio", in: [VideoCueList(cues: [cue("A")], name: "Show")])
+check(withItem.count == 2 && at == 1 && withItem[0].cues.count == 1 && withItem[0].name == "Show", "an item never replaces another list")
+
 if failures == 0 { print("videocue: all checks passed") } else { print("videocue: \(failures) failed"); exit(1) }

@@ -110,6 +110,11 @@ struct ClipItemFile: Codable, Equatable {
 
     static let ext = "hongmixitem", failedExt = "failed"
 
+    /// A share can show the item file before its clips: keep looking this long (seconds).
+    static let patience = 60.0
+    /// true = take it now, false = give up, nil = look again.
+    static func verdict(complete: Bool, waited: Double) -> Bool? { complete ? true : waited < patience ? nil : false }
+
     /// nil = not an item file, or it names something outside the folder.
     static func read(_ d: Data) -> ClipItemFile? {
         guard d.count < 1_000_000, var f = try? JSONDecoder().decode(ClipItemFile.self, from: d),
@@ -140,7 +145,44 @@ enum ClipMath {
     /// A growing recording: its last fragment is still being written, so an export waits until the clip's end
     /// is `margin` seconds behind the live end.
     static let liveMargin = 2.5
-    static func ready(end: Double, duration: Double, growing: Bool) -> Bool { !growing || end <= duration - liveMargin }
+    /// duration nil = the growing file's length isn't known yet: wait.
+    static func ready(end: Double, duration: Double?, growing: Bool) -> Bool { !growing || duration.map { end <= $0 - liveMargin } ?? false }
+    /// The first queued export that can run now: one that waits for its recording doesn't hold up the others.
+    static func nextReady(_ jobs: [(end: Double, duration: Double?, growing: Bool)]) -> Int? {
+        jobs.firstIndex { ready(end: $0.end, duration: $0.duration, growing: $0.growing) }
+    }
+
+    /// Where "now" is in the recording file: while paused nothing is written, so it stays where the pause began.
+    static func fileTime(now: Date, started: Date, pausedSince: Date?) -> Double { max(0, (pausedSince ?? now).timeIntervalSince(started)) }
+
+    /// Time 0 of the file a recording just went on in. A timed split set `split` when it began; without a new one
+    /// (disk full or failed) the file began now.
+    static func fileBegan(split: Date, before: Date, now: Date) -> Date { split > before ? split : now }
+
+    /// One name for a file however its path is written (/tmp and /private/tmp, linked folders, upper / lower case); nil = not there.
+    /// Asks the disk: not on the main thread.
+    static func realFile(_ u: URL) -> URL? {
+        guard let p = realpath(u.path, nil) else { return nil }
+        defer { free(p) }
+        return URL(fileURLWithPath: String(cString: p), isDirectory: false)
+    }
+
+    /// Recordings that can be read while they grow.
+    static func readable(_ file: URL) -> Bool { file.pathExtension.lowercased() != "ts" }
+
+    /// The free bytes an export needs (its part of the source, and `reserve` for the recording) when there are fewer; nil = it fits.
+    static func shortage(file: Int64, clip: Double, duration: Double, free: Int64?, reserve: Int64) -> Int64? {
+        let part = duration > 0 ? min(1, max(0, clip / duration)) : 1
+        let need = reserve + Int64(Double(file) * part)
+        return free.map { $0 < need } == true ? need : nil
+    }
+
+    /// Keys that act once however long they are held: Space, I, L and 1–9. Arrows and , . repeat.
+    static func oncePerPress(keyCode: UInt16, _ c: String?) -> Bool {
+        guard keyCode != 49 else { return true }
+        guard let c = c?.lowercased(), c.count == 1 else { return false }
+        return "il123456789".contains(c)
+    }
 
     /// "1:02:03" / "2:03" (no fraction) for lists and file names.
     static func clock(_ s: Double, separator: String = ":") -> String {

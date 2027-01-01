@@ -70,7 +70,7 @@ struct WebServerSettings: View {
                 HStack {
                     Text(L("웹 기능"))
                     Spacer()
-                    if let t = checkedAt { Text(Lf("점검 %@", t.formatted(date: .omitted, time: .standard))).foregroundColor(.secondary) }
+                    if let t = checkedAt { Text(Lf("점검 %@", t.appTime)).foregroundColor(.secondary) }
                     Button(checking ? L("점검 중…") : L("전체 점검")) { Task { await check() } }
                         .disabled(checking)
                 }

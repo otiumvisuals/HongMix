@@ -2,6 +2,68 @@
 
 Newest first. Download builds from [Releases](https://github.com/HongMix/HongMix/releases). Back to the [README](README.md) · [한국어](CHANGELOG.ko.md)
 
+## 3.0.8 — Mac Link, Clip Studio and Telestrator
+
+_2027-01-01_
+
+**New**
+- **Mac Link** (⋯ Tools › Mac Link…): two Macs, each running the full HongMix, joined by a PIN over an encrypted link. For Replay, Audio Mixer, Teleprompter, Talent Cue and Video Cue, the sub Mac chooses This Mac (default) or the main Mac, also at the top of each window. Cutting, streaming and recording stay on each Mac. When the link drops the window says so; it never switches by itself and clicks are not queued. Off by default. The pairing idea comes from pull request #162 by @otiumvisuals (Niels).
+- **Replay on two Macs:** choose which Mac records. See the main Mac's Replay as one picture (OMT or NDI), get its cameras, or record on the sub Mac and send it back as live picture, copied clip files or a shared folder.
+- **Clip Studio:** scrub the recording while it runs, mark moments, export clips (as recorded or 9:16) and markers for an editor, and hand clips to Video Cue.
+- **Telestrator:** a presenter plays clips and draws on them from a tablet; it shows as an input. A project with a Telestrator input does not open in 3.0.7 or older.
+- **Video Cue:** optional controls under the Preview and Output monitors (off by default), items with their own start setting, and more.
+- **MultiView:** a Replay layout, decks A·B large with CAM 1–4.
+
+Clip Studio, Telestrator, the transport bar and the Video Cue additions come from pull requests #160, #161 and #163 by @otiumvisuals (Niels), and so does the pairing idea behind Mac Link (#162). Thank you.
+
+**Fixed**
+- In the rare case that the app starts without its window, it now opens the window by itself after a few seconds. Without the window, streaming, recording and remote control did not start either.
+- **An OMT input without sound** could show a picture twice now and then and skip the next one. It now keeps two pictures in reserve, like NDI.
+- **An OMT output with a long name** showed up on other computers but never connected (Korean names reach the limit sooner). It is now shortened to fit, and the output settings tell you the name others see.
+- In English on a Korean Mac, times and scheduled days no longer show AM/PM or weekdays in Korean.
+- The Record box could lay itself out unsteadily when nothing was recording.
+- The notice for a newer version was hidden while the “Updated to …” bar was open. Both now show.
+- With HongMix in Korean, a Clock input added by the API or Companion no longer changes its name when the project is opened again.
+
+**Good to know about Mac Link**
+- Install the same version on both Macs. Messages from the main Mac appear in its language. The sub Mac's mixer has no plugin windows, and Video Cue there has no listening on headphones. TAKE clip and GO operated from the sub Mac can change what is on air on the main Mac.
+
+**Not tested yet**
+- Mac Link between two physical Macs (tested between a Mac and a macOS virtual machine on it) and DeckLink (SDI) for the Replay return.
+
+[Mac Link](docs/manual/en/22-mac-link.md) · [Clip Studio](docs/manual/en/10-replay-captions.md) · [Telestrator and Video Cue](docs/manual/en/03-inputs.md)
+
+## 3.0.7 — Phone intercom, recording pause, OMT, Status Light and Show Lock
+
+_2026-12-31_
+
+**New**
+- **Intercom on Phones** (Tools › Intercom): join with a link or QR code, no app. Talk and call, see tally and the Program picture, with quality and data-per-phone choices. ATEM and TSL tally is read-only. Connects across networks. Needs the internet and relies on free public services (GitHub Pages, VDO.Ninja, and Cloudflare as a second way). Companion buttons included.
+- **Recording pause:** pause normal recordings and input recordings (MultiCorder), then continue into the same file with no gap.
+- **OMT output:** OMT is now an external output. The OMT libraries are a separate install.
+- **Status Light:** one light in the top bar says how streams, recordings, sound, inputs and the Mac are doing, and what to do.
+- **Show Lock:** stopping, closing inputs, settings, quitting and the like need a 2-second hold. It holds this Mac's mouse and keyboard only.
+- **Demo projects:** four new shows, News, Talk Show, Sports and Concert.
+
+**Changed**
+- Resizing the main window is smoother with many inputs.
+- AI background removal gives a cleaner outline around people.
+
+**Fixed**
+- In web browser inputs running on the fallback (WebKit) engine, sound a page makes itself did not reach the mixer.
+- A very short piece of sound was missing from the very end of a recording.
+- Program could now and then skip a few pictures at the moment Replay recording started, most often with ProRes. ProRes also needs less of the graphics chip now.
+- Files as inputs: a loop from Mark In could skip one or two pictures at every round with MKV and FLV files. With .ts files the picture stood still for up to a few seconds after a loop or a seek. The sound of MKV and FLV loops now fits to the sample. A seek to a part where only sound is left could, now and then, stay silent for as long as the seek had jumped over.
+- Phone intercom: the picture on the phones goes on while the HongMix window is held up for a moment.
+- After a crash of HongMix, the helper process for web pages could stay behind and keep using memory.
+- After a crash, the setting that resumes streams, recordings and overlays did not bring anything back. Found and fixed by @otiumvisuals, thank you.
+- WebKit web inputs: a repeating page sound that stops by itself is started again.
+
+**Not tested yet**
+- A real iPhone, a real change from Wi-Fi to mobile data during a call, Bluetooth earphones, real ATEM or TSL switchers, DeckLink, UltraStudio and HyperDeck hardware, OMT over a wired network and with other makers' products.
+
+[Phone intercom](docs/manual/en/12-web-remote.md) · [Recording and OMT](docs/manual/en/09-outputs.md) · [Status Light and Show Lock](docs/manual/en/11-on-air-safety.md) · [Companion](docs/manual/en/13-external-control.md)
+
 ## 3.0.6 — Streams on a slow line, SRT and cameras
 
 _2026-12-29_

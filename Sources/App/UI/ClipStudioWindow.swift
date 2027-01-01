@@ -20,6 +20,7 @@ struct ClipStudioWindow: View {
     @ViewState private var editKeys: Bool                 // a click on a category key changes it
     @ViewState private var draft: ClipCategory? = nil       // the category in the popover
     @ViewState private var askReset = false
+    @ViewState private var asked: [ClipMarker]? = nil    // a 9:16 export waiting for its answer
     @ViewState private var itemOpen = false
     @ViewState private var itemName = ""
     @AppStorage("clipStudioItemOnAir") private var itemOnAir = true
@@ -433,6 +434,10 @@ struct ClipStudioWindow: View {
             }
             Divider()
             exportBar.padding(10)
+                .alert(L("방송 중에 9:16으로 내보낼까요?"), isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } })) {
+                    Button(L("내보내기")) { if let a = asked { cs.export(a, pre: pre, post: post, vertical: true, cropX: cropX) } }
+                    Button(L("취소"), role: .cancel) {}
+                } message: { Text(askText) }
         }
     }
 
@@ -473,7 +478,7 @@ struct ClipStudioWindow: View {
                     .textFieldStyle(.roundedBorder).font(.system(size: 11))
             }
             if let s = cs.exportStatus[m.id] { Text(s).font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1) }
-            Button { cs.export([m], pre: pre, post: post, vertical: vertical, cropX: cropX) } label: { Image(systemName: "square.and.arrow.up") }
+            Button { export([m]) } label: { Image(systemName: "square.and.arrow.up") }
                 .buttonStyle(.borderless).help(L("이 클립 내보내기")).disabled(m.isOpen)
             Button { cs.markers.removeAll { $0.id == m.id }; selected.remove(m.id) } label: { Image(systemName: "trash") }
                 .buttonStyle(.borderless).help(L("마커 삭제"))
@@ -503,7 +508,7 @@ struct ClipStudioWindow: View {
             HStack(spacing: 8) {
                 let picked = shown.filter { selected.contains($0.id) && !$0.isOpen }, all = shown.filter { !$0.isOpen }
                 Button(picked.isEmpty ? Lf("보이는 것 모두 내보내기 (%@)", "\(all.count)") : Lf("선택한 것 내보내기 (%@)", "\(picked.count)")) {
-                    cs.export(picked.isEmpty ? all : picked, pre: pre, post: post, vertical: vertical, cropX: cropX)
+                    export(picked.isEmpty ? all : picked)
                 }
                 .cueKey(Theme.quickPlay)
                 .disabled(all.isEmpty)
@@ -518,6 +523,9 @@ struct ClipStudioWindow: View {
                 Button { cs.revealExports() } label: { Image(systemName: "folder") }.cueKey().help(L("클립 폴더 보기"))
                     .disabled(cs.url == nil)
             }
+            if cs.exportsPending {
+                Button(L("내보내기 취소")) { cs.cancelExports() }.cueKey()
+            }
             if !cs.message.isEmpty || cs.saveFailed {
                 Text(cs.saveFailed ? L("마커 파일을 저장할 수 없습니다 (읽기 전용 위치?).") : cs.message)
                     .font(.system(size: 11)).foregroundColor(cs.saveFailed ? .orange : .secondary).lineLimit(2)
@@ -527,10 +535,21 @@ struct ClipStudioWindow: View {
         }
     }
 
+    /// A 9:16 export encodes: while something is live it is asked about first.
+    private func export(_ ms: [ClipMarker]) {
+        if vertical && cs.onAir { asked = ms } else { cs.export(ms, pre: pre, post: post, vertical: vertical, cropX: cropX) }
+    }
+
+    private var askText: String {
+        let t = L("9:16 내보내기는 이 맥의 인코더를 씁니다. 지금 스트림·녹화·리플레이가 돌고 있어 프레임이 빠질 수 있습니다.")
+        return cs.exportLoad.map { t + "\n" + Lf("지금 인코더 예상 사용량: %@", EncodeLoadMeter.percent($0)) } ?? t
+    }
+
     // MARK: keys
 
     private func key(_ e: NSEvent) -> Bool {
         guard cs.url != nil else { return false }
+        if e.isARepeat, ClipMath.oncePerPress(keyCode: e.keyCode, e.charactersIgnoringModifiers) { return true }
         let shift = e.modifierFlags.contains(.shift)
         switch e.keyCode {
         case 49: cs.playPause()

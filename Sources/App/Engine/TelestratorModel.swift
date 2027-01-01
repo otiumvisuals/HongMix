@@ -38,6 +38,12 @@ struct TeleFragment: Codable, Identifiable, Equatable {
     var last: Double { max(trimIn, min(trimOut ?? duration, duration)) }
 
     static let maxMarks = 40
+    /// Which fragment gets AI frames now: only when nothing is being made and every fragment is ready or has failed
+    /// (else the pass would be started and dropped over and over, opening an encoder each time).
+    static func toSmooth(_ l: [TeleFragment], making: Bool, smoothing: Bool, skip: Set<UUID>) -> TeleFragment? {
+        guard !making, !smoothing, l.allSatisfy({ $0.ready || $0.error != nil }) else { return nil }
+        return l.first { $0.ready && !$0.smooth && !skip.contains($0.id) }
+    }
     mutating func trim(_ a: Double, _ b: Double) {
         guard a.isFinite, b.isFinite, duration > 0 else { return }
         let i = max(0, min(a, duration)), o = max(0, min(b, duration))
@@ -135,6 +141,20 @@ struct TeleTransport: Equatable {
 }
 
 enum TeleMath {
+    /// A growing recording: its last fragment is still being written, so a clip waits until its end is this far behind.
+    static let liveMargin = 2.5
+    /// `paused`: seconds the recording has been paused. All of it is in the file by then and nothing follows.
+    static func ready(end: Double, duration: Double, growing: Bool, paused: Double = 0) -> Bool { !growing || paused > 4 || end <= duration - liveMargin }
+
+    /// Making a clip waits for the show: the encoders have more than they can do, or pictures were lost in the last seconds.
+    static func waits(load: Double?, limit: Double, lost: Int64) -> Bool { lost > 0 || (load ?? 0) > limit }
+
+    /// "1:02:03" / "2:03"
+    static func clock(_ s: Double) -> String {
+        let t = max(0, Int(s.rounded(.down))), h = t / 3600, m = t / 60 % 60, sec = t % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
+    }
+
     /// Frame times are rounded (files, JSON, the browser): this close before a frame is that frame. The page uses the same.
     static let slack = 0.0015
 
@@ -166,6 +186,30 @@ enum TeleMath {
     static func moment(now: Double, back: Double, after: Double) -> ClosedRange<Double> {
         let b = min(120, max(3, back.isFinite ? back : 10))
         return max(0, now - b)...(max(0, now) + after)
+    }
+
+    /// "Save moment" limits: 3 s apart, one waiting behind the one being made, never into the recording's disk reserve.
+    enum Refusal: Equatable { case soon, queue, disk, format }
+    static let momentGap = 3.0
+    static func refusal(since: Double, pending: Int, free: Int64?, reserve: Int64) -> Refusal? {
+        if let free, free < reserve { return .disk }
+        if since < momentGap { return .soon }
+        return pending >= 2 ? .queue : nil
+    }
+
+    /// The rest after a frame of background encoding: at most twice real time, and never more than 2/3 of the machine.
+    static func pause(spent: Double, fps: Double) -> Double { min(0.25, max(0.002, spent * 0.5, 1 / (2 * max(1, fps)) - spent)) }
+
+    /// An HTTP Range header ("bytes=a-", "bytes=a-b", "bytes=-n"). No or unreadable header: the whole file; nil: outside it.
+    static func range(_ header: String?, size: Int) -> (from: Int, count: Int, partial: Bool)? {
+        let whole = (from: 0, count: size, partial: false)
+        guard let h = header?.trimmingCharacters(in: .whitespaces), h.hasPrefix("bytes=") else { return whole }
+        let p = h.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+        guard p.count == 2 else { return whole }
+        if p[0].isEmpty { guard let n = Int(p[1]), n > 0, size > 0 else { return nil }; return (max(0, size - n), min(n, size), true) }
+        guard let a = Int(p[0]), a >= 0 else { return whole }
+        let b = p[1].isEmpty ? size - 1 : Int(p[1]).map { min($0, size - 1) } ?? -1
+        return a < size && b >= a ? (a, b - a + 1, true) : nil
     }
 
     /// Size for the working copy: not larger than the program, same shape, even numbers.

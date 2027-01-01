@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct TelestratorWindow: View {
     @Environment(SwitcherEngine.self) private var engine
     @ObservedObject private var tele = Telestrator.shared
-    @AppStorage(Telestrator.aiKey) private var ai = true
+    @AppStorage(Telestrator.aiKey) private var ai = false
     @ViewState private var link = ""
     @ViewState private var qr: NSImage?
     @ViewState private var remoteOn = true
@@ -20,26 +20,30 @@ struct TelestratorWindow: View {
             Divider()
             VStack(spacing: 0) {
                 HStack {
-                    Text(L("영상 조각")).font(.system(size: 11, weight: .bold)).foregroundColor(.secondary)
-                    if !tele.fragments.isEmpty { Text(tele.size).font(.caption).foregroundColor(.secondary) }
-                    Text(tele.message).font(.caption).foregroundColor(.orange)
+                    Text(AppLanguage.current == .en ? "Clips" : "클립").font(.system(size: 11, weight: .bold)).foregroundColor(.secondary)
                     Spacer()
                     Button(L("지난 10초")) { tele.moment(10) }.cueKey()
-                        .help(L("실행 중인 녹화의 지난 10초를 조각으로 저장합니다"))
+                        .help(L("실행 중인 녹화의 지난 10초를 클립으로 저장합니다"))
                     Button(L("파일 추가…")) { addFiles() }.cueKey()
-                    Button(L("모두 지우기")) { askAll = true }.cueKey().disabled(tele.fragments.isEmpty)
+                    Button(L("모두 지우기")) { tele.askRemoveAll { askAll = true } }.cueKey().disabled(tele.fragments.isEmpty)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
+                HStack(alignment: .firstTextBaseline) {
+                    if !tele.fragments.isEmpty { Text(Lf("저장 용량 %@", tele.size)).foregroundColor(.secondary).fixedSize() }
+                    Text(tele.message).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .font(.caption).padding(.horizontal, 10).padding(.bottom, 4)
                 list
             }
         }
         .frame(minWidth: 680, minHeight: 440)
-        .onAppear { tele.attach(engine); refresh() }
+        .onAppear { tele.attach(engine); TelestratorRemote.windowOpened(); refresh() }
         .onDrop(of: [.fileURL], isTargeted: nil) { items in
             for i in items { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { DispatchQueue.main.async { add(u) } } } }
             return true
         }
-        .confirmationDialog(L("모든 조각을 지울까요?"), isPresented: $askAll) {
+        .confirmationDialog(L("모든 클립을 지울까요?"), isPresented: $askAll) {
             Button(L("모두 지우기"), role: .destructive) { tele.removeAll() }
         } message: { Text(L("그림도 함께 지워집니다. 원본 영상 파일은 그대로 남습니다.")) }
         .toolWindow("telestrator")
@@ -87,11 +91,11 @@ struct TelestratorWindow: View {
                 HStack(spacing: 10) {
                     TeleThumb(fragment: f)
                     VStack(alignment: .leading, spacing: 2) {
-                        TextField("", text: Binding(get: { f.name }, set: { tele.rename(f.id, $0) })).textFieldStyle(.plain).accessibilityLabel(L("이름"))
+                        TeleName(name: f.name) { tele.rename(f.id, $0) }
                         state(f).font(.caption).foregroundColor(f.error == nil ? .secondary : .red)
                     }
                     if f.error != nil { Button(L("다시 시도")) { tele.retry(f.id) } }
-                    Button { tele.remove(f.id) } label: { Image(systemName: "trash") }.buttonStyle(.borderless).help(L("삭제")).accessibilityLabel(L("삭제"))
+                    Button { tele.askRemove(f) } label: { Image(systemName: "trash") }.buttonStyle(.borderless).help(L("삭제")).accessibilityLabel(L("삭제"))
                 }
             }
             .onMove { from, to in
@@ -100,7 +104,7 @@ struct TelestratorWindow: View {
         }
         .overlay {
             if tele.fragments.isEmpty {
-                Text(L("영상을 여기로 끌어 놓거나, Clip Studio에서 보내거나, 발표자가 경기 중에 순간을 저장합니다."))
+                Text(!tele.loaded ? L("불러오는 중…") : L("영상을 여기로 끌어 놓거나, 발표자가 경기 중에 순간을 저장합니다."))
                     .multilineTextAlignment(.center).foregroundColor(.secondary).padding(40)
             }
         }
@@ -108,10 +112,11 @@ struct TelestratorWindow: View {
 
     private func state(_ f: TeleFragment) -> Text {
         if let e = f.error { return Text(e) }
-        guard f.ready else { return Text(L("만드는 중…")) }
+        let held = tele.held == f.id
+        guard f.ready else { return Text(held ? L("방송이 먼저라 기다리는 중…") : L("만드는 중…")) }
         var s = String(format: "%.1f s", f.last - f.trimIn)
         if !f.marks.isEmpty { s += " · " + Lf("그림 %@개", "\(f.marks.count)") }
-        if f.smooth { s += " · " + L("AI 슬로 모션 준비됨") } else if let p = tele.progress[f.id], p >= 0 { s += " · " + Lf("AI 슬로 모션 %@", "\(Int(p * 100))%") }
+        if f.smooth { s += " · " + L("AI 슬로 모션 준비됨") } else if let p = tele.progress[f.id], p >= 0 { s += " · " + Lf("AI 슬로 모션 %@", "\(Int(p * 100))%") + (held ? " · " + L("방송이 먼저라 기다리는 중…") : "") }
         return Text(s)
     }
 
@@ -120,6 +125,26 @@ struct TelestratorWindow: View {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.movie]; p.allowsMultipleSelection = true
         if p.runModal() == .OK { p.urls.forEach(add) }
+    }
+}
+
+/// The name is taken on Return or when the field is left, not on every key (a space at the end would be cut off).
+private struct TeleName: View {
+    let name: String
+    let commit: (String) -> Void
+    @ViewState private var text = ""
+    @FocusState private var editing: Bool
+    var body: some View {
+        TextField("", text: $text).textFieldStyle(.plain).focused($editing).accessibilityLabel(L("이름"))
+            .onAppear { text = name }
+            .onChange(of: name) { _, n in text = n }
+            .onChange(of: editing) { _, on in if !on { done() } }
+            .onSubmit(done)
+            .onDisappear(perform: done)
+    }
+    private func done() {
+        let n = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if n.isEmpty { text = name } else if n != name { commit(n) }
     }
 }
 

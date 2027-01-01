@@ -341,7 +341,8 @@ final class HTTPAPIServer {
                 return
             }
             if TelestratorRemote.isPath(path) {
-                TelestratorRemote.handle(conn, path, APIProcessor.parseQuery(HTTPAPIServer.queryPart(target)), headers: headers, queue: self.queue) {
+                TelestratorRemote.handle(conn, path, APIProcessor.parseQuery(HTTPAPIServer.queryPart(target)), headers: headers, queue: self.queue,
+                                        handOver: { self.handOver(conn) }) {
                     self.reply(conn, $0, $1, $2, extra: $3)
                 }
                 return
@@ -909,7 +910,7 @@ final class TCPAPIServer {
         }
         v["Streaming"] = e.anyRunning(kind: .stream) ? "1" : "0"
         v["Recording"] = e.anyRunning(kind: .record) ? "1" : "0"
-        v["External"] = (e.anyRunning(kind: .ndi) || e.anyRunning(kind: .decklink)) ? "1" : "0"
+        v["External"] = e.anyExternalRunning ? "1" : "0"
         v["FadeToBlack"] = e.ftbOn ? "1" : "0"
         return v
     }

@@ -125,5 +125,53 @@ for (n, s) in [("fcpxml", fx), ("xml", xm)] {
     check(XMLParser(contentsOf: u)?.parse() == true, "\(n) is well-formed XML")
 }
 
+// an item file that is here before its clips (a share): kept for a while, then given up
+check(ClipItemFile.verdict(complete: true, waited: 0) == true && ClipItemFile.verdict(complete: true, waited: 100) == true, "complete item: taken")
+check(ClipItemFile.verdict(complete: false, waited: 0) == nil && ClipItemFile.verdict(complete: false, waited: 59) == nil, "clips missing: wait")
+check(ClipItemFile.verdict(complete: false, waited: 60) == false, "still missing after 60 s: give up")
+
+// export queue
+check(ClipMath.ready(end: 10, duration: nil, growing: true) == false && ClipMath.ready(end: 10, duration: nil, growing: false), "growing file of unknown length: wait")
+check(!ClipMath.ready(end: 100, duration: 60, growing: true), "range not written yet: wait, never shortened")
+check(ClipMath.nextReady([(100, 60, true), (10, nil, true), (20, 60, true)]) == 2, "the first ready job, past the waiting ones")
+check(ClipMath.nextReady([(100, 60, true)]) == nil && ClipMath.nextReady([]) == nil, "nothing ready")
+
+// marker time during a recording pause
+let began = Date(timeIntervalSince1970: 1000)
+check(ClipMath.fileTime(now: began + 30, started: began, pausedSince: nil) == 30, "recording: time since the file began")
+check(ClipMath.fileTime(now: began + 90, started: began, pausedSince: began + 30) == 30, "paused: stays where the pause began")
+
+check(ClipMath.fileTime(now: began + 95, started: began + 60, pausedSince: nil) == 35, "after a pause of 60 s: only what was recorded counts")
+
+// the recording goes on in another file
+check(ClipMath.fileBegan(split: began + 600, before: began, now: began + 600.8) == began + 600, "timed split: its file began at the split")
+check(ClipMath.fileBegan(split: began, before: began, now: began + 700) == began + 700, "disk full: the new file begins now, not with the recording")
+check(ClipMath.fileBegan(split: began + 600, before: began + 600, now: began + 900) == began + 900, "disk full after a split")
+check(ClipMath.fileBegan(split: began + 1200, before: began + 900, now: began + 1201) == began + 1200, "a split after that")
+
+// free space
+let GB = Int64(1_000_000_000)
+check(ClipMath.shortage(file: 100 * GB, clip: 60, duration: 600, free: 15 * GB, reserve: 5 * GB) == nil, "export that just leaves the reserve free")
+check(ClipMath.shortage(file: 100 * GB, clip: 60, duration: 600, free: 15 * GB - 1, reserve: 5 * GB) == 15 * GB, "export into the reserve: refused, says what it needs")
+check(ClipMath.shortage(file: GB, clip: 9, duration: 0, free: 5 * GB, reserve: 5 * GB) == 6 * GB && ClipMath.shortage(file: GB, clip: 9, duration: 3, free: nil, reserve: GB) == nil, "unknown length: the whole file; unknown free space: allowed")
+
+// held keys, TS
+check(ClipMath.oncePerPress(keyCode: 49, " ") && ["1", "9", "i", "L"].allSatisfy { ClipMath.oncePerPress(keyCode: 0, $0) }, "held: Space, 1–9, I, L act once")
+check(!ClipMath.oncePerPress(keyCode: 123, "\u{F702}") && ![",", ".", "0", "x", ""].contains { ClipMath.oncePerPress(keyCode: 0, $0) } && !ClipMath.oncePerPress(keyCode: 0, nil), "held: arrows and , . repeat")
+check(!ClipMath.readable(URL(fileURLWithPath: "/r/a.TS")) && ClipMath.readable(URL(fileURLWithPath: "/r/a.mov")) && ClipMath.readable(URL(fileURLWithPath: "/r/a.mp4")), "TS can't be read")
+
+// one name per file
+let fm = FileManager.default, there = dir.appendingPathComponent("Real"), link = dir.appendingPathComponent("Link")
+try? fm.removeItem(at: link); try? fm.createDirectory(at: there, withIntermediateDirectories: true)
+try? fm.createSymbolicLink(at: link, withDestinationURL: there)
+fm.createFile(atPath: there.path + "/녹화 1.mov", contents: Data([1]))
+let one = ClipMath.realFile(there.appendingPathComponent("녹화 1.mov")), two = ClipMath.realFile(link.appendingPathComponent("녹화 1.mov"))
+check(one != nil && one == two && ClipMath.realFile(one!) == one, "a file through a linked folder is the same file")
+let tmp = "/tmp/hongmix-clipstudio-\(getpid()).mov"
+fm.createFile(atPath: tmp, contents: Data([1]))
+check(ClipMath.realFile(URL(fileURLWithPath: tmp)) == URL(fileURLWithPath: "/private" + tmp) && ClipMath.realFile(URL(fileURLWithPath: "/private" + tmp)) == URL(fileURLWithPath: "/private" + tmp), "/tmp and /private/tmp")
+try? fm.removeItem(atPath: tmp)
+check(ClipMath.realFile(URL(fileURLWithPath: tmp)) == nil, "a file that is not there has none")
+
 print(failed == 0 ? "ALL PASS" : "\(failed) FAILED")
 exit(failed == 0 ? 0 : 1)

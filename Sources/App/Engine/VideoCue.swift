@@ -9,13 +9,15 @@ import AVFoundation
 /// not in the input list, so they are no tiles, not saved and not mixed on their own. The Video Cue input
 /// composes the decks (each faded by its level) on the GPU and sums their sound into one mixer channel.
 /// Main thread, except `layers` and `pumpAudio` (render thread, under `lock`).
-final class VideoCueEngine: ObservableObject {
+final class VideoCueEngine: CuePlayerControl {
     /// Player 1: what the API, the module and Companion use when no player is named.
     static var shared: VideoCueEngine { player(1) }
 
     /// Option (off by default, the old behaviour): a click on a cue also readies it and puts its input on Preview.
     static let clickReadiesKey = "videoCueClickReadies"
     static var clickReadies: Bool { UserDefaults.standard.bool(forKey: clickReadiesKey) }
+    /// Option (off by default, the old behaviour): a Video Cue's controls under the Preview / Output monitors.
+    static let monitorBarKey = "videoCueMonitorBar"
 
     /// Cue player `n` (1…), made when first asked for. Each has its own playlists, decks, background and frames;
     /// a Video Cue input shows one player (InputConfig.cuePlayer). Any thread (the render and audio threads ask).
@@ -91,7 +93,12 @@ final class VideoCueEngine: ObservableObject {
     /// The live cue is running or paused (not ended on its last frame): its key is Pause / Play.
     @Published private(set) var liveRunning = false
     /// Every playlist (tabs); `shown` is the one in `list` (kept there while shown).
-    @Published private(set) var lists: [VideoCueList] = [VideoCueList()]
+    @Published private(set) var lists: [VideoCueList] = [VideoCueList()] {
+        didSet { while tabIDs.count < lists.count { tabIDs.append(UUID()) } }
+    }
+    /// Which playlist is which, for an answer that comes later (Mac link): place and name can change. Not saved.
+    private(set) var tabIDs = [UUID()]
+    var shownTab: UUID? { tabIDs.indices.contains(shown) ? tabIDs[shown] : nil }
     @Published private(set) var shown = 0
     private var listSelection: [Int] = [0]
     private var switchingList = false
@@ -210,6 +217,17 @@ final class VideoCueEngine: ObservableObject {
         list = l
     }
 
+    /// A file at the end of the playlist `tab`, shown or not. false: that playlist is gone.
+    func append(_ path: String, to tab: UUID) -> Bool {
+        guard let i = tabIDs.firstIndex(of: tab), lists.indices.contains(i) else { return false }
+        if i == shown { insert(paths: [path], before: nil, group: nil); return true }
+        var c = VideoCue(path: path)
+        c.goOnAir = lists[i].goOnAirDefault ?? false
+        c.offAction = lists[i].offActionDefault ?? .nothing
+        lists[i].cues.append(c)
+        return true
+    }
+
     /// Files / cues dropped on the lower half of a cue: right after it, in its group.
     func insert(paths: [String], after anchor: UUID) {
         let new = paths.map { p -> VideoCue in
@@ -238,6 +256,18 @@ final class VideoCueEngine: ObservableObject {
     }
 
     func remove(id: UUID) { list.cues.removeAll { $0.id == id } }
+
+    func update(_ cue: VideoCue) { if let k = list.cues.firstIndex(where: { $0.id == cue.id }) { list.cues[k] = cue } }
+    func setBackground(_ background: CueBackground?) { list.background = background }
+    var tabCount: Int { lists.count }
+    func listCueCount(_ index: Int) -> Int { allLists.indices.contains(index) ? allLists[index].cues.count : 0 }
+    func checkText(_ cue: VideoCue) -> (ok: Bool, text: String)? {
+        switch checks[cue.path] {
+        case .usable(let s)?: return (true, s)
+        case .unusable(let why)?: return (false, why)
+        default: return nil
+        }
+    }
 
     // MARK: Groups
 
@@ -286,18 +316,7 @@ final class VideoCueEngine: ObservableObject {
     static var offAir: (VideoCueEngine) -> Bool = { _ in true }
 
     /// What plays (or is paused), else what the next GO plays, else what ended last.
-    struct Transport {
-        var item: CueItem
-        var running: Bool
-        var paused: Bool
-        /// Seconds into the clip.
-        var offset: Double
-        var clipLength: Double?
-        var elapsed: Double? { item.starts.map { $0[item.index] + min(offset, clipLength ?? offset) } }
-        /// To the end of the item; of the clip while a length isn't known.
-        var remaining: Double? { item.total.flatMap { t in elapsed.map { max(0, t - $0) } } ?? clipLength.map { max(0, $0 - offset) } }
-        var clipEnded: Bool
-    }
+    typealias Transport = CueTransportState
 
     var transport: Transport? {
         let atNext = list.cues.indices.contains(selected)
@@ -338,7 +357,8 @@ final class VideoCueEngine: ObservableObject {
         else if list.cues.indices.contains(selected) { go() }
         else if let t = transport { jump(t, to: 0); if !liveRunning { go() } }
     }
-    func transportRestart() { if let t = transport { jump(t, to: 0); if t.clipEnded { go() } } }
+    /// Ended and on air, jump() plays again by itself; off air it only readies, so GO follows here.
+    func transportRestart() { if let t = transport { jump(t, to: 0); if t.clipEnded, Self.offAir(self) { go() } } }
     func transportNext() { if let t = transport, t.item.index + 1 < t.item.cues.count { jump(t, to: t.item.index + 1) } }
     /// Back to the clip's start; in its first two seconds to the clip before it.
     func transportPrevious() { if let t = transport { jump(t, to: max(0, t.item.index - (t.offset < 2 ? 1 : 0))) } }
@@ -352,7 +372,8 @@ final class VideoCueEngine: ObservableObject {
         func seek(_ d: Int?) { if let d, c.kind != .still { decks[d]?.seek(seconds: c.inPoint + offset) } }
         if t.running, liveCue?.id == c.id, c.kind != .still { seek(live); return }
         guard let i = list.cues.firstIndex(where: { $0.id == c.id }) else { return }   // it came from another playlist
-        guard t.running else {
+        // ended and held on air: nothing can be readied there, so it plays again from that place
+        guard t.running || (t.clipEnded && !Self.offAir(self)) else {
             prepare(i)
             if offset > 0 { seek(machine.armed) }
             return
@@ -400,6 +421,7 @@ final class VideoCueEngine: ObservableObject {
         storeShown()
         let showing = shown
         lists.remove(at: index)
+        tabIDs.remove(at: index)
         listSelection.remove(at: index)
         if index == showing {
             let to = min(index, lists.count - 1)
@@ -416,6 +438,9 @@ final class VideoCueEngine: ObservableObject {
         if l.indices.contains(shown) { l[shown] = list }
         return l
     }
+
+    /// A file that a playlist here plays must not be deleted.
+    func uses(path: String) -> Bool { ([list] + lists).contains { $0.cues.contains { $0.path == path } } }
 
     private func storeShown() {
         guard lists.indices.contains(shown) else { return }
@@ -510,6 +535,7 @@ final class VideoCueEngine: ObservableObject {
         let cmds = machine.replaceList(first.cues)
         let same = list.background == first.background, sameFrames = list.frames == first.frames
         pausedBySwitch = false
+        tabIDs = []         // another project: none of them is an old one
         lists = all
         listSelection = Array(repeating: 0, count: all.count)
         shown = idx
@@ -1024,7 +1050,7 @@ extension SwitcherEngine {
         let outs = inputs.filter { ($0 as? VideoCueInput)?.player === player }
         // any output of this player on air (Program, overlays, MultiLayout box, virtual input): the deck it would
         // load is what the audience sees; mid-transition / T-bar the Preview swap would cut into the mix
-        guard let input = outs.first, !outs.contains(where: { isOnAir($0.id) }), !transitioning, stingerActive == nil,
+        guard let input = outs.first, !outs.contains(where: { goesOut($0.id) }), !transitioning, stingerActive == nil,
               tbar <= 0 || tbar >= 1 else { return }
         player.arm()
         if previewID != input.id { setPreview(input.id) }

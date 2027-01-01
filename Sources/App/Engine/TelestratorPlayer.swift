@@ -164,6 +164,9 @@ final class TelePlayer: @unchecked Sendable {
     /// Moving on screen right now (background work waits).
     var busy: Bool { q.sync { transport.playing } }
 
+    /// Whether one of these clips is in the picture now (answers on the player's queue).
+    func shows(_ ids: Set<UUID>, _ then: @escaping (Bool) -> Void) { q.async { then(self.transport.panes.contains { ids.contains($0.id) }) } }
+
     /// What is on now, for a page that opens (reloaded, or another tablet): it goes on from here instead of starting over.
     func now(same: Bool, _ send: @escaping (String) -> Void) {
         q.async {
@@ -327,8 +330,9 @@ final class TelestratorInput: InputSource {
     }
     override func start() {
         TelePlayer.shared.add(self)
+        TelestratorRemote.input(ObjectIdentifier(self), on: true)
         DispatchQueue.main.async { MainActor.assumeIsolated { Telestrator.shared.begin() } }
         postStatus(Int32(MC_STATE_RUNNING), "Telestrator"); noteAudioTrack(true)
     }
-    override func stop() { TelePlayer.shared.remove(self); video.clear(); audio.clear() }
+    override func stop() { TelestratorRemote.input(ObjectIdentifier(self), on: false); TelePlayer.shared.remove(self); video.clear(); audio.clear() }
 }

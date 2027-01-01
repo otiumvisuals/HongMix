@@ -6,6 +6,7 @@ import SwiftUI
 /// Shown for non-live inputs (video/audio files); the row stays reserved so the monitors never jump.
 struct TransportBar: View {
     let input: InputSource?
+    @AppStorage(VideoCueEngine.monitorBarKey) private var cueBar = false
 
     var body: some View {
         Group {
@@ -15,7 +16,7 @@ struct TransportBar: View {
             } else if let m = input as? MultiLayoutInput {
                 // MultiLayout: its scenes (a click takes one, animated)
                 IsolatedHost(id: m.id) { MLSceneControls(ml: m) }
-            } else if let c = input as? VideoCueInput {
+            } else if cueBar, let c = input as? VideoCueInput {
                 IsolatedHost(id: c.id) { CueTransportBar(player: c.player) }
             } else if let i = input, i.supportsTransport {
                 // Own hosting view: the playhead/timecode change ~20×/s, and in the main window's
@@ -196,6 +197,7 @@ private struct IsolatedNSHost<Content: View>: NSViewRepresentable {
         return v
     }
 
+    func sizeThatFits(_ p: ProposedViewSize, nsView: NSHostingView<Content>, context: Context) -> CGSize? { FillSize.of(p) }
     func updateNSView(_ v: NSHostingView<Content>, context: Context) {
         // Only a different input replaces the content; the subtree updates itself from its own observers.
         guard context.coordinator.id != id else { return }

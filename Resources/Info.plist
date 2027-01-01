@@ -24,9 +24,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>3.0.6</string>
+	<string>3.0.8</string>
 	<key>CFBundleVersion</key>
-	<string>306</string>
+	<string>308</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.video</string>
 	<key>LSMinimumSystemVersion</key>
@@ -37,6 +37,7 @@
 	<array>
 		<string>_ndi._tcp</string>
 		<string>_omt._tcp</string>
+		<string>_hongmix-link._tcp</string>
 		<string>_hongmix-sat._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
@@ -46,7 +47,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>NDI 소스 검색, SRT/RTMP 수신, 웹 리모트(포트 8088)에 로컬 네트워크를 사용합니다.</string>
+	<string>NDI 소스 검색, SRT/RTMP 수신, 웹 리모트(포트 8088), 맥 연결에 로컬 네트워크를 사용합니다.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>오디오 입력 장치를 믹서에 사용합니다.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
