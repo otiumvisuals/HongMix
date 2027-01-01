@@ -61,8 +61,8 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | [런다운 · 예약 · 스크립트 (Rundown & Schedule)](#런다운--예약--스크립트-rundown--schedule) | 15 | 15 | 12 |
 | [창 · 화면 (Windows & UI)](#창--화면-windows--ui) | 22 | 23 | 23 |
 | [원격 게스트 · Remote Studio · 장비 (PTZ, HyperDeck, Videohub, MIDI)](#원격-게스트--remote-studio--장비-ptz-hyperdeck-videohub-midi) | 106 | 115 | 93 |
-| [시험용 함수 (Test hooks)](#부록-시험용-함수-test-hooks) | 77 | 77 | 77 |
-| **합계** | **658** | **852** | **447** |
+| [시험용 함수 (Test hooks)](#부록-시험용-함수-test-hooks) | 76 | 76 | 76 |
+| **합계** | **657** | **851** | **446** |
 
 ## 전환 (Transition)
 
@@ -836,7 +836,6 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `OutputWindowSystemFullScreen` <sup>HM</sup> |  | 출력 창에 ⌃⌘F를 실행합니다. | 모든 기기 |
 | `OutputWindowExit` <sup>HM</sup> |  | 출력 창에 Esc를 실행합니다. | 모든 기기 |
 | `ColorMatchTest` <sup>HM</sup> | Input=reference, Value=targets[;chart\|scene\|face[;parade\|vector\|wave]] | 그 기준·대상으로 카메라 색 맞춤 창을 엽니다 (시험용). | 이 맥만 |
-| `SatelliteTest` <sup>HM</sup> | Value=state\|on\|off\|code\|pause=<name>\|resume=<name>\|remove=<name>\|tools=<name>:<tool>+<tool>\|operate=<name>\|look=<name> · satellite: state\|pair=<address>,<code>\|unpair\|folder=<path>\|listen\|drop\|tool=<tool> | 위성 기능(진행 맥 또는 위성)을 조작하고 상태를 답합니다 (시험용). | 이 맥만 |
 | `TelestratorTest` <sup>HM</sup> | Value=state\|reset | Telestrator 상태를 답합니다 (시험용). | 이 맥만 |
 | `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|mark:<1-9>\|playall\|open:<file>\|away:<item>\|air[:<item>]\|item[:play,restart,next,previous,<s>]\|export\|export916\|fcpxml\|xmeml | Clip Studio를 조작하고 상태를 답합니다 (시험용). | 이 맥만 |
 | `StingerSettingsTab` <sup>HM</sup> | Value=1–4 | Stinger 설정을 그 탭으로 엽니다 (시험용). | 이 맥만 |

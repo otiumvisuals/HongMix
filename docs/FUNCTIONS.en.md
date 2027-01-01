@@ -61,8 +61,8 @@ HongMix adds: `<hmVideoCue>` (cue list, selected and live cue), `<hmMultiLayout>
 | [Rundown, Schedule & Scripts](#rundown-schedule--scripts) | 15 | 15 | 12 |
 | [Windows & UI](#windows--ui) | 22 | 23 | 23 |
 | [Remote Guests, Remote Studio & Devices (PTZ, HyperDeck, Videohub, MIDI)](#remote-guests-remote-studio--devices-ptz-hyperdeck-videohub-midi) | 106 | 115 | 93 |
-| [Test hooks](#appendix-test-hooks) | 77 | 77 | 77 |
-| **Total** | **658** | **852** | **447** |
+| [Test hooks](#appendix-test-hooks) | 76 | 76 | 76 |
+| **Total** | **657** | **851** | **446** |
 
 ## Transition
 
@@ -836,7 +836,6 @@ For development and screenshots; don't use them on air. Functions marked “this
 | `OutputWindowSystemFullScreen` <sup>HM</sup> |  | ⌃⌘F on the output window. | any device |
 | `OutputWindowExit` <sup>HM</sup> |  | Esc on the output window. | any device |
 | `ColorMatchTest` <sup>HM</sup> | Input=reference, Value=targets[;chart\|scene\|face[;parade\|vector\|wave]] | Opens Color Match with that reference and targets (test hook). | this Mac only |
-| `SatelliteTest` <sup>HM</sup> | Value=state\|on\|off\|code\|pause=<name>\|resume=<name>\|remove=<name>\|tools=<name>:<tool>+<tool>\|operate=<name>\|look=<name> · satellite: state\|pair=<address>,<code>\|unpair\|folder=<path>\|listen\|drop\|tool=<tool> | Drives Satellites (on the host or on the satellite itself) and answers with the state (test hook). | this Mac only |
 | `TelestratorTest` <sup>HM</sup> | Value=state\|reset | Answers with the state of the Telestrator (test hook). | this Mac only |
 | `ClipStudioTest` <sup>HM</sup> | Value=state\|live\|play\|seek:<s>\|mark:<1-9>\|playall\|open:<file>\|away:<item>\|air[:<item>]\|item[:play,restart,next,previous,<s>]\|export\|export916\|fcpxml\|xmeml | Drives Clip Studio and answers with its state (test hook). | this Mac only |
 | `StingerSettingsTab` <sup>HM</sup> | Value=1–4 | Opens Stinger settings on that tab (test hook). | this Mac only |
