@@ -21,6 +21,25 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "  ok  \(what)" : "  FAIL \(
     func add(mirror: MacToolMirror, for t: MacTool) {}
 }
 
+/// A link that can lose an answer, or the command itself.
+@MainActor final class Cut: MacLinking {
+    var connected: Bool { up }
+    var host: MacToolHost?, up = true, lose = false, waiting: [Int: (Data?, String?) -> Void] = [:], n = 0
+    var hasMain: Bool { true }
+    var mainName: String { "Main" }
+    func isRemote(_ t: MacTool) -> Bool { true }
+    func setRemote(_ t: MacTool, _ on: Bool) {}
+    func send(_ t: MacTool, _ name: String, _ body: any Encodable & Sendable) -> Bool { false }
+    func ask(_ t: MacTool, _ name: String, _ body: any Encodable & Sendable, done: @escaping (Data?, String?) -> Void) {
+        guard up else { return done(nil, "lost") }
+        n += 1; let k = n; waiting[k] = done
+        if !lose { host?.macCommand(name, try! JSONEncoder().encode(body)) { d, e in self.waiting.removeValue(forKey: k)?(d, e) } }
+    }
+    func drop() { up = false; let w = waiting; waiting = [:]; w.values.forEach { $0(nil, "lost") } }
+    func add(host: MacToolHost, for t: MacTool) {}
+    func add(mirror: MacToolMirror, for t: MacTool) {}
+}
+
 MainActor.assumeIsolated {
     let fm = FileManager.default
     let root = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath().path
@@ -74,7 +93,7 @@ MainActor.assumeIsolated {
 
     var answer: String?? = nil
     sub.send(item(["1.mov"])) { answer = .some($0) }
-    check(answer == .some(nil) && taken == [item(["1.mov"])], "an item arrives as it was sent")
+    check(answer == .some(nil) && taken.map(\.clips) == [item(["1.mov"]).clips] && taken[0].startOnAir, "an item arrives as it was sent")
     sub.send(item(["1.mov"], "Full")) { answer = .some($0) }
     check(answer == .some("full"), "the main Mac's reason comes back")
     for bad in [item(["../secret.mov"]), item([".1.mov"]), item(["1.sh"]), item([]), item(["1.mov"], "")] {
@@ -85,11 +104,54 @@ MainActor.assumeIsolated {
     host.macCommand("delete", Data("{}".utf8)) { _, e in other = e }
     check(other != nil, "no other commands")
     link.connected = false
-    sub.send(item(["1.mov"])) { answer = .some($0) }
-    check(answer == .some("lost") && taken.count == 2, "link down: said, not kept for later")
+    answer = nil; sub.send(item(["1.mov"])) { answer = .some($0) }
+    check(until(4) { answer != nil } && answer == .some("lost") && taken.count == 2, "link down: said, not kept for later")
     sub.macReset()
     check(sub.found.isEmpty && sub.state == ClipLinkState(), "another main Mac: nothing of the old one")
+    // the link drops before the answer
+    final class Hold { var reply: ((String?) -> Void)?; var n = 0 }
+    let hold = Hold(), link2 = Cut()
+    link2.host = ClipHost(state: { state }, take: { _, done in hold.n += 1; hold.reply = done })
+    let sub2 = ClipMirror(link: link2, root: vol); sub2.macLink(up: true); sub2.macApply(state: try! JSONEncoder().encode(link2.host!.macState()))
+    var got: [String?] = []
+    sub2.send(item(["1.mov"])) { got.append($0) }
+    link2.drop(); sub2.macLink(up: false)
+    _ = until(1) { false }; check(got.isEmpty && hold.n == 1, "answer lost: nothing said yet")
+    link2.up = true; sub2.macLink(up: true)
+    check(got.isEmpty, "asked while the main Mac still works on it: waits")
+    hold.reply?(nil)
+    check(got == [nil] && hold.n == 1, "it had arrived: ready, and not sent twice")
+    link2.lose = true; sub2.send(item(["1.mov"])) { got.append($0) }
+    link2.drop(); sub2.macLink(up: false); _ = until(1) { false }; link2.lose = false; link2.up = true; sub2.macLink(up: true)
+    check(got.count == 2 && got[1] == "lost" && hold.n == 1, "it had not arrived: said, not sent later")
+    // … and when it arrives after all (read late by a main Mac that had stood still), it stays not taken
+    var late = item(["1.mov"]); late.id = "late"; var said: [String?] = []
+    link2.host!.macCommand("took", try! JSONEncoder().encode("late")) { d, _ in check((try? JSONDecoder().decode(ClipHost.Taken.self, from: d ?? Data()))?.ok == false, "not here yet: no") }
+    link2.host!.macCommand("item", try! JSONEncoder().encode(late)) { _, e in said.append(e) }
+    check(hold.n == 1 && said.count == 1 && said[0] != nil, "it arrives after that answer: not taken")
+    sub2.patience = 1; sub2.send(item(["1.mov"])) { got.append($0) }; link2.drop(); sub2.macLink(up: false)
+    check(until(3) { got.count == 3 } && got[2] == ClipMirror.noAnswer, "link stays down: says to look on the main Mac")
+    link2.up = true; sub2.macLink(up: true); check(got.count == 3, "answered only once")
+    sub2.macLink(up: false); link2.up = false; sub2.patience = 60; sub2.send(item(["1.mov"])) { got.append($0) }
+    check(got.count == 4 && got[3] == "lost", "no link at all: said at once")
+    link2.up = true; sub2.macLink(up: true); hold.reply = nil
+    sub2.macApply(state: try! JSONEncoder().encode(link2.host!.macState())); let nowTaken = hold.n
+    sub2.send(item(["1.mov"])) { got.append($0) }; link2.drop(); sub2.macLink(up: false)
+    link2.host = ClipHost(state: { state }, take: { _, done in done(nil) }); link2.up = true; _ = until(1) { false }; sub2.macLink(up: true)
+    check(hold.n == nowTaken + 1 && got.count == 5 && got[4] == ClipMirror.noAnswer, "the main Mac started again meanwhile: says to look there")
+
+    // the share comes back at another place
+    state.recordings = [.init(name: "Record", file: "a.mov")]; link2.host = nil
+    sub2.macApply(state: try! JSONEncoder().encode(state)); check(until(3) { sub2.found["a.mov"] != nil }, "found again")
+    try! fm.moveItem(atPath: vol + "/Share", toPath: vol + "/Share-1"); sub2.look(now: true)
+    check(until(3) { sub2.found["a.mov"]?.path.contains("Share-1") == true }, "the share moved: the new place")
+    try! fm.moveItem(atPath: vol + "/Share-1", toPath: root + "/off"); sub2.look(now: true)
+    check(until(3) { sub2.missing && sub2.first == nil }, "the share is gone: says so")
     UserDefaults.standard.removeObject(forKey: ClipMirror.folderKey)
 }
+for d in (try? FileManager.default.contentsOfDirectory(atPath: "/Volumes")) ?? [] {        // an external drive is not a share, a plain folder is nothing
+    var t = statfs(); if statfs("/Volumes/" + d, &t) == 0, t.f_flags & UInt32(MNT_LOCAL) != 0, ClipShare.shared("/Volumes/" + d) == true { check(false, "a disk of this Mac is not taken for a share") }
+}
+check(ClipShare.shared(NSTemporaryDirectory()) == nil, "a folder is no volume")
 print(failed == 0 ? "cliplink: all ok" : "cliplink: \(failed) FAILED")
 exit(failed == 0 ? 0 : 1)

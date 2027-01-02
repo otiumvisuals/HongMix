@@ -56,7 +56,8 @@ check(AudioChannelPick(label: "5") == AudioChannelPick(first: 4, mono: true) && 
 check(["", "0", "a", "3/", "3/5", "1/2/3", "-1"].allSatisfy { AudioChannelPick(label: $0) == nil }, "other text is no pick")
 check(AudioChannelPick(first: 2, mono: false).outputMap(channels: 6) == [-1, -1, 0, 1, -1, -1], "outputs 3/4 only")
 check(AudioChannelPick(first: 4, mono: true).outputMap(channels: 6) == [-1, -1, -1, -1, 0, -1], "output 5 only")
-check(AudioChannelPick(first: 9, mono: false).outputMap(channels: 2) == [-1, 0], "fewer outputs than chosen: the last one")
+check(AudioChannelPick(first: 9, mono: false).outputMap(channels: 2) == nil && AudioChannelPick(first: 1, mono: false).outputMap(channels: 2) == nil
+      && AudioChannelPick(first: 1, mono: true).outputMap(channels: 2) == [-1, 0], "fewer outputs than chosen: none, not another one")
 
 print(failures == 0 ? "audiochannels: all checks passed" : "audiochannels: \(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

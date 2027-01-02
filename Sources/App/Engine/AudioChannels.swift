@@ -19,12 +19,12 @@ struct AudioChannelPick: Codable, Equatable, Hashable {
     }
 
     /// Core Audio channel map for a stereo source that plays only on these outputs of a device (-1 = silent);
-    /// mono takes the left channel.
-    func outputMap(channels: Int) -> [Int32] {
-        var map = [Int32](repeating: -1, count: max(2, channels))
-        let f = min(first, map.count - 1)
-        map[f] = 0
-        if !mono, f + 1 < map.count { map[f + 1] = 1 }
+    /// mono takes the left channel. nil = the device does not have them: never somewhere else, that could be a loudspeaker.
+    func outputMap(channels: Int) -> [Int32]? {
+        guard first + (mono ? 1 : 2) <= channels else { return nil }
+        var map = [Int32](repeating: -1, count: channels)
+        map[first] = 0
+        if !mono { map[first + 1] = 1 }
         return map
     }
 

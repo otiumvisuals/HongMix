@@ -85,10 +85,23 @@ In the sub Mac's **Mac Link** window, check cameras under **Get Cameras from …
 
 ## The other windows on the main Mac
 
-- **Video Cue**: you see the **moving picture** of the player shown in the window. It comes without sound and small (at most 1280×720, 30 pictures a second), and the main Mac stops sending it within a few seconds when you close or cover the window. If the two Macs have neither OMT nor NDI, or the signal is lost, you see a **still picture** instead. There is **no listening on headphones**. Files are chosen from the main Mac's Movies, Pictures, Music, Desktop or Downloads folders or an external disk. A file of the sub Mac dropped on the list is sent to `Movies/HongMix/Sub Video Cue` on the main Mac, then added to the end of the list that was shown when the sending began. If a package of the same name is already there, HongMix asks first; the old folder goes to the main Mac's Trash.
+- **Video Cue**: you see the **moving picture** of the player shown in the window. It comes without sound and small (at most 1280×720, 30 pictures a second; when no new picture comes for more than 0.3 s, an orange label says **Main Mac · Picture Frozen**), and the main Mac stops sending it within a few seconds when you close or cover the window. If the two Macs have neither OMT nor NDI, or the signal is lost, you see a **still picture** instead. There is **no listening on headphones**. Files are chosen from the main Mac's Movies, Pictures, Music, Desktop or Downloads folders or an external disk. A file of the sub Mac dropped on the list is sent to `Movies/HongMix/Sub Video Cue` on the main Mac, then added to the end of the list that was shown when the sending began. If a package of the same name is already there, HongMix asks first; the old folder goes to the main Mac's Trash.
 - **Teleprompter**: while Mac Link is on, HongMix asks which text to keep if the same block was also changed somewhere else before you click **Apply**.
 - **Talent Cue**: a logo or background picture sent between the Macs can be up to **6 MB**.
-- **Audio Mixer**: plugin windows and plugin management are on the main Mac. Separate windows (the audio matrix and so on) opened on the sub Mac are for the sub Mac only.
+- **Audio Mixer**: **Open Plugin Settings…** in the FX menu changes the values of the main Mac's plugin. They appear as a **list of values** (sliders, switches, menus), not as the maker's own design. **Plugin Manager…** opens the main Mac's plugin list, and the audio matrix can float in a window of its own for the main Mac. **Scan again** is refused while the main Mac is streaming or recording.
+
+## Clip Studio on the sub Mac
+
+Clip the show on the sub Mac while the main Mac records it.
+
+1. On the main Mac, share the recording folder: **System Settings › General › Sharing › File Sharing**. The sub Mac needs to be allowed to write in it.
+2. On the sub Mac, choose the main Mac for **Clip Studio**.
+3. Open **Clip Studio**. The main Mac's running recording opens by itself. If the folder is not connected yet, a bar says so: click **Connect…**, or **Choose Folder…** when it is connected already.
+4. Mark and clip as usual. **To Item…** puts the clips into Video Cue on the main Mac, in the input **Clip Studio**, and says when they are there. Nothing goes on air by itself.
+
+- The video stays in the shared folder; only names go over the link. **Receive from Other Mac** is not needed for this.
+- Clips are written into the `Clips` folder next to the recording. When an item can't be sent they are still there.
+- A file on the sub Mac itself can be opened too. Items from it are made on the sub Mac.
 
 ## Clip Studio on the sub Mac
 
@@ -113,8 +126,8 @@ Clip the show on the sub Mac while the main Mac records it.
 
 ## Limits
 
-- Messages from the main Mac appear in the **main Mac's language**.
-- The mixer on the sub Mac has no plugin windows.
+- Messages from the main Mac appear in the sub Mac's language. Error texts of macOS or a plugin appear as they come.
+- The sub Mac has no window with a plugin's own design, only the list of values. With 3.0.8 on the main Mac, plugin settings and the plugin manager stay on the main Mac.
 - Video Cue on the sub Mac has no pre-listening, and its moving picture needs OMT or NDI.
 - Install **the same version** on both Macs. Versions whose link format differs cannot connect.
 - Sending pictures over the network (cameras, the combined picture, decks) needs OMT or NDI on both Macs (not for the SDI or capture card ways).

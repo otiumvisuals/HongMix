@@ -309,6 +309,9 @@ enum UISnapshots {
         case "avsync", "avsync:face":   // B1: A/V sync window offscreen (nothing measured, no tap)
             return view(AVSyncWindow(snapshot: true, snapshotMode: name.lowercased() == "avsync" ? .flash : .face)
                             .environment(engine).frame(width: 600, height: 760), size: NSSize(width: 600, height: 760), to: path)
+        case "mainmac-plugin", "mainmac-plugins", "mainmac-matrix":     // the main Mac's, on a connected sub Mac
+            guard let (v, size) = MainActor.assumeIsolated({ MainMacWindows.picture(name.lowercased()) }) else { return "no plugin on the main Mac" }
+            return view(v.environment(engine), size: size, to: path)
         case "audiomatrix":   // 2.9.4
             return view(BusManagerSheet(floating: true).environment(engine).frame(width: 900, height: 600),
                         size: NSSize(width: 900, height: 600), to: path)
@@ -434,8 +437,8 @@ enum UISnapshots {
             CCUSnapshot.forceShown = name.hasSuffix(":on")
             for w in NSApp.windows { NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: w) }
             return nil
-        case "lang-en", "lang-ko":          // switch the UI language (same as Settings › General)
-            let l: AppLanguage = name.lowercased() == "lang-en" ? .en : .ko
+        case let s where AppLanguage(rawValue: String(s.dropFirst(5))) != nil && s.hasPrefix("lang-"):   // lang-en, lang-ko …: switch the UI language (same as Settings › General)
+            let l = AppLanguage(rawValue: String(name.lowercased().dropFirst(5))) ?? .en
             AppLanguage.set(l)
             UserDefaults.standard.set(l.rawValue, forKey: AppLanguage.defaultsKey)
             return nil

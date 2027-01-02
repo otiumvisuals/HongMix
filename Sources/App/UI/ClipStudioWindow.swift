@@ -96,6 +96,7 @@ struct ClipStudioWindow: View {
                         ForEach(far.state.recordings, id: \.file) { r in
                             Button("● \(r.name) — \(r.file)") { if let u = far.found[r.file] { open(u) } }.disabled(far.found[r.file] == nil)
                         }
+                        Button(L("폴더 선택…")) { pickFolder() }
                     }
                 }
                 Button(L("녹화 파일 열기…")) { cs.openFile() }

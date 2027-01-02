@@ -26,6 +26,7 @@ struct LiveState: Codable, Equatable {
         program = try c.decodeIfPresent(UUID.self, forKey: .program)
         me2Program = try c.decodeIfPresent(UUID.self, forKey: .me2Program)
         recordings = try c.decodeIfPresent([UUID: [String]].self, forKey: .recordings) ?? [:]
+        below = try c.decodeIfPresent(UUID.self, forKey: .below)
     }
 
     struct Media: Codable, Equatable {
@@ -60,6 +61,8 @@ struct LiveState: Codable, Equatable {
     var me2Program: UUID?
     /// record outputs: this recording's files so far, so it continues as a next part (RecordingParts)
     var recordings: [UUID: [String]] = [:]
+    /// 3.0.9: what stays in the picture below a title on Program (a lower third that was cut in).
+    var below: UUID?
 
     /// Something worth restoring.
     var hasLive: Bool {

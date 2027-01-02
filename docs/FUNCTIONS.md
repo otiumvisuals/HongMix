@@ -631,8 +631,8 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `DemoStart` <sup>HM</sup> | Value=news\|talk\|sports\|concert\|basic | 체험 프로젝트를 엽니다 (도움말 › 체험 프로젝트). ON AIR·녹화 중에는 거절하고, 지금 프로젝트는 먼저 저장합니다. 예전 이름 interview(토크쇼), performance(콘서트)도 됩니다. 이 맥에서만 됩니다. |
 | `DemoReturn` <sup>HM</sup> |  | 체험을 끝내고 체험 전 프로젝트를 그대로 다시 엽니다. 이 맥에서만 됩니다. |
 | `FeaturesWindow` <sup>HM</sup> |  | 기능 켜기 창(⌘N)을 엽니다. 아무것도 켜거나 끄지 않습니다. |
-| `FeatureOn` <sup>HM</sup> | Value=audiomixer\|audioplayer\|audiomatrix\|avsync\|ptz\|virtualptz\|ccu\|colormatch\|replay\|titledesk\|rundown\|datasources\|prompter\|talentcue\|videocue\|scripts\|stingers\|multilayouts\|me2\|hyperdeck\|videohub\|remoteguests\|remotestudio\|auxmatrix\|toolsmenu\|toolviewer\|scopes\|multiview\|statistics\|backstage\|modules\|auplugins\|dlscheduled\|dlhotplug\|ndiuyvy\|framesync\|singlegpuwait\|ownclock\|lipsynccapture\|adaptivejitter\|chromiumoop | 기능을 켭니다. 설정의 토글과 같은 방법입니다(창은 띄우지 않음). 프로젝트와 출력은 바뀌지 않습니다. API로는 끌 수 없습니다. |
-| `FeatureOpen` <sup>HM</sup> | Value=audiomixer\|audioplayer\|audiomatrix\|avsync\|ptz\|virtualptz\|ccu\|colormatch\|replay\|titledesk\|rundown\|datasources\|prompter\|talentcue\|videocue\|scripts\|stingers\|multilayouts\|me2\|hyperdeck\|videohub\|remoteguests\|remotestudio\|auxmatrix\|toolsmenu\|toolviewer\|scopes\|multiview\|statistics\|backstage\|modules\|auplugins\|dlscheduled\|dlhotplug\|ndiuyvy\|framesync\|singlegpuwait\|ownclock\|lipsynccapture\|adaptivejitter\|chromiumoop | 기능이 꺼져 있으면 켜고, 그 창을 엽니다(이미 열려 있으면 앞으로). |
+| `FeatureOn` <sup>HM</sup> | Value=audiomixer\|audioplayer\|audiomatrix\|avsync\|ptz\|virtualptz\|ccu\|colormatch\|replay\|clipstudio\|titledesk\|rundown\|datasources\|prompter\|telestrator\|talentcue\|videocue\|scripts\|macros\|stingers\|multilayouts\|me2\|hyperdeck\|videohub\|remoteguests\|intercom\|remotestudio\|maclink\|auxmatrix\|toolsmenu\|toolviewer\|scopes\|multiview\|statistics\|backstage\|modules\|auplugins\|dlscheduled\|dlhotplug\|ndiuyvy\|framesync\|singlegpuwait\|ownclock\|lipsynccapture\|adaptivejitter\|chromiumoop | 기능을 켭니다. 설정의 토글과 같은 방법입니다(창은 띄우지 않음). 프로젝트와 출력은 바뀌지 않습니다. API로는 끌 수 없습니다. |
+| `FeatureOpen` <sup>HM</sup> | Value=audiomixer\|audioplayer\|audiomatrix\|avsync\|ptz\|virtualptz\|ccu\|colormatch\|replay\|clipstudio\|titledesk\|rundown\|datasources\|prompter\|telestrator\|talentcue\|videocue\|scripts\|macros\|stingers\|multilayouts\|me2\|hyperdeck\|videohub\|remoteguests\|intercom\|remotestudio\|maclink\|auxmatrix\|toolsmenu\|toolviewer\|scopes\|multiview\|statistics\|backstage\|modules\|auplugins\|dlscheduled\|dlhotplug\|ndiuyvy\|framesync\|singlegpuwait\|ownclock\|lipsynccapture\|adaptivejitter\|chromiumoop | 기능이 꺼져 있으면 켜고, 그 창을 엽니다(이미 열려 있으면 앞으로). |
 
 ## 원격 게스트 · Remote Studio · 장비 (PTZ, HyperDeck, Videohub, MIDI)
 
@@ -804,7 +804,7 @@ HongMix가 더하는 블록: `<hmVideoCue>`(큐 목록·선택·재생 중), `<h
 | `SnapshotView` <sup>HM</sup> | Value=name,path | 화면 밖에서 뷰를 그려 저장합니다 (잠긴 화면에서도). | 이 맥만 |
 | `SnapshotMultiView` <sup>HM</sup> | Value=on\|off\|path | on: 출력 없이 Output 2를 그립니다. 경로: 첫 MultiView를 PNG로 저장. off: 멈춤. | 이 맥만 |
 | `MainWindowSize` <sup>HM</sup> | Value=width,height[,window] | 스위처 창(또는 ID·제목으로 고른 도구 창)의 내용 크기를 정합니다 (화면 크기 제한 없음). | 이 맥만 |
-| `SetLanguage` <sup>HM</sup> | Value=ko\|en | 설정 › 일반처럼 HongMix 언어를 바꿉니다. | 이 맥만 |
+| `SetLanguage` <sup>HM</sup> | Value=ko\|en\|nl\|fr\|es | 설정 › 일반처럼 HongMix 언어를 바꿉니다. | 이 맥만 |
 | `DataSourceSet` <sup>HM</sup> | Value=Name,key,value | 데이터 소스 설정(format, path, header, transpose, poll, autonextseconds, url)을 바꾸고 다시 읽습니다. | 이 맥만 |
 | `DataSourceRemove` <sup>HM</sup> | Value=Name | 데이터 소스와 그 연결을 지웁니다. | 이 맥만 |
 | `DataSourceDump` <sup>HM</sup> | Value=Name,file | 데이터 소스의 제목·행·선택 행·상태를 JSON으로 씁니다. | 이 맥만 |

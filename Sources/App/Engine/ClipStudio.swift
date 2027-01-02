@@ -154,6 +154,7 @@ import os
     var viaMain: Bool { MacLink.shared.isRemote(.clips) }
 
     private let io = DispatchQueue(label: "clipstudio.io", qos: .utility)      // never the main thread: a share can hang
+    private let linkIO = DispatchQueue(label: "clipstudio.linkio", qos: .utility)      // its own: a dead share holds up nothing else
     private var openedAt: Date?
     private var sizes: [URL: Int64] = [:]
     private var grewAt: [URL: Date] = [:]
@@ -736,7 +737,7 @@ import os
     fileprivate func takeLinked(_ item: ClipItemFile, _ done: @escaping (String?) -> Void) {
         guard let engine else { return done(L("메인 맥이 요청을 읽지 못했습니다")) }
         let folders = clipFolders(engine).sorted()
-        io.async { [weak self] in
+        linkIO.async { [weak self] in
             var folder = ClipShare.folder(of: item, in: folders)
             if folder == nil {          // on a server both Macs use, a new file can show up a moment later here
                 Thread.sleep(forTimeInterval: 2)
@@ -753,7 +754,7 @@ import os
         let failed = set.failed > 0 ? " · " + Lf("클립 %@개 실패", "\(set.failed)") : "", main = MacLink.shared.mainName
         message = L("보내는 중…")
         ClipLink.mirror.send(itemFile(set)) { [weak self] e in
-            self?.message = (e.map { Lf("보내지 못했습니다: %@", $0) + " · " + L("클립은 녹화 폴더의 Clips에 저장되어 있습니다.") }
+            self?.message = (e.map { ($0 == ClipMirror.noAnswer ? $0 : Lf("보내지 못했습니다: %@", $0)) + " · " + L("클립은 녹화 폴더의 Clips에 저장되어 있습니다.") }
                              ?? Lf("%@에 준비됨: %@", main, set.name)) + failed
         }
     }

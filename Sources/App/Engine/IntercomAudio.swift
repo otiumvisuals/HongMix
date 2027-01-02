@@ -69,14 +69,7 @@ final class IntercomAudio {
         running = true
         self.server = server
         volumesChanged()
-        // tests on a Mac nobody sits at: no question on the screen, no director's microphone
-        if ProcessInfo.processInfo.environment["HONGMIX_NO_MIC"] == nil { AVCaptureDevice.requestAccess(for: .audio) { ok in
-            DispatchQueue.main.async {
-                guard self.running else { return }
-                if ok { self.openMic() } else { self.micProblem = L("마이크 권한이 거부됨 (시스템 설정 → 개인정보 보호)") }
-            }
-        } }
-        if Self.bus(UserDefaults.standard.string(forKey: Self.inputKey) ?? "") != nil { openMic() }       // needs no permission
+        askMic()
         openOut()
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now(), repeating: 0.01, leeway: .milliseconds(1))
@@ -101,13 +94,28 @@ final class IntercomAudio {
         let want = UserDefaults.standard.string(forKey: Self.inputKey) ?? ""
         if Self.bus(want) != nil { if openedMic != want { openMic() } } else if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
             let uid = want.isEmpty ? AudioDeviceHub.defaultInputUID() ?? "" : want
-            if sub == nil || micFailed || uid != openedMic { openMic() }
+            if sub == nil || micFailed || uid != openedMic || openedPick.map({ missing($0, uid) }) == true { openMic() }
         }
         if out?.isRunning != true { openOut() }
     }
 
     /// Another device was chosen.
-    func devicesChanged() { if running { openMic(); openOut() } }
+    func devicesChanged() { if running { askMic(); openOut() } }
+
+    private var wantsBus: Bool { Self.bus(UserDefaults.standard.string(forKey: Self.inputKey) ?? "") != nil }
+    /// Opens the microphone, after permission. A bus needs none.
+    private func askMic() {
+        if wantsBus || AVCaptureDevice.authorizationStatus(for: .audio) == .authorized { openMic(); return }
+        closeMic()
+        // tests on a Mac nobody sits at: no question on the screen, no director's microphone
+        guard ProcessInfo.processInfo.environment["HONGMIX_NO_MIC"] == nil else { return }
+        AVCaptureDevice.requestAccess(for: .audio) { ok in
+            DispatchQueue.main.async {
+                guard self.running, !self.wantsBus else { return }       // a bus was chosen meanwhile
+                if ok { self.openMic() } else { self.micProblem = L("마이크 권한이 거부됨 (시스템 설정 → 개인정보 보호)") }
+            }
+        }
+    }
 
     private func openMic() {
         closeMic()
@@ -124,14 +132,22 @@ final class IntercomAudio {
         let ring = RealtimeAudioRing(seconds: 1), id = UUID()
         // channel 1 unless another was chosen: a headset microphone is mono, and on an interface it is the first input
         let chosen = want.isEmpty ? nil : AudioChannelPick(label: UserDefaults.standard.string(forKey: Self.inputChannelsKey) ?? "")
+        if let chosen, missing(chosen, uid) { micProblem = Lf("이 장치에 입력 %@번이 없습니다. 채널을 다시 고르세요.", chosen.label); return }
         micProblem = AudioDeviceHub.shared.subscribe(id: id, uid: uid, pick: chosen ?? AudioChannelPick(first: 0, mono: true), failed: { [weak self] in
             DispatchQueue.main.async { if self?.sub == id { self?.micFailed = true } }
         }, write: { p, n in ring.write(p, frames: n) })
         guard micProblem == nil else { return }
-        sub = id; openedMic = uid; micFailed = false
+        sub = id; openedMic = uid; micFailed = false; openedPick = chosen
         shared.withLockUnchecked { $0.mic = ring }
     }
+    /// The device has fewer inputs than were chosen (0 = not known): phones must not hear another one.
+    private func missing(_ p: AudioChannelPick, _ uid: String) -> Bool {
+        let n = AudioDeviceHub.inputChannels(uid: uid)
+        return n > 0 && p.first + (p.mono ? 1 : 2) > n
+    }
+    private var openedPick: AudioChannelPick?
     private func closeMic() {
+        openedPick = nil
         if let s = sub { AudioDeviceHub.shared.unsubscribe(id: s) }
         if Self.bus(openedMic) != nil {          // what is left of the bus must not be sent as the microphone
             mixer?.setIntercomTalk(bus: -1)
@@ -143,10 +159,15 @@ final class IntercomAudio {
     private func openOut() {
         closeOut()
         let uid = UserDefaults.standard.string(forKey: Self.outputKey) ?? ""
+        let dev = uid.isEmpty ? nil : CoreAudioOutputs.devices().first { $0.uid == uid }
+        let pick = uid.isEmpty ? nil : AudioChannelPick(label: UserDefaults.standard.string(forKey: Self.outputChannelsKey) ?? "")
+        // no sound rather than voices on other outputs, which may be loudspeakers
+        func refuse(_ p: AudioChannelPick) { outProblem = Lf("이 장치에서 출력 %@번을 쓸 수 없어 소리를 내지 않습니다. 채널을 다시 고르세요.", p.label) }
+        if let dev, let pick, pick.outputMap(channels: dev.channels) == nil { return refuse(pick) }
         let e = AVAudioEngine()
         guard let fmt = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2) else { return }
         if !uid.isEmpty {
-            guard let dev = CoreAudioOutputs.devices().first(where: { $0.uid == uid }), let unit = e.outputNode.audioUnit else {
+            guard let dev, let unit = e.outputNode.audioUnit else {
                 outProblem = L("선택한 오디오 출력 장치를 찾을 수 없습니다."); return
             }
             var id = dev.id
@@ -154,9 +175,10 @@ final class IntercomAudio {
                                        UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr else {
                 outProblem = L("선택한 오디오 출력 장치를 찾을 수 없습니다."); return
             }
-            if let pick = AudioChannelPick(label: UserDefaults.standard.string(forKey: Self.outputChannelsKey) ?? "") {
-                let map = pick.outputMap(channels: dev.channels)
-                _ = map.withUnsafeBytes { AudioUnitSetProperty(unit, kAudioOutputUnitProperty_ChannelMap, kAudioUnitScope_Global, 0, $0.baseAddress, UInt32($0.count)) }
+            if let pick {
+                guard let map = pick.outputMap(channels: dev.channels), map.withUnsafeBytes({
+                    AudioUnitSetProperty(unit, kAudioOutputUnitProperty_ChannelMap, kAudioUnitScope_Global, 0, $0.baseAddress, UInt32($0.count))
+                }) == noErr else { return refuse(pick) }
             }
         }
         let ring = outRing
